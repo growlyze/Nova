@@ -10,3 +10,4 @@ coverage/
 packages/db/generated/
 apps/web/dist/
 apps/api/dist/
+.deploy-keys/

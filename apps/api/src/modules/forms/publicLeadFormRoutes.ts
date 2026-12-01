@@ -1,0 +1,63 @@
+import type { FastifyInstance } from "fastify";
+import { ValidationError } from "../records/recordsService.js";
+import { getPublicLeadForm, submitLeadForm } from "./leadFormsService.js";
+import { renderLeadFormHtml, renderLeadFormResultHtml } from "./formRenderer.js";
+
+/**
+ * Public, unauthenticated form serving and submission - registered under
+ * /public/, the same prefix publicPagesRoutes.ts uses and the one the auth
+ * hook deliberately skips (see plugins/auth.ts). A plain HTML <form> POST
+ * (no JS) so it works dropped into any site via an <iframe>, same
+ * "unauthenticated but narrowly pre-scoped" shape as /inbound/:token.
+ *
+ * Deliberately NOT wrapped with fastify-plugin, same reasoning as
+ * billingWebhookRoutes.ts: a plain browser <form method="POST"> (no JS, so
+ * it works inside an <iframe> embed) sends
+ * application/x-www-form-urlencoded, not JSON - this parser must stay
+ * scoped to this one route, not replace the global JSON parser.
+ */
+export async function publicLeadFormRoutes(app: FastifyInstance) {
+  app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => {
+    try {
+      done(null, Object.fromEntries(new URLSearchParams(body as string)));
+    } catch (err) {
+      done(err as Error, undefined);
+    }
+  });
+
+  app.get("/public/forms/:tenantSlug/:formId", async (req, reply) => {
+    const { tenantSlug, formId } = req.params as { tenantSlug: string; formId: string };
+    const result = await getPublicLeadForm(tenantSlug, formId);
+    if (!result) return reply.code(404).send("Not found");
+
+    reply.type("text/html");
+    return renderLeadFormHtml({
+      formName: result.form.name,
+      actionUrl: `/public/forms/${tenantSlug}/${formId}/submit`,
+      properties: (result.form.fieldNames as string[])
+        .map((name) => result.form.objectType.properties.find((p) => p.name === name))
+        .filter((p): p is NonNullable<typeof p> => !!p),
+    });
+  });
+
+  app.post(
+    "/public/forms/:tenantSlug/:formId/submit",
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const { tenantSlug, formId } = req.params as { tenantSlug: string; formId: string };
+      const result = await getPublicLeadForm(tenantSlug, formId);
+      if (!result) return reply.code(404).send("Not found");
+
+      const values = (req.body ?? {}) as Record<string, string>;
+      reply.type("text/html");
+
+      try {
+        await submitLeadForm({ tenantId: result.tenantId, formId, values });
+        return renderLeadFormResultHtml({ formName: result.form.name, message: result.form.successMessage, isError: false });
+      } catch (err) {
+        const message = err instanceof ValidationError ? err.message : "Something went wrong submitting this form. Please try again.";
+        return reply.code(400).send(renderLeadFormResultHtml({ formName: result.form.name, message, isError: true }));
+      }
+    },
+  );
+}

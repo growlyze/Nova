@@ -1,0 +1,677 @@
+# Roadmap
+
+Status snapshot - what's real vs. not yet. Update this alongside `CHANGELOG.md`.
+
+## Done
+
+- **Docker/Postgres running locally; full stack exercised live end to end**:
+  signup, records, workflows (trigger → action actually executes), pipelines
+  + stage moves, associations, rollups, email mini-app, all confirmed
+  against the real database - not just type-checked. Full test suite: **20
+  passed, 0 skipped.**
+- **Two real security/correctness bugs found and fixed by that live pass**:
+  row-level security was unconditionally bypassed by the superuser DB role
+  in both local dev and the written prod config (fixed with a dedicated
+  restricted role, `packages/db/sql/create-app-role.sql`); five tables added
+  across earlier sessions (`RollupDefinition`, `EmailSequence` and its
+  children, `EmailSendLog`) had no RLS at all, not just bypassed (fixed, and
+  now covered by a permanent regression test,
+  `rlsCoverage.integration.test.ts`, so this can't silently reoccur). Full
+  writeup in `docs/CHANGELOG.md` 2026-11-20.
+- **A real transaction bug fixed**: `POST /email/send` rethrowing inside its
+  own transaction was erasing the very failure log it had just written;
+  fixed to match the (already-correct) catch-inside-transaction pattern the
+  workflow engine and sequence processor already used.
+- **Production Docker images built, fixed, and run for the first time** -
+  found and fixed a real OpenSSL dependency gap in `apps/api/Dockerfile`,
+  then ran the full `docker-compose.prod.yml` stack (Postgres + API +
+  nginx/web) and completed a real signup through nginx on port 80.
+- **AI assistant verified live against a real Claude API call** (2026-11-23) -
+  real `ANTHROPIC_API_KEY` obtained via the Team plan's included monthly API
+  credit. Confirmed end to end: create a contact through `/ai/act` → a real
+  row lands in Postgres tagged `actorType: "AI"` → a follow-up message in a
+  separate HTTP request correctly recalls context via conversation memory.
+  Found and fixed a real gap in the same pass: there was no way for the
+  assistant to read data back at all (`create_record`/`update_record` only,
+  no `list_records`/`get_record`) - it could create and change data but not
+  answer "what's on this record right now" without guessing. Fixed; the
+  assistant now self-corrects a wrong guess once it can actually check.
+- Multi-tenant data model (generic objects/properties/records), RLS, audit log
+- Auth (signup/login, JWT, bcrypt)
+- Contacts/companies/deals/meetings/**tickets** as seeded object types (no hardcoded CRM tables)
+- Custom object types and properties, including retrofittable uniqueness
+- Associations with labeled, cardinality-enforced relationships
+- Workflow automation engine - all 4 action types execute: `update_property`,
+  `create_record`, `create_association`, `send_email`
+- Rollup properties (live-computed, filterable)
+- Pipelines + stage board UI with **drag-and-drop** (dropdown kept as an
+  accessible fallback) and a **live pipeline report** (count/value/weighted
+  value per stage, using the `probability` field)
+- Email mini-app: standalone send + multi-step sequences with templating,
+  per-step delay, **retry with exponential backoff** (3 attempts, 1h/2h/4h)
+  before giving up on a step, background processor (interval-based,
+  single-instance)
+- AI assistant with real write access via the shared service layer (25 tools,
+  now including data lookup - `list_records`/`get_record`), real multi-turn
+  conversation memory, verified live against a real Claude API call, the
+  "confirmation gate" design question explicitly resolved (see
+  `docs/ARCHITECTURE.md`), and **prompt caching enabled and verified live**
+  (2026-11-24) - two consecutive calls logged ~9,000 cache-read tokens
+  against ~2 real input tokens each. **Switched to `claude-sonnet-5-5`**
+  (2026-11-24, explicit user decision) - ~2x cheaper than Opus 5.5; verified
+  live with correct memory recall and correct association-label behavior
+  after the switch, caching still healthy (13,616 cache-read tokens)
+- **Reporting dashboard** (2026-11-24) - per-object-type record counts with
+  7/30-day recency, and counts grouped by any property's value (deals by
+  stage, tickets by priority, etc.), both live-computed. `get_report_overview`
+  / `get_property_breakdown` AI tools (27 total) and a `Reports` section in
+  the web UI. Not a custom report builder - a first real dashboard. See
+  `docs/CHANGELOG.md` 2026-11-24.
+- Minimal web UI (auth, contacts, AI chat transcript, drag-and-drop pipeline
+  board, reports, page builder)
+- **Marketing/landing pages (CMS MVP)** (2026-11-24/25) - typed-block pages
+  (heading/paragraph/image/button/divider), DRAFT/PUBLISHED lifecycle, served
+  as real server-rendered HTML at a public, unauthenticated URL
+  (`/public/pages/:tenantSlug/:pageSlug`). `create_page`/`update_page_blocks`/
+  `set_page_status`/`list_pages`/`get_page` AI tools (32 total). Found and
+  fixed a real deploy-time gap before it shipped: neither the dev nor prod
+  reverse proxy forwarded the new `/public/` prefix. Content is
+  HTML-escaped and URLs scheme-checked against `javascript:` injection,
+  test-covered. Deliberately not a WYSIWYG editor, no themes, no custom
+  domains, no forms, no analytics - see `docs/CHANGELOG.md` 2026-11-24/25.
+- **Calendar mini-app** (2026-11-25) - real Google Calendar OAuth
+  (per-user connection, not per-tenant), encrypted token storage, on-demand
+  refresh, availability check (`freeBusy`), create/list events, all live
+  end-to-end through the signed-`state` callback flow (the one step a human
+  must click through - Google's own consent screen - wasn't clicked in this
+  pass, but everything around it was exercised live). `check_calendar_availability`/
+  `list_upcoming_calendar_events`/`create_calendar_event` AI tools (35 total).
+  Found and fixed a real pre-existing gap in the same pass: `APP_URL` was
+  never set on the prod API service at all. See `docs/ARCHITECTURE.md` ->
+  "Calendar mini-app" and `docs/CHANGELOG.md` 2026-11-25. Outlook/Microsoft
+  Graph sync is not built - Google only, for now.
+- **CRM maturity push: navigation shell, Settings, Campaigns, billing
+  scaffolding** (2026-11-26) - real left-nav sidebar (`react-router-dom`)
+  replacing the single scrolling Dashboard; one generic, property-driven
+  Object Workspace (list/detail/associate) giving Companies/Tickets/Meetings
+  real frontend UI for the first time and making associations visible and
+  manageable in the UI for the first time; a Settings page (team/roles,
+  object & property management, account) gated to owner/admin, including a
+  real invite-by-email flow; a new Campaign marketing object type
+  (seeded for new tenants, backfilled for existing ones) working immediately
+  through the existing generic records/associations machinery; and a full
+  Stripe billing schema/routes/UI (checkout, portal, webhook) built and
+  verified everywhere reachable without real credentials, blocked on the
+  user supplying `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`/
+  `STRIPE_PRICE_ID` for the live checkout → webhook round trip. Found and
+  fixed a real security bug in the same pass: role checks trusted the JWT's
+  baked-in role claim instead of the current database value, so a
+  demotion didn't take effect until the token expired. See
+  `docs/ARCHITECTURE.md` -> "Navigation shell & the generic Object
+  Workspace", "Settings & roles", "Billing", and `docs/CHANGELOG.md`
+  2026-11-26. Not browser-verified visually (no working browser automation
+  in this dev environment) - verified instead via typecheck, production
+  build, the full test suite, and extensive live endpoint exercise.
+- **Integration platform: scoped private app tokens + outgoing/incoming
+  webhooks** (2026-11-26) - HubSpot-style integration surface for a
+  tenant's own tools (Zapier, Make, scripts), distinct from the still-
+  deprioritized app marketplace. Five-scope private app tokens
+  (`crm.read`/`crm.write`/`automation.read`/`reports.read`/
+  `webhooks.manage`) enforced by a centralized, fail-closed route allowlist
+  requiring zero changes to any existing route file; outgoing webhooks
+  dispatched from the existing workflow-trigger call site with HMAC-signed,
+  fast-retried delivery; incoming webhooks as unguessable per-source URLs
+  writing through the same `createRecord()` as every other path. Two narrow
+  SECURITY DEFINER Postgres functions solve the "resolve a bearer token to
+  its tenant before a tenant context exists" problem without weakening RLS
+  generally. Found and fixed three real bugs during live verification:
+  `tokenHash` leaking in the create-token response, webhook/incoming-webhook
+  secrets leaking in list responses, and the incoming-webhook URL missing
+  the required `/api` prefix (would have 404'd in both dev and prod). Fully
+  live-verified: scope gating, revocation, a real signed webhook delivery
+  received and independently verified, and a real inbound record creation
+  through the actual proxy path with no auth header. See
+  `docs/ARCHITECTURE.md` -> "Integration platform" and
+  `docs/CHANGELOG.md` 2026-11-26.
+- **Visual workflow & sequence builders** (2026-11-26) - the highest-value
+  remaining gap against HubSpot per explicit prioritization: both engines
+  were already fully functional, only the UI was API/AI-only.
+  `Workflows.tsx`/`Sequences.tsx` are now real builders (per-action-type
+  forms, add/remove actions and steps, delete, enroll a specific record),
+  calling the exact same endpoints the API/AI already used - no new write
+  path. Found and fixed two real bugs: a latent order-numbering collision
+  that would have triggered the first time an action/step was deleted and
+  a new one added (fixed to `max(order)+1` before the delete routes
+  shipped), and a plain-`Error` validation path in `enrollRecord` that
+  surfaced as an opaque 500 instead of a clear 400. Live-verified end to
+  end including the delete-then-re-add collision scenario. See
+  `docs/ARCHITECTURE.md` -> "Visual workflow & sequence builders" and
+  `docs/CHANGELOG.md` 2026-11-26.
+- **Permissions & teams** (2026-11-27) - custom, tenant-defined permission
+  sets (capability checklist: `manage_team`/`manage_account`/
+  `manage_billing`/`manage_integrations`) as an alternative to the fixed
+  owner/admin/member role, plus Teams (organizational grouping only - not
+  HubSpot's deeper record-visibility rules). Every existing role-gated
+  route now checks capabilities instead, with a backward-compatible
+  fallback verified live: a user with no permission set assigned behaves
+  byte-for-byte like the old role check, confirmed by demoting a test user
+  and re-checking every previously-gated route, then confirmed a custom
+  permission set scopes access exactly as configured. Cross-tenant
+  isolation for teams verified live. See `docs/ARCHITECTURE.md` ->
+  "Permissions & teams" and `docs/CHANGELOG.md` 2026-11-27.
+- **Marketing depth: Lists (segmentation) + campaign attribution
+  reporting** (2026-11-27) - STATIC and DYNAMIC (filter-based, live-
+  computed, never cached) lists, plus a campaign-attribution report
+  built entirely from existing data (campaigns, associations, deal
+  amounts), grouped by whatever association label the tenant actually
+  uses rather than a fixed vocabulary. 5 new AI tools (35 -> 41 total).
+  Live-verified the core "dynamic" property: a list excluded a deal below
+  its threshold, then picked it up on the very next read after that
+  deal's property changed, with no manual re-add. See
+  `docs/ARCHITECTURE.md` -> "Marketing depth: Lists & campaign
+  attribution" and `docs/CHANGELOG.md` 2026-11-27.
+- **Security hardening pass** (2026-11-27) - explicit user ask. Three
+  real, concrete fixes (not a generic checklist): CORS allowlist
+  (replacing `origin: true`) with a hard 403 for disallowed origins,
+  SSRF protection on outgoing webhook URLs (a tenant could previously
+  register a cloud-metadata or internal-network URL and the server would
+  fetch it), and rate limiting (`@fastify/rate-limit`, tightest on
+  `/auth/login`, `/auth/signup`, `/inbound/:token`). Found and fixed a
+  real bug live-testing the rate limiter itself: the catch-all error
+  handler silently flattened `@fastify/rate-limit`'s 429 to a 500. Every
+  fix live-verified with real requests. See `docs/ARCHITECTURE.md` ->
+  "Security model" and `docs/CHANGELOG.md` 2026-11-27.
+- **App marketplace page, and making Settings discoverable** (2026-11-27) -
+  user reported being unable to find object/property editing or
+  integrations at all; root cause was Settings already having both (Team /
+  Objects & properties / Account / API & Webhooks tabs) but surfaced as two
+  unlabeled links below a divider at the bottom of the sidebar - fixed with
+  an "Admin" label. The genuinely missing piece was a user-facing, browsable
+  app marketplace (distinct from both the token/webhook developer platform
+  and the still-deprioritized third-party-developer-apps concept, item 14
+  below) - built as `/marketplace`: a real Google Calendar connect card
+  (reuses the existing OAuth flow), honest "connect via API" cards for
+  Zapier/Make/Typeform pointing at the already-built private-app-token/
+  webhook platform, and honestly-labeled "Coming soon" cards for Slack/
+  Gmail/Outlook rather than faking them. See `docs/ARCHITECTURE.md` ->
+  "Integration platform" -> "App marketplace page (user-facing) vs. the
+  developer platform above" and `docs/CHANGELOG.md` 2026-11-27.
+- **Tasks (first-class object) + `FieldType.USER`** (2026-11-27) - first
+  item off the "add all of these completely" gap list. `task` object type
+  required zero new backend infrastructure (same `OBJECT_TYPE_DEFS`
+  mechanism as Campaign); `FieldType.USER` is a new, reusable property type
+  (stores a `User.id`, rendered as a `<select>` of tenant users) available
+  to any object type going forward, not Task-specific. Live-verified
+  against a fresh signup. See `docs/ARCHITECTURE.md` -> "Core data model"
+  and `docs/CHANGELOG.md` 2026-11-27.
+- **CSV import/export for any object type** (2026-11-27) - second item off
+  the gap list. Generic (works for any object type, no per-type code) since
+  the object model itself is generic. One `withTenant` transaction per
+  import row, not one around the whole batch - live-verified that a row
+  after a duplicate-email failure still gets created, proving row failures
+  don't cascade and kill the rest of the import. See
+  `docs/ARCHITECTURE.md` -> "Import/export" and `docs/CHANGELOG.md`
+  2026-11-27.
+- **Saved (named, reusable) reports** (2026-11-27) - third item off the gap
+  list. Not a general-purpose query/chart builder - a tenant names and
+  saves a specific object-type+property breakdown; only the definition is
+  persisted, the result is always recomputed live. Live-verified full
+  CRUD + result round trip; `SavedReport` added to RLS coverage in the
+  same change. See `docs/ARCHITECTURE.md` -> "Saved reports" and
+  `docs/CHANGELOG.md` 2026-11-27.
+- **Embeddable lead-capture forms** (2026-11-27) - fourth item off the gap
+  list. Public side is a server-rendered, no-JS `<form>` (works as a bare
+  `<iframe>` embed on any site), submission writes through the same
+  `createRecord()` as every other path. Live-verified the full real-world
+  path: created via the API, fetched the public page unauthenticated,
+  submitted as a real `application/x-www-form-urlencoded` POST, confirmed
+  the contact record landed. `LeadForm` added to RLS coverage in the same
+  change. See `docs/ARCHITECTURE.md` -> "Embeddable lead-capture forms"
+  and `docs/CHANGELOG.md` 2026-11-27.
+- **Public meeting-booking page** (2026-11-27) - fifth item off the gap
+  list. Reuses the existing Google Calendar mini-app rather than a second
+  integration; one freebusy call per page view, not one per slot. Fixed
+  UTC business-hours slots (deliberate simplification, see "Next" below
+  for the timezone-negotiation follow-up). Live-verified full CRUD and the
+  public page's clean 503 when the owner has no calendar connected (same
+  external-credential boundary as the original Calendar mini-app - the
+  slot/booking path itself needs a real connected Google account to
+  exercise end-to-end). `BookingPage` added to RLS coverage in the same
+  change. One transient test-runner timeout during this session (not
+  reproducing on a clean re-run, not a code regression). See
+  `docs/ARCHITECTURE.md` -> "Public meeting-booking page" and
+  `docs/CHANGELOG.md` 2026-11-27.
+- **Dedup/data-quality tooling** (2026-11-27) - sixth item off the gap
+  list. Detection (group by one property's normalized value) + merge
+  (fill-gaps-only property merge, association repointing). Found and
+  fixed 2 real bugs live-verifying it: a `PropertyUniqueValue`
+  claim-ordering bug in merge itself, and a pre-existing (not introduced
+  by this feature) gap where any Prisma `*OrThrow` miss surfaced as a bare
+  500 instead of a 404, fixed globally in the error handler. See
+  `docs/ARCHITECTURE.md` -> "Dedup / data-quality tooling" and
+  `docs/CHANGELOG.md` 2026-11-27.
+- **Team-based record visibility** (2026-11-28) - seventh item off the gap
+  list. Opt-in, default-visible-to-everyone (user-confirmed design choice,
+  not assumed) - every existing record keeps today's behavior exactly.
+  Enforced in one place (`recordsService.ts`'s `RecordViewer`), shared by
+  REST routes and the AI assistant's record-lookup tools. Live-verified
+  with real cross-user access control (forged session tokens for an
+  in-team and an out-of-team member, not just unit tests): correct
+  list/fetch visibility both ways, a clean 404 (not 403) for a restricted
+  record, owner bypass confirmed. **Deliberately narrow scope**: only the
+  direct record-read paths - reports/rollups/dynamic lists remain
+  tenant-wide (see item below). See `docs/ARCHITECTURE.md` -> "Team-based
+  record visibility" and `docs/CHANGELOG.md` 2026-11-28.
+- **Finer permission matrix** (2026-11-29) - eighth item off the gap list,
+  the second security-relevant change from the 2026-11-28 check-in.
+  Per-object-type view/create/edit (not delete - no record-delete route
+  exists), opt-in/default-allow, owner/admin bypass - same
+  backward-compatibility shape as every other permission check in this
+  app. One shared enforcement core (`lib/roles.ts`) wired into both the
+  REST routes and the AI assistant's record tools. Live-verified with
+  real cross-user enforcement (a restricted member correctly blocked on
+  one object type, unaffected on every other; owner bypass confirmed; a
+  different member with no permission set completely unaffected).
+  `ObjectPermission` added to RLS coverage in the same change. See
+  `docs/ARCHITECTURE.md` -> "Finer permission matrix" and
+  `docs/CHANGELOG.md` 2026-11-29.
+- **Live chat / conversations inbox** (2026-11-30) - ninth and final item
+  off the "add all of these completely" gap list (see the note at the top
+  of "Next" below - this closes out that whole batch). Public widget
+  (the one embed in this app that ships real client-side JS, since live
+  polling can't be done without it) + an authenticated inbox, both polling
+  every few seconds - no websockets, consistent with this app's existing
+  `setInterval`-processor posture. Visitor identity via a per-browser
+  token, never a login; a wrong token on someone else's conversation id
+  gets a clean 404, not 403. Live-verified the full real path: widget
+  render, visitor message, agent inbox reply, visitor poll picking up the
+  reply, cross-visitor token isolation, auto-reopen on a new visitor
+  message after the agent closed it. Deliberately scoped down from a
+  production live-chat product (no typing indicators/attachments/bots/
+  offline-hours). See `docs/ARCHITECTURE.md` -> "Live chat / conversations
+  inbox" and `docs/CHANGELOG.md` 2026-11-30.
+
+**The explicit gap list from the user's "add all of these completely"
+instruction is now fully built**: Tasks, import/export, saved reports,
+embeddable lead-capture forms, public meeting-booking page, dedup/
+data-quality tooling, team-based record visibility, a finer permission
+matrix, and live chat/conversations - all nine items done, documented, and
+live-verified (not just type-checked). What's left below is either
+blocked on the user's own external credentials (items 1, 8), genuinely
+out of scope for now (14), or smaller polish/scaling items that were never
+part of that explicit list.
+
+- **Generic record deletion** (2026-11-30) - found while planning Quotes:
+  there was no way to delete a `CrmRecord` anywhere in the app. New
+  `deleteRecord()`, `DELETE /records/:type/:id` (visibility + the finer
+  permission matrix's `canDelete` both enforced), a `delete_record` AI
+  tool, and a confirm-guarded "Delete" button in the Object Workspace.
+  Live-verified: created then deleted a contact, confirmed a clean 404.
+  See `docs/ARCHITECTURE.md` -> "Generic record deletion" and
+  `docs/CHANGELOG.md` 2026-11-30.
+- **Quotes/CPQ** (2026-11-30) - first item off the user's second gap list
+  (Sales Hub priority: this + the product catalog it needs are
+  foundational for deal forecasting and line items). Built entirely on
+  the generic object model - no new tables, no migration. A shareable,
+  unauthenticated quote view with no-JS Accept/Decline. Live-verified the
+  full real path: created a quote, added/removed line items with correct
+  total recalculation each time, sent it, accepted it as a customer
+  would, confirmed the status flip. See `docs/ARCHITECTURE.md` -> "Quotes
+  / CPQ" and `docs/CHANGELOG.md` 2026-11-30.
+- **Deal forecasting** (2026-11-30) - third item off the user's second gap
+  list. Reuses the pipeline report's exact weighted-value math, bucketed
+  by month-of-close_date instead of stage - no new model. Closed-won
+  counts at full value, closed-lost excluded. Live-verified the actual
+  math with a real pipeline (an Open 50% deal + a Closed Won deal, same
+  month): forecast correctly showed `totalValue: 3000`,
+  `weightedValue: 2500`. See `docs/ARCHITECTURE.md` -> "Deal forecasting"
+  and `docs/CHANGELOG.md` 2026-11-30.
+- **Lead scoring** (2026-11-30) - fourth item off the user's second gap
+  list. Point-based rules reusing Lists' condition-matching operators
+  (extracted to a shared `lib/conditionMatching.ts` in the same change).
+  Deliberately live-computed, never stored - documented tradeoff: can't be
+  filtered/sorted on at the database level. Live-verified the actual
+  scoring math (two rules, one contact matching both scored 8, one
+  matching neither scored 0, leaderboard sorted correctly). See
+  `docs/ARCHITECTURE.md` -> "Lead scoring" and `docs/CHANGELOG.md`
+  2026-11-30.
+- **Knowledge base / help center** (2026-11-30) - fifth item off the
+  user's second gap list. Mirrors the existing Pages feature's
+  conventions closely, reusing `LandingPageStatus` rather than a second
+  identical enum. Live-verified the full real path: draft invisible to
+  public search, publish made it findable by both browse and keyword
+  search, article page correctly split its body into paragraphs. See
+  `docs/ARCHITECTURE.md` -> "Knowledge base / help center" and
+  `docs/CHANGELOG.md` 2026-11-30.
+- **Customer self-service portal** (2026-11-30) - sixth item off the
+  user's second gap list; auth method (magic link by email) confirmed
+  with the user before building. A portal "user" is a Contact record, not
+  a User row. Live-verified the full real path except actual email
+  delivery (same SMTP-not-configured boundary as the earlier team-invite
+  flow): anti-enumeration behavior confirmed, then a forged magic-link
+  JWT exercised verify -> session -> home end to end (tampered token ->
+  clean 400, missing session -> clean 401, valid session -> correct
+  ticket/quote list). Deliberately read-only for this first pass - no
+  ticket creation/replies from the portal yet (tracked below). See
+  `docs/ARCHITECTURE.md` -> "Customer self-service portal" and
+  `docs/CHANGELOG.md` 2026-11-30.
+- **SLA automation** (2026-11-30) - seventh item off the user's second gap
+  list; genuinely the thing the existing workflow engine couldn't do
+  (time-based, not event-based). A new 5-minute poller, same pattern as
+  the email sequence/webhook pollers. Live-verified the actual poller
+  behavior twice: a real escalation applied once, then a second poll run
+  confirmed via an unchanged `updatedAt` that the idempotency check
+  actually prevents a duplicate write. See `docs/ARCHITECTURE.md` -> "SLA
+  automation" and `docs/CHANGELOG.md` 2026-11-30.
+- **Surveys** (2026-11-30) - eighth item off the user's second gap list.
+  A dedicated `Survey`/`SurveyResponse` pair, not the generic object
+  model - a response is a flat answer set, not really "a record."
+  Live-verified the actual aggregation math: a rating averaged exactly
+  right across two responses, a choice breakdown counted correctly, a
+  text answer came through as submitted. See `docs/ARCHITECTURE.md` ->
+  "Surveys" and `docs/CHANGELOG.md` 2026-11-30.
+- **Bulk marketing email blasts** (2026-11-30) - ninth item off the
+  user's second gap list; distinct from 1:1 email sequences. Reuses List
+  for audience selection rather than reinventing it; a blast can only be
+  sent once. Live-verified the full real path except actual delivery
+  (same SMTP-not-configured boundary as earlier email features): correct
+  per-recipient template substitution confirmed via `EmailSendLog`, the
+  blast still completed and reported an honest `recipientCount: 0`
+  despite both sends failing, and a second send attempt was correctly
+  rejected with a clean 409. See `docs/ARCHITECTURE.md` -> "Bulk
+  marketing email blasts" and `docs/CHANGELOG.md` 2026-11-30.
+- **On-page analytics + A/B testing** (2026-11-30) - tenth/eleventh items
+  off the user's second gap list. Found and fixed a real bug
+  live-verifying it: the auto-appended CTA button rendered as a dead
+  `href="#"` because the existing tenant-content URL-safety check
+  (correctly) rejects relative URLs, but this href was server-built, not
+  tenant input - fixed by building it as an absolute URL instead of
+  loosening that check. Live-verified the actual mechanics: both variants
+  really got served across repeated requests, a real conversion click
+  logged correctly and redirected, and a forged `page` query param was
+  rejected by the validation guard. See `docs/ARCHITECTURE.md` ->
+  "On-page analytics & A/B testing" and `docs/CHANGELOG.md` 2026-11-30.
+- **SEO basics** (2026-11-30) - twelfth item off the user's second gap
+  list. Meta description per page, per-tenant sitemap + robots.txt.
+  Live-verified the real output: meta description rendered in the served
+  page, sitemap correctly listed both published pages as valid XML,
+  robots.txt correctly pointed at it. See `docs/ARCHITECTURE.md` -> "SEO
+  basics" and `docs/CHANGELOG.md` 2026-11-30.
+- **Team-based visibility extended to reports/rollups/dynamic lists**
+  (2026-11-30) - closed the documented gap tracked as item 16 below.
+  Live-verified against a real tenant with two teams: a restricted member
+  saw fewer records/lower totals than an owner across the overview,
+  property breakdown, campaign attribution, a saved report, a dynamic
+  list, and a rollup - all for the exact same underlying data. See
+  `docs/ARCHITECTURE.md` -> "Team-based record visibility" and
+  `docs/CHANGELOG.md` 2026-11-30.
+- **Timezone negotiation on the public booking page** (2026-11-30) -
+  closed the visitor-facing half of item 15 below: slots now render in
+  the visitor's own timezone (auto-detected, with a zero-JS manual
+  picker fallback) instead of forcing UTC. See `docs/ARCHITECTURE.md` ->
+  "Public meeting-booking page" and `docs/CHANGELOG.md` 2026-11-30.
+- **CMS themes + a true WYSIWYG preview for Pages** (2026-11-30) - closed
+  item 6 below: a small fixed set of CSS themes, and a live preview pane
+  that renders the editor's current unsaved content through the exact
+  same renderer the public page uses. Live-verified the preview matches
+  what actually goes live byte-for-byte. See `docs/ARCHITECTURE.md` ->
+  "Pages / CMS: themes and WYSIWYG preview" and `docs/CHANGELOG.md`
+  2026-11-30.
+- **"Last owner" protection** (2026-11-30) - closed item 3 below:
+  demoting or removing a tenant's sole owner is now a clean 409 instead
+  of a silent self-lockout. See `docs/ARCHITECTURE.md` -> "Settings &
+  roles" and `docs/CHANGELOG.md` 2026-11-30.
+- **Fresh HubSpot gap pass: workflow conditions, dashboards, playbooks,
+  blog, traffic attribution** (2026-11-30) - a second, from-scratch gap
+  check (not the earlier user-supplied gap lists) found five concrete,
+  buildable items: workflow if/then conditional actions, dashboards
+  (pinning saved reports), playbooks, a CMS Hub blog distinct from Pages,
+  and UTM/referrer traffic-source attribution on page analytics. All
+  five live-verified against a real tenant in the same pass. A separate,
+  concurrently-run verification pass also re-confirmed everything built
+  earlier this session still works (73 live checks, full test suite,
+  full build, zero real failures). See `docs/ARCHITECTURE.md` ->
+  "Workflow conditional actions (if/then)", "Dashboards", "Playbooks",
+  "Blog (CMS Hub)", "Traffic-source attribution on page views", and
+  `docs/CHANGELOG.md` 2026-11-30.
+- **Field-level permissions, email deliverability, multi-touch
+  attribution, custom report builder + charting** (2026-12-01) - closed
+  four of the seven items from an honest "are we 100% a HubSpot clone"
+  answer given directly to the user. `Dashboard` reshaped to pin either
+  report type. Found and fixed a real bug live-verifying it: the
+  unsubscribe link's token as a path param 414'd (exceeded Fastify's max
+  param length) - moved to a query param. See `docs/ARCHITECTURE.md` ->
+  "Field-level permissions", "Email deliverability: unsubscribe &
+  suppression", "Multi-touch attribution", "Custom report builder (with
+  charting)", "Dashboards", and `docs/CHANGELOG.md` 2026-12-01.
+- **Background processor concurrency safety** (2026-12-01) - mostly
+  closed item 12 below: the sequence processor and webhook delivery
+  poller now claim rows with `SELECT ... FOR UPDATE SKIP LOCKED`, no job
+  queue needed. Verified the actual lock behavior with two real
+  overlapping transactions, not just "it still works." See
+  `docs/ARCHITECTURE.md` -> "Background processor concurrency safety"
+  and `docs/CHANGELOG.md` 2026-12-01.
+- **Ad platforms, social scheduling, calling - scaffolded to the
+  credential boundary** (2026-12-01) - closed item 8 below and added
+  new items 19 (ads/social) tracking what's left; built completely up
+  to needing real external accounts, same posture as Calendar/Stripe
+  before their first live connection. A new shared `lib/
+  externalOAuth.ts` covers all three OAuth-based integrations (ads x3,
+  social x3) instead of six near-duplicate copies. Live-verified every
+  piece testable without real credentials: clean 412s naming missing
+  env vars, a social post's two distinct failure stages (not connected
+  vs. not implemented), a real Twilio API call failing cleanly and
+  being recorded (not silently dropped), and the call-status webhook's
+  HMAC signature algorithm verified directly (valid/tampered/wrong-key
+  all behaving correctly). Explicitly NOT attempted: enterprise SSO/
+  SAML (new item 20) - a deliberate scope call given its security
+  sensitivity and the lack of a real identity provider to test against,
+  not an oversight. See `docs/ARCHITECTURE.md` -> "Ad platform
+  integrations (scaffolded)", "Social media scheduling (scaffolded)",
+  "Calling mini-app (scaffolded)", and `docs/CHANGELOG.md` 2026-12-01.
+- **Workflow webhook actions, cross-object reports, sales documents,
+  video** (2026-12-01) - closed all four "genuinely missing" items from
+  a second gap pass. Found and fixed a real, serious bug live-verifying
+  the webhook action: an external call inside the same db transaction as
+  its triggering record mutation could blow Prisma's ~5s transaction
+  timeout and fail the WHOLE transaction, not just the action - fixed
+  with a shared `lib/fetchWithTimeout.ts` applied to every place in the
+  app with the same exposure (SMTP, OAuth token exchange, Twilio, Google
+  Calendar). Deliberately did NOT add a "run custom code" action
+  (real sandboxing is out of scope; a naive implementation would be an
+  RCE hole) or real file-hosting for documents/video (needs real object-
+  storage credentials, same class as Stripe/Twilio). See
+  `docs/ARCHITECTURE.md` -> "Workflow webhook actions (Operations Hub
+  parity)", "Custom report builder (with charting)" (cross-object join),
+  "Sales documents (tracked sharing)", "Video (embed + view tracking)",
+  and `docs/CHANGELOG.md` 2026-12-01.
+
+## Next (in rough priority order)
+
+0. **Deploy to the actual Hostinger VPS** - deferred at the user's request in
+   favor of finishing more buildable features first (2026-11-20). The local
+   build-verification pass proved the Docker images and compose file work;
+   the real VPS, domain, and TLS are a separate step whenever this is picked
+   back up. See `docs/DEPLOY.md`.
+1. **Finish wiring real Stripe credentials** - create a Stripe account (test
+   mode), one recurring Price, and the webhook endpoint; supply
+   `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`/`STRIPE_PRICE_ID` so the
+   checkout → webhook → `Subscription` round trip can be live-verified with
+   real tokens (schema/routes/UI are already built - see
+   `docs/ARCHITECTURE.md` -> "Billing").
+2. ~~Browser-level visual verification~~ - **unblocked 2026-12-01**. The
+   earlier blocker (no `chromium-cli`, a scratch Playwright Chromium
+   *download* stalling) turned out to be specific to Playwright trying
+   to fetch its own bundled browser - this machine has a real Chrome
+   install (`C:\Program Files\Google\Chrome\Application\chrome.exe`)
+   that was never tried directly. `puppeteer-core` (no bundled-browser
+   download at all) pointed at that executable works cleanly. First real
+   use of it immediately found and fixed a genuine, previously-invisible
+   bug: every bare `<label>Text<input/></label>` pair across 8
+   components (auth screen, booking pages, etc.) rendered with the label
+   text cramped against/overlapping the input, because `label` had no
+   layout rule and inline default flow just happened to not wrap for
+   most label lengths - fixed with one global rule (`label { display:
+   flex; flex-direction: column; gap: 0.3rem; }` in `styles.css`),
+   verified not to regress the two places that deliberately want a label
+   and its control on the same row (`.checkbox-field`, `.button-like-
+   label`), both of which already set their own `display` with higher
+   specificity. Full before/after screenshot comparison, plus a
+   logged-in dashboard/Settings/Booking-pages pass, confirmed the fix
+   and found no further regressions. The broader "verify everything
+   since 2026-11-26" sweep this item originally asked for is still only
+   spot-checked, not exhaustive - revisit with this now-working tool if
+   a specific screen is in question.
+3. ~~"Last owner" protection~~ - **done 2026-11-30** (see Done above):
+   demoting or removing a tenant's sole owner is now a clean 409, not a
+   silent lockout. See `docs/ARCHITECTURE.md` -> "Settings & roles".
+4. ~~DNS-rebinding-proof SSRF protection~~ - **done 2026-12-01**. The
+   webhook-URL safety check (2026-11-27) validated at registration time
+   only; a new `lib/safeFetch.ts` re-validates at dispatch time via a
+   custom `undici` `Agent` `connect.lookup` that checks the resolved
+   address at the exact moment of connecting (not a separate pre-check,
+   which would just reopen the same race). Also fixed a second real
+   transaction-timeout bug found along the way: `webhookDelivery.ts`'s
+   own `fetch()` had no timeout wrapper at all. See
+   `docs/ARCHITECTURE.md` -> "Security model".
+5. ~~Live chat/conversations inbox~~ - shipped 2026-11-30 (see Done
+   above). This numbered slot is intentionally left as a placeholder
+   rather than renumbering every item below it (same convention as item 7).
+6. ~~Page WYSIWYG editor~~ - **done 2026-11-30** (see Done above): a true
+   live preview (`POST /pages/:id/preview`, reusing the exact public
+   renderer, no DB write) plus a small fixed set of CSS themes. Still
+   block-based, not a drag-drop canvas or rich-text engine - that was a
+   deliberate scope call, not an oversight. This numbered slot is left as
+   a placeholder rather than renumbering every item below it (same
+   convention as items 5/7).
+7. ~~Data-quality tooling~~ - shipped 2026-11-27 (see Done above), along
+   with import/export. This numbered slot is intentionally left as a
+   placeholder rather than renumbering every item below it.
+8. ~~Calling/SMS mini-app~~ - **scaffolded to the credential boundary
+   2026-12-01, credential model corrected same day**: `placeCall` makes a
+   real Twilio API call, the status webhook does real signature
+   verification. Originally had each tenant paste their own Twilio
+   Account SID/Auth Token - functional but the opposite of "connect
+   easily" (direct feedback). Reworked to match every other integration's
+   two-layer pattern: ONE master Twilio account (operator-configured
+   once) backs every tenant via auto-created Twilio Subaccounts -
+   "Enable calling" is now a single button, no form, no Twilio account or
+   API keys from the tenant at all. Still needs you to fund one real
+   master Twilio account to exercise end to end - that part can't be
+   built further without it. See `docs/ARCHITECTURE.md` -> "Calling
+   mini-app (scaffolded)". **Real two-leg click-to-call added same day**:
+   `placeCall` no longer dials the record's number directly - it rings
+   the rep's own phone first (`User.callForwardingNumber`, self-service),
+   then bridges to the record's number via real TwiML once the rep
+   answers, the same pattern every real calling product uses without a
+   browser softphone SDK.
+9. **Outlook/Microsoft Graph calendar sync** - a second calendar provider
+    alongside Google; would be the trigger for the "second mini-app provider +
+    waterfall pattern" item below.
+10. **Second mini-app provider + waterfall pattern** - once there's a second
+    provider for some capability (e.g. a second email provider, or
+    enrichment), build the ColdIQ-style "one tool interface, provider
+    fallback underneath" abstraction rather than exposing per-provider tools
+    to the AI assistant.
+11. **Rebrand pass** when a final name is chosen - see `docs/ARCHITECTURE.md` →
+    "Renaming the product" (should be a ~5 minute change).
+12. ~~Horizontal scaling of the sequence/webhook/SLA processors~~ -
+    **mostly done 2026-12-01**: the sequence processor and webhook
+    delivery poller now claim rows with `SELECT ... FOR UPDATE SKIP
+    LOCKED` (no job queue needed - reuses the transaction `withTenant`
+    already opens), verified safe against real concurrent claims. The
+    SLA poller was deliberately left as-is - its own idempotency check
+    already prevents a double *action*, just not duplicate scan reads,
+    and its candidates are ordinary `CrmRecord` rows where locking would
+    risk contending with normal user traffic. A genuine job-queue
+    service (Redis/BullMQ or similar) is still the eventual answer if
+    this app ever needs true multi-instance work distribution beyond
+    "don't double-process the same row," not just correctness under it.
+    See `docs/ARCHITECTURE.md` -> "Background processor concurrency
+    safety".
+13. **Mobile app** - a genuinely separate project/platform choice (native vs.
+    React Native vs. PWA), not an incremental addition to this codebase. Not
+    scoped at all yet.
+14. **App marketplace / third-party developer platform** - deliberately
+    deprioritized (2026-11-24, reaffirmed 2026-11-26): this only has value
+    once outside developers actually want to build apps for *other* tenants
+    to install, which isn't the case yet - distinct from the private-app-
+    token integration platform just built, which is about a tenant's own
+    tools. Revisit once Nova has real external users or integration
+    partners.
+15. ~~Timezone negotiation on the public meeting-booking page~~ - **done
+    2026-12-01** (visitor side done 2026-11-30). Slots render in
+    whatever IANA zone a `?tz=` query param names (auto-detected via a
+    progressively-enhancing inline script, with a zero-JS manual
+    `<select>` fallback). The host-side half closed 2026-12-01:
+    `BookingPage.hostTimezone` anchors the 9:00-17:00 business-hours
+    window to the host's own zone via a new `lib/timezoneMath.ts`
+    (`wallTimeToUtc`), set from a `<select>` in the booking-pages admin
+    UI, backed by `PATCH /booking-pages/:id/timezone`. See
+    `docs/ARCHITECTURE.md` -> "Public meeting-booking page".
+16. ~~Extend team-based record visibility to reports/rollups/dynamic
+    lists~~ - **done 2026-11-30**. `reportsService.ts`,
+    `rollupsService.ts`, `listsService.ts`'s dynamic-list filtering, and
+    `savedReportsService.ts` all now take a `RecordViewer` and apply the
+    same visibility rule as `listRecords`/`getRecord`, live-verified
+    end to end. See `docs/ARCHITECTURE.md` -> "Team-based record
+    visibility".
+17. ~~Customer portal write access~~ - **done 2026-12-01**. A new
+    `ticket_reply` object type (auto-backfilled, no manual migration) +
+    `portalService.ts`'s `requireOwnTicket` authorization check let a
+    customer file a new ticket and reply to their own ticket's thread
+    from the portal, writing through the same `createRecord`/
+    `createAssociation` as every other path in this app. A contact
+    guessing another contact's ticket id gets a 404, not a 403 - same
+    "don't confirm existence" reasoning as `RecordNotVisibleError`.
+18. ~~Customer portal session as a real cookie, not a query param~~ -
+    **done 2026-12-01**. Added `@fastify/cookie`; the portal session now
+    travels as an httpOnly, `SameSite=Lax` cookie scoped to
+    `/public/portal` instead of a `?session=` query param, so the token
+    no longer leaks via browser history or a `Referer` header.
+19. **Finish the ad platform / social scheduling integrations**
+    (2026-12-01) - scaffolded to the credential boundary (see
+    `docs/ARCHITECTURE.md` -> "Ad platform integrations (scaffolded)" /
+    "Social media scheduling (scaffolded)"). Needs, in order: (a) you to
+    register a developer app with each platform and supply its
+    `CLIENT_ID`/`CLIENT_SECRET`, (b) a "pick which ad account/page to
+    use" step after the first real OAuth connect (every platform
+    requires this, not built yet), (c) the actual campaign-spend/ROI
+    sync call and the actual post-publish API call, both of which need a
+    real connected account to build correctly against real response
+    shapes.
+20. **Enterprise SSO/SAML** - explicitly NOT attempted in the 2026-12-01
+    gap-closing pass, a deliberate scope call rather than an oversight:
+    a correct SAML implementation is genuinely security-sensitive (XML
+    signature verification, replay protection) and should lean on a
+    trusted library, not hand-rolled crypto, and there is no real
+    identity provider (Okta/Azure AD test tenant or similar) in this
+    environment to build or verify it against. Lower business value than
+    the rest of this list for a CRM at this stage - revisit if/when a
+    customer specifically requires it.
+21. ~~Real file hosting for sales documents/video~~ - **done 2026-12-01**.
+    One generic `POST /uploads` (not a per-feature upload path) stores a
+    tenant's file in the platform's own shared S3-compatible bucket
+    (`lib/objectStorage.ts`, works with real AWS S3 or R2/B2/Spaces/MinIO),
+    isolated by a `tenantId/` key prefix - same "operator holds the
+    credential, not each tenant" model as Stripe/Twilio, not a per-tenant
+    "bring your own bucket" flow (there's no sane version of that for a
+    CRM's own file attachments). Pasting an externally-hosted URL still
+    works unchanged - uploading is just a second way to get the same
+    `fileUrl`/`embedUrl` these features already accepted. See
+    `docs/ARCHITECTURE.md` -> "Real file uploads (object storage)".
+22. ~~Workflow custom-code actions~~ - **done 2026-12-01**. Not built
+    alongside the webhook action (same day, earlier pass) because a
+    naive implementation (`new Function()`/`vm`) would be a real RCE
+    hole; built properly once `isolated-vm` (genuine V8 isolates, not
+    the deprecated `vm2`) was confirmed to work in this environment. A
+    new `run_code` workflow action runs in `lib/sandboxedCodeRunner.ts`:
+    fresh isolate per execution, 32MB memory limit, timeout capped to
+    100-2000ms, zero injected capabilities beyond a read-only
+    `properties` copy (no network/filesystem/`require` at all), result
+    must be a flat object of primitives (`__proto__`/`constructor`/
+    `prototype` keys stripped, 10,000-char size cap). Live-verified:
+    correct computation, infinite loops killed by timeout, zero access
+    to `require`/`process`/`fetch`, and a memory-limit overrun surfaces
+    its real error message (a disposal-error-masking bug found and
+    fixed along the way - see `docs/CHANGELOG.md`).

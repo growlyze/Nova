@@ -1,0 +1,1096 @@
+/* Design tokens, matching growlyze.com's real theme (read directly off
+   the live site's computed styles, not guessed - see docs/ARCHITECTURE.md
+   -> "Growlyze brand theme" for the exact values this was read from and
+   how). Everything below references these instead of hardcoded hex
+   values, so any future re-skin is a change to this one block, not a
+   hunt through every rule. */
+:root {
+  /* Force light only - NOT "light dark". With "light dark" and no explicit
+     color on a plain <input>/<select>/<label>, the browser silently
+     switches those elements to native dark-mode chrome (dark fill, light
+     text) on a dark-mode OS/browser, while every custom-styled surface
+     here stays light - the exact "half the UI is unreadable" bug this
+     rewrite fixes. This app has one deliberate theme, not two. */
+  color-scheme: light;
+  font-family: Switzer, system-ui, -apple-system, sans-serif;
+
+  --color-bg: #f5f0e6;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f7eae3;
+  --color-surface-strong: #efe3d5;
+  --color-border: #e8ddd0;
+  --color-border-strong: #d4c3ae;
+
+  --color-text: #140827;
+  --color-text-muted: #5c5470;
+  --color-text-faint: #948c9e;
+
+  /* Growlyze's single accent color - the logo, the hero's highlighted
+     text, and the "Book a call" button's border all use this exact
+     orange. */
+  --color-primary: #f55809;
+  --color-primary-hover: #d94a07;
+  --color-primary-contrast: #ffffff;
+
+  /* The site's secondary accent (its "See client results" button) -
+     available for a future second action tier; not forced onto existing
+     UI that was designed around one accent color. */
+  --color-accent-purple: #9a57ff;
+  --color-accent-purple-contrast: #ffffff;
+
+  --color-danger: #c0392b;
+  --color-danger-bg: #fdecec;
+  --color-highlight-bg: #f1e7ff;
+  --color-warning-bg: #fff8e1;
+  --color-warning-border: #e6c84f;
+
+  /* The hub-nav top bar and the "Book a call" button share the exact
+     same dark navy on the real site - #140827, the same value as
+     --color-text above (Growlyze uses one near-black for both). */
+  --sidebar-bg: #140827;
+  --sidebar-text: #e8e2f0;
+  --sidebar-text-muted: #a89bc0;
+  --sidebar-hover: #241140;
+  --sidebar-active: #2e1650;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --shadow-sm: 0 1px 4px rgba(20, 8, 39, 0.08);
+  --shadow-md: 0 8px 24px rgba(20, 8, 39, 0.16);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  color: var(--color-text);
+}
+
+p {
+  color: var(--color-text);
+}
+
+a {
+  color: var(--color-primary);
+}
+
+.auth-screen {
+  max-width: 360px;
+  margin: 10vh auto;
+  padding: 2rem;
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.auth-screen form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tabs button {
+  flex: 1;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.tabs button.active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+.dashboard {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.dashboard header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.dashboard section {
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  padding: 1.5rem;
+  margin-top: 1.5rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+th {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  font-weight: 600;
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+.pipeline-board {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+}
+
+.pipeline-column {
+  flex: 1 0 200px;
+  background: var(--color-surface-muted);
+  border-radius: 6px;
+  padding: 0.75rem;
+}
+
+.pipeline-column h3 {
+  margin-top: 0;
+  font-size: 0.95rem;
+}
+
+.pipeline-card {
+  background: var(--color-surface);
+  border-radius: 6px;
+  padding: 0.6rem;
+  margin-bottom: 0.6rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  cursor: grab;
+  color: var(--color-text);
+}
+
+.pipeline-card:active {
+  cursor: grabbing;
+}
+
+.pipeline-column-count {
+  font-weight: normal;
+  color: var(--color-text-muted);
+}
+
+.pipeline-report {
+  color: var(--color-text-muted);
+  margin: 0.25rem 0 0.75rem;
+}
+
+.report-stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.report-stat-tile {
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 1.1rem;
+  min-width: 140px;
+}
+
+.report-stat-value {
+  font-size: 1.6rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.report-stat-label {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.report-stat-sub {
+  font-size: 0.75rem;
+  color: var(--color-text-faint);
+  margin-top: 0.2rem;
+}
+
+.ai-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 20rem;
+  overflow-y: auto;
+  margin-bottom: 0.6rem;
+}
+
+.ai-message {
+  white-space: pre-wrap;
+  padding: 0.6rem 1rem;
+  border-radius: 6px;
+  margin: 0;
+  color: var(--color-text);
+}
+
+.ai-message-user {
+  background: var(--color-highlight-bg);
+  align-self: flex-end;
+}
+
+.ai-message-assistant {
+  background: var(--color-surface-muted);
+}
+
+.ai-message-error {
+  background: var(--color-danger-bg);
+  color: #a4201a;
+}
+
+input,
+select,
+textarea {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-text-faint);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background: var(--color-surface-muted);
+  color: var(--color-text-faint);
+  cursor: not-allowed;
+}
+
+label {
+  color: var(--color-text);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  align-items: flex-start;
+}
+
+button {
+  padding: 0.45rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+button:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+button:disabled {
+  background: var(--color-surface-strong);
+  border-color: var(--color-border-strong);
+  color: var(--color-text-faint);
+  cursor: not-allowed;
+}
+
+.page-list tbody tr {
+  cursor: pointer;
+}
+
+.page-row-selected {
+  background: var(--color-highlight-bg);
+}
+
+.page-editor {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+}
+
+.page-block-editor {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.page-block-editor strong {
+  width: 70px;
+  flex-shrink: 0;
+  text-transform: capitalize;
+}
+
+.page-editor-columns {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-top: 0.5rem;
+}
+
+.page-block-list {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.page-preview-pane {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.page-preview-frame {
+  width: 100%;
+  height: 480px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.loading-screen {
+  text-align: center;
+  margin-top: 20vh;
+  color: var(--color-text-muted);
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.app-header {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.app-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1.5rem;
+}
+
+.app-header-user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* HubSpot-style top hub-tab nav, replacing the old endless left sidebar -
+   one row of hubs, each opening a dropdown of its own links on click,
+   instead of every feature permanently expanded at once down the page. */
+.hub-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0 1rem;
+  background: var(--sidebar-bg);
+}
+
+.hub-nav-item {
+  position: relative;
+}
+
+.hub-nav-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: var(--sidebar-text);
+  padding: 0.7rem 0.9rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+/* Qualified with the element type (`button.hub-nav-tab:hover`, not just
+   `.hub-nav-tab:hover`) to actually beat the generic `button:hover:not(:disabled)`
+   rule above - `:not()`'s specificity counts its own argument, so that
+   rule is (0,2,1), one higher than a bare class+pseudo selector (0,2,0).
+   Without this, every hub tab solid-oranged on hover instead of the
+   intended dark navy - found live screenshotting the real dropdown open,
+   not in review. */
+button.hub-nav-tab:hover {
+  background: var(--sidebar-hover);
+  border-color: transparent;
+}
+
+.hub-nav-tab.active {
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--color-primary);
+}
+
+.hub-nav-caret {
+  font-size: 0.6rem;
+  color: var(--sidebar-text-muted);
+}
+
+.hub-nav-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 200px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.15));
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.hub-nav-dropdown-link {
+  display: block;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  text-decoration: none;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.hub-nav-dropdown-link:hover {
+  background: var(--color-surface-muted);
+}
+
+.hub-nav-dropdown-link.active {
+  background: var(--color-surface-strong);
+  font-weight: 600;
+}
+
+/* The persistent Settings/Billing gear menu - always in the header's top
+   row, not buried at the bottom of a long nav list. */
+.admin-menu {
+  position: relative;
+}
+
+.admin-menu-trigger {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.45rem 0.6rem;
+}
+
+.admin-menu-dropdown {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 0.3rem;
+  z-index: 20;
+  min-width: 160px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.15));
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.app-header-user button {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.app-header-user button:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
+}
+
+.role-badge {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  background: var(--color-surface-strong);
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+  margin-left: 0.4rem;
+}
+
+.app-content {
+  flex: 1;
+  padding: 1.5rem;
+  max-width: 1100px;
+}
+
+.app-content section {
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  padding: 1.5rem;
+  margin-bottom: 1.5rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.clickable-row {
+  cursor: pointer;
+}
+
+.clickable-row:hover {
+  background: var(--color-surface-muted);
+}
+
+.record-detail-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-bottom: 1.5rem;
+}
+
+.record-detail-field {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  gap: 0.25rem;
+}
+
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.association-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+
+.association-list li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  gap: 0.6rem;
+  color: var(--color-text);
+}
+
+.association-label {
+  font-weight: 600;
+  text-transform: capitalize;
+  color: var(--color-text-muted);
+}
+
+.object-type-card {
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.property-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  color: var(--color-text);
+}
+
+.property-type {
+  color: var(--color-text-faint);
+  font-size: 0.8rem;
+}
+
+.secret-reveal {
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  color: var(--color-text);
+}
+
+.secret-reveal code {
+  display: block;
+  margin-top: 0.4rem;
+  word-break: break-all;
+  font-size: 0.85rem;
+}
+
+.conversations-layout {
+  display: flex;
+  gap: 1rem;
+  height: 60vh;
+}
+
+.conversation-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 260px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.conversation-list-item {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+.conversation-list-item:hover {
+  background: var(--color-surface-muted);
+}
+
+.conversation-list-item.active {
+  background: var(--color-highlight-bg);
+}
+
+.conversation-list-item p {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-thread {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 0.75rem;
+  min-width: 0;
+}
+
+.conversation-thread-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.conversation-messages {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.conversation-msg {
+  max-width: 75%;
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.conversation-msg.visitor {
+  align-self: flex-start;
+  background: var(--color-surface-muted);
+}
+
+.conversation-msg.agent {
+  align-self: flex-end;
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.danger-button {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger);
+}
+
+.visibility-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.embed-snippet {
+  width: 100%;
+  font-family: monospace;
+  font-size: 0.8rem;
+  resize: vertical;
+}
+
+.import-export-bar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+/* HubSpot-style saved-view tabs above an object list - "All contacts" plus
+   one tab per DYNAMIC/STATIC list saved against this object type. */
+.view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 0.5rem;
+}
+
+.view-tab {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+.view-tab-label {
+  background: none;
+  border: none;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font-size: inherit;
+}
+
+.view-tab.active .view-tab-label {
+  background: var(--color-surface-strong);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.view-tab-remove {
+  background: none;
+  border: none;
+  padding: 0 0.3rem;
+  color: var(--color-text-faint);
+  font-size: 0.9rem;
+}
+
+.view-tab-remove:hover {
+  color: var(--color-danger, #b3261e);
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.sortable-header {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sortable-header:hover {
+  color: var(--color-primary);
+}
+
+.sort-caret {
+  font-size: 0.7rem;
+}
+
+.button-like-label {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.button-like-label:hover {
+  background: var(--color-surface-muted);
+}
+
+.import-summary {
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.marketplace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.marketplace-card {
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.marketplace-card-body p {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  margin: 0.35rem 0 0;
+}
+
+.marketplace-card-action {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.marketplace-status {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.marketplace-note {
+  color: var(--color-text);
+}
+
+.workflow-detail,
+.sequence-detail {
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  text-align: left;
+  white-space: normal;
+  color: var(--color-text);
+}
+
+.workflow-detail ol,
+.sequence-detail ol {
+  padding-left: 1.2rem;
+}
+
+.workflow-detail li,
+.sequence-detail li {
+  margin-bottom: 0.5rem;
+}
+
+.workflow-action-form {
+  flex-wrap: wrap;
+}
+
+.kv-row {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.step-body-preview {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  /* Was `var(--color-accent, #2563eb)` - --color-accent was never defined
+     anywhere in :root, so this had silently been stuck on the hardcoded
+     blue fallback the whole time, never actually following the theme.
+     Found auditing every color reference while applying the Growlyze
+     theme. */
+  color: var(--color-primary);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.dashboard-layout {
+  display: flex;
+  gap: 1.5rem;
+  align-items: flex-start;
+  margin-top: 1rem;
+}
+
+.dashboard-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 220px;
+}
+
+.dashboard-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.4rem 0;
+}
+
+.dashboard-detail {
+  flex: 1;
+  min-width: 0;
+}
+
+.playbook-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.playbook-card {
+  padding: 0.75rem;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+}
+
+.playbook-card pre {
+  white-space: pre-wrap;
+  font-family: inherit;
+  margin: 0.5rem 0 0;
+}
+
+.dashboard-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.dashboard-tile {
+  flex: 1 1 360px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* Always-visible floating AI entry point, present on every authenticated
+   screen (rendered once in Layout.tsx) - this is the actual fix for "where
+   is the AI, I can't see it": one click from anywhere, not a buried nav
+   link you have to go find. */
+.assistant-widget {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.assistant-widget-bubble {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  padding: 0;
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.25));
+}
+
+.assistant-widget-panel {
+  width: min(360px, calc(100vw - 2.5rem));
+  max-height: min(520px, calc(100vh - 7rem));
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.25));
+  overflow: hidden;
+}
+
+.assistant-widget-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.assistant-widget-close {
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  padding: 0.2rem 0.4rem;
+}
+
+.assistant-widget-transcript {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.75rem 1rem;
+}
+
+.assistant-widget-form {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.assistant-widget-form input {
+  flex: 1;
+  min-width: 0;
+}

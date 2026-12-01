@@ -1,0 +1,222 @@
+import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { api, type CrmRecordDto, type EmailSequenceDto } from "./api.js";
+import { useObjectTypes } from "./objectTypesContext.js";
+
+export function Sequences() {
+  const { objectTypes } = useObjectTypes();
+  const [sequences, setSequences] = useState<EmailSequenceDto[]>([]);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [name, setName] = useState("");
+  const [objectType, setObjectType] = useState("");
+
+  async function refresh() {
+    try {
+      setSequences(await api.listSequences());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load sequences");
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function createSeq(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const created = await api.createSequence({ name, objectType });
+      setName("");
+      setObjectType("");
+      await refresh();
+      setExpandedId(created.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create sequence");
+    }
+  }
+
+  async function toggle(seq: EmailSequenceDto) {
+    await api.setSequenceActive(seq.id, !seq.isActive);
+    refresh();
+  }
+
+  async function remove(sequenceId: string) {
+    await api.deleteSequence(sequenceId);
+    if (expandedId === sequenceId) setExpandedId(null);
+    refresh();
+  }
+
+  return (
+    <section>
+      <h2>Email sequences</h2>
+
+      <h3>New sequence</h3>
+      <form className="inline-form" onSubmit={createSeq}>
+        <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+        <select value={objectType} onChange={(e) => setObjectType(e.target.value)} required>
+          <option value="">Enrolls object type...</option>
+          {objectTypes.map((t) => (
+            <option key={t.id} value={t.name}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        <button type="submit">Create sequence</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Object type</th>
+            <th>Steps</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {sequences.map((s) => (
+            <Fragment key={s.id}>
+              <tr className="clickable-row" onClick={() => setExpandedId(expandedId === s.id ? null : s.id)}>
+                <td>{s.name}</td>
+                <td>{s.objectType}</td>
+                <td>{s.steps.length}</td>
+                <td>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggle(s);
+                    }}
+                  >
+                    {s.isActive ? "Deactivate" : "Activate"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      remove(s.id);
+                    }}
+                  >
+                    Delete
+                  </button>
+                </td>
+              </tr>
+              {expandedId === s.id && (
+                <tr>
+                  <td colSpan={4}>
+                    <SequenceDetail sequence={s} onChanged={refresh} />
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          ))}
+          {sequences.length === 0 && (
+            <tr>
+              <td colSpan={4}>No sequences yet.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; onChanged: () => void }) {
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [delayHours, setDelayHours] = useState("0");
+  const [error, setError] = useState<string | null>(null);
+
+  const [records, setRecords] = useState<CrmRecordDto[]>([]);
+  const [enrollRecordId, setEnrollRecordId] = useState("");
+  const [enrollNotice, setEnrollNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.listRecords(sequence.objectType).then(setRecords).catch(() => setRecords([]));
+  }, [sequence.objectType]);
+
+  async function addStep(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.addSequenceStep(sequence.id, { subject, body, delayHours: Number(delayHours) || 0 });
+      setSubject("");
+      setBody("");
+      setDelayHours("0");
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add step");
+    }
+  }
+
+  async function removeStep(stepId: string) {
+    await api.removeSequenceStep(sequence.id, stepId);
+    onChanged();
+  }
+
+  async function enroll(e: FormEvent) {
+    e.preventDefault();
+    setEnrollNotice(null);
+    setError(null);
+    try {
+      await api.enrollInSequence(sequence.id, enrollRecordId);
+      setEnrollNotice("Enrolled.");
+      setEnrollRecordId("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to enroll");
+    }
+  }
+
+  return (
+    <div className="sequence-detail">
+      <h4>Steps (sent in order, delay counted from the previous step)</h4>
+      <ol>
+        {sequence.steps.map((step) => (
+          <li key={step.id}>
+            <strong>{step.subject}</strong> - +{step.delayHours}h
+            <div className="step-body-preview">{step.body}</div>
+            <button type="button" onClick={() => removeStep(step.id)}>
+              Remove
+            </button>
+          </li>
+        ))}
+        {sequence.steps.length === 0 && <li>No steps yet.</li>}
+      </ol>
+
+      <h4>Add step</h4>
+      <form className="inline-form" onSubmit={addStep}>
+        <input placeholder="subject ({{property}} ok)" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+        <input placeholder="body ({{property}} ok)" value={body} onChange={(e) => setBody(e.target.value)} required />
+        <input
+          type="number"
+          min={0}
+          placeholder="delay hours"
+          value={delayHours}
+          onChange={(e) => setDelayHours(e.target.value)}
+        />
+        <button type="submit">Add step</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+
+      <h4>Enroll a {sequence.objectType}</h4>
+      <form className="inline-form" onSubmit={enroll}>
+        <select value={enrollRecordId} onChange={(e) => setEnrollRecordId(e.target.value)} required>
+          <option value="">Select record...</option>
+          {records.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.primaryLabel ?? r.id}
+            </option>
+          ))}
+        </select>
+        <button type="submit" disabled={!enrollRecordId}>
+          Enroll
+        </button>
+      </form>
+      {enrollNotice && <p>{enrollNotice}</p>}
+    </div>
+  );
+}

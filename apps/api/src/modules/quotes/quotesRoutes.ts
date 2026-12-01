@@ -1,0 +1,45 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { withTenant } from "@nova/db";
+import { requireSession } from "../../plugins/auth.js";
+import { addLineItem, getQuoteWithLineItems, removeLineItem } from "./quotesService.js";
+
+const AddLineItemBody = z.object({
+  productName: z.string().min(1),
+  quantity: z.number().positive(),
+  unitPrice: z.number().nonnegative(),
+});
+
+export async function quotesRoutes(app: FastifyInstance) {
+  app.get("/quotes/:quoteId", async (req) => {
+    const session = requireSession(req);
+    const { quoteId } = req.params as { quoteId: string };
+    return withTenant(session.tenantId, (db) => getQuoteWithLineItems(db, session.tenantId, quoteId));
+  });
+
+  app.post("/quotes/:quoteId/line-items", async (req, reply) => {
+    const session = requireSession(req);
+    const { quoteId } = req.params as { quoteId: string };
+    const body = AddLineItemBody.parse(req.body);
+    const created = await withTenant(session.tenantId, (db) =>
+      addLineItem(db, {
+        tenantId: session.tenantId,
+        quoteId,
+        productName: body.productName,
+        quantity: body.quantity,
+        unitPrice: body.unitPrice,
+        actorId: session.userId,
+      }),
+    );
+    return reply.code(201).send(created);
+  });
+
+  app.delete("/quotes/:quoteId/line-items/:lineItemId", async (req, reply) => {
+    const session = requireSession(req);
+    const { quoteId, lineItemId } = req.params as { quoteId: string; lineItemId: string };
+    await withTenant(session.tenantId, (db) =>
+      removeLineItem(db, { tenantId: session.tenantId, quoteId, lineItemId, actorId: session.userId }),
+    );
+    return reply.code(204).send();
+  });
+}

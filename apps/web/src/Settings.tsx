@@ -1,0 +1,894 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  api,
+  CAPABILITIES,
+  type Capability,
+  type EmailSuppressionDto,
+  type FieldPermissionRule,
+  type TwilioConnectionDto,
+  type ObjectPermissionRule,
+  type ObjectTypeDto,
+  type PermissionSetDto,
+  type TeamDto,
+  type UserDto,
+} from "./api.js";
+import { useSession } from "./session.js";
+import { useObjectTypes } from "./objectTypesContext.js";
+import { IntegrationsSettings } from "./IntegrationsSettings.js";
+
+const FIELD_TYPES = ["TEXT", "NUMBER", "BOOLEAN", "DATE", "DATETIME", "ENUM", "EMAIL", "PHONE", "URL", "USER"];
+type SettingsTab = "team" | "objects" | "account" | "integrations";
+const VALID_TABS = new Set<SettingsTab>(["team", "objects", "account", "integrations"]);
+
+export function Settings() {
+  const { me } = useSession();
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab: SettingsTab = VALID_TABS.has(requestedTab as SettingsTab) ? (requestedTab as SettingsTab) : "team";
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+
+  if (me.capabilities.length === 0) {
+    return (
+      <section>
+        <h2>Settings</h2>
+        <p>You don't have access to Settings.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section>
+      <h2>Settings</h2>
+      <div className="tabs">
+        <button type="button" className={tab === "team" ? "active" : ""} onClick={() => setTab("team")}>
+          Team
+        </button>
+        <button type="button" className={tab === "objects" ? "active" : ""} onClick={() => setTab("objects")}>
+          Objects &amp; properties
+        </button>
+        <button type="button" className={tab === "account" ? "active" : ""} onClick={() => setTab("account")}>
+          Account
+        </button>
+        <button type="button" className={tab === "integrations" ? "active" : ""} onClick={() => setTab("integrations")}>
+          API &amp; Webhooks
+        </button>
+      </div>
+      {tab === "team" && <TeamTab />}
+      {tab === "objects" && <ObjectsTab />}
+      {tab === "integrations" && <IntegrationsSettings />}
+      {tab === "account" && <AccountTab />}
+    </section>
+  );
+}
+
+function TeamTab() {
+  const { me } = useSession();
+  const canManage = me.capabilities.includes("manage_team");
+  const [users, setUsers] = useState<UserDto[]>([]);
+  const [permissionSets, setPermissionSets] = useState<PermissionSetDto[]>([]);
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("member");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function refresh() {
+    try {
+      const [u, p] = await Promise.all([api.listUsers(), api.listPermissionSets()]);
+      setUsers(u);
+      setPermissionSets(p);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load team");
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function invite(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await api.inviteUser({ email, name, role });
+      setEmail("");
+      setName("");
+      setRole("member");
+      setNotice(`Invite sent to ${email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send invite");
+    }
+  }
+
+  async function changeRole(userId: string, newRole: string) {
+    try {
+      await api.updateUserRole(userId, newRole);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update role");
+    }
+  }
+
+  async function changePermissionSet(userId: string, permissionSetId: string) {
+    try {
+      await api.updateUserPermissionSet(userId, permissionSetId || null);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update permission set");
+    }
+  }
+
+  async function remove(userId: string) {
+    try {
+      await api.removeUser(userId);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove user");
+    }
+  }
+
+  return (
+    <div>
+      {canManage && (
+        <>
+          <h3>Invite someone</h3>
+          <form className="inline-form" onSubmit={invite}>
+            <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+            <input placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <select value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="member">Member</option>
+              <option value="admin">Admin</option>
+              <option value="owner">Owner</option>
+            </select>
+            <button type="submit">Send invite</button>
+          </form>
+          {notice && <p>{notice}</p>}
+        </>
+      )}
+      {error && <p className="error">{error}</p>}
+
+      <h3>People</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Permission set</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.id}>
+              <td>{u.name}</td>
+              <td>{u.email}</td>
+              <td>
+                <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)} disabled={!canManage}>
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                  <option value="owner">Owner</option>
+                </select>
+              </td>
+              <td>
+                <select
+                  value={u.permissionSetId ?? ""}
+                  onChange={(e) => changePermissionSet(u.id, e.target.value)}
+                  disabled={!canManage}
+                >
+                  <option value="">(use role above)</option>
+                  {permissionSets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </td>
+              <td>
+                {canManage && (
+                  <button type="button" onClick={() => remove(u.id)}>
+                    Remove
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <PermissionSetsSection canManage={canManage} permissionSets={permissionSets} onChanged={refresh} />
+      <TeamsSection canManage={canManage} users={users} />
+    </div>
+  );
+}
+
+function PermissionSetsSection({
+  canManage,
+  permissionSets,
+  onChanged,
+}: {
+  canManage: boolean;
+  permissionSets: PermissionSetDto[];
+  onChanged: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [capabilities, setCapabilities] = useState<Set<Capability>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+
+  function toggle(capability: Capability) {
+    setCapabilities((prev) => {
+      const next = new Set(prev);
+      if (next.has(capability)) next.delete(capability);
+      else next.add(capability);
+      return next;
+    });
+  }
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.createPermissionSet({ name, capabilities: Array.from(capabilities) });
+      setName("");
+      setCapabilities(new Set());
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create permission set");
+    }
+  }
+
+  async function remove(permissionSetId: string) {
+    await api.deletePermissionSet(permissionSetId);
+    onChanged();
+  }
+
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  return (
+    <div>
+      <h3>Permission sets</h3>
+      <p>A named, custom alternative to the fixed owner/admin/member role - assign one to a person above instead.</p>
+      {canManage && (
+        <form className="inline-form" onSubmit={create}>
+          <input placeholder="Name (e.g. Billing manager)" value={name} onChange={(e) => setName(e.target.value)} required />
+          {CAPABILITIES.map((c) => (
+            <label key={c} className="checkbox-field">
+              <input type="checkbox" checked={capabilities.has(c)} onChange={() => toggle(c)} />
+              {c}
+            </label>
+          ))}
+          <button type="submit" disabled={capabilities.size === 0}>
+            Create permission set
+          </button>
+        </form>
+      )}
+      {error && <p className="error">{error}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Capabilities</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {permissionSets.map((p) => (
+            <tr key={p.id}>
+              <td>{p.name}</td>
+              <td>{p.capabilities.join(", ")}</td>
+              <td>
+                <button type="button" onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}>
+                  {expandedId === p.id ? "Hide object permissions" : "Object permissions"}
+                </button>
+                {canManage && (
+                  <button type="button" onClick={() => remove(p.id)}>
+                    Delete
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+          {permissionSets.length === 0 && (
+            <tr>
+              <td colSpan={3}>No permission sets yet.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {expandedId && (
+        <>
+          <ObjectPermissionsEditor permissionSetId={expandedId} canManage={canManage} />
+          <FieldPermissionsEditor permissionSetId={expandedId} canManage={canManage} />
+        </>
+      )}
+    </div>
+  );
+}
+
+const DEFAULT_RULE = { canView: true, canCreate: true, canEdit: true, canDelete: true };
+
+function ObjectPermissionsEditor({ permissionSetId, canManage }: { permissionSetId: string; canManage: boolean }) {
+  const { objectTypes } = useObjectTypes();
+  const [rules, setRules] = useState<Map<string, ObjectPermissionRule>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNotice(null);
+    api
+      .getObjectPermissions(permissionSetId)
+      .then((existing) => {
+        const map = new Map<string, ObjectPermissionRule>();
+        for (const r of existing) map.set(r.objectTypeName, r);
+        setRules(map);
+        setError(null);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load object permissions"));
+  }, [permissionSetId]);
+
+  function ruleFor(objectTypeName: string): ObjectPermissionRule {
+    return rules.get(objectTypeName) ?? { objectTypeName, ...DEFAULT_RULE };
+  }
+
+  function toggle(objectTypeName: string, field: keyof typeof DEFAULT_RULE) {
+    setRules((prev) => {
+      const next = new Map(prev);
+      const current = next.get(objectTypeName) ?? { objectTypeName, ...DEFAULT_RULE };
+      next.set(objectTypeName, { ...current, [field]: !current[field] });
+      return next;
+    });
+  }
+
+  async function save() {
+    setError(null);
+    setNotice(null);
+    try {
+      // Only send object types that are actually restricted (not every
+      // flag true) - an "allow everything" row is unnecessary data; a rule's
+      // absence already means unrestricted (see docs/ARCHITECTURE.md ->
+      // "Finer permission matrix").
+      const toSend = Array.from(rules.values()).filter(
+        (r) => !(r.canView && r.canCreate && r.canEdit && r.canDelete),
+      );
+      await api.setObjectPermissions(permissionSetId, toSend);
+      setNotice("Saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save object permissions");
+    }
+  }
+
+  return (
+    <div className="object-type-card">
+      <strong>Object permissions</strong>
+      <p>
+        Unchecking a box restricts that action for this permission set on that object type. Everything starts
+        unrestricted.
+      </p>
+      {error && <p className="error">{error}</p>}
+      {notice && <p>{notice}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>Object type</th>
+            <th>View</th>
+            <th>Create</th>
+            <th>Edit</th>
+            <th>Delete</th>
+          </tr>
+        </thead>
+        <tbody>
+          {objectTypes.map((t) => {
+            const rule = ruleFor(t.name);
+            return (
+              <tr key={t.id}>
+                <td>{t.label}</td>
+                {(["canView", "canCreate", "canEdit", "canDelete"] as const).map((field) => (
+                  <td key={field}>
+                    <input
+                      type="checkbox"
+                      checked={rule[field]}
+                      disabled={!canManage}
+                      onChange={() => toggle(t.name, field)}
+                    />
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {canManage && (
+        <button type="button" onClick={save}>
+          Save object permissions
+        </button>
+      )}
+    </div>
+  );
+}
+
+function FieldPermissionsEditor({ permissionSetId, canManage }: { permissionSetId: string; canManage: boolean }) {
+  const { objectTypes } = useObjectTypes();
+  const [objectTypeName, setObjectTypeName] = useState("");
+  const [rules, setRules] = useState<Map<string, FieldPermissionRule>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (objectTypes[0] && !objectTypeName) setObjectTypeName(objectTypes[0].name);
+  }, [objectTypes, objectTypeName]);
+
+  useEffect(() => {
+    setNotice(null);
+    api
+      .getFieldPermissions(permissionSetId)
+      .then((existing) => {
+        const map = new Map<string, FieldPermissionRule>();
+        for (const r of existing) if (r.objectType.name === objectTypeName) map.set(r.propertyName, r);
+        setRules(map);
+        setError(null);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load field permissions"));
+  }, [permissionSetId, objectTypeName]);
+
+  const properties = objectTypes.find((t) => t.name === objectTypeName)?.properties ?? [];
+
+  function ruleFor(propertyName: string): FieldPermissionRule {
+    return rules.get(propertyName) ?? { propertyName, canView: true, canEdit: true };
+  }
+
+  function toggle(propertyName: string, field: "canView" | "canEdit") {
+    setRules((prev) => {
+      const next = new Map(prev);
+      const current = next.get(propertyName) ?? { propertyName, canView: true, canEdit: true };
+      next.set(propertyName, { ...current, [field]: !current[field] });
+      return next;
+    });
+  }
+
+  async function save() {
+    setError(null);
+    setNotice(null);
+    try {
+      // Same "only send what's actually restricted" convention as
+      // ObjectPermissionsEditor - a property's absence already means
+      // unrestricted.
+      const toSend = Array.from(rules.values()).filter((r) => !(r.canView && r.canEdit));
+      await api.setFieldPermissions(permissionSetId, objectTypeName, toSend);
+      setNotice("Saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save field permissions");
+    }
+  }
+
+  return (
+    <div className="object-type-card">
+      <strong>Field-level permissions</strong>
+      <p>Restrict which individual properties of one object type this permission set can view/edit - e.g. hiding an SSN field.</p>
+      <select value={objectTypeName} onChange={(e) => setObjectTypeName(e.target.value)}>
+        {objectTypes.map((t) => (
+          <option key={t.id} value={t.name}>
+            {t.label}
+          </option>
+        ))}
+      </select>
+      {error && <p className="error">{error}</p>}
+      {notice && <p>{notice}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>Property</th>
+            <th>View</th>
+            <th>Edit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {properties.map((p) => {
+            const rule = ruleFor(p.name);
+            return (
+              <tr key={p.name}>
+                <td>{p.label}</td>
+                <td>
+                  <input type="checkbox" checked={rule.canView} disabled={!canManage} onChange={() => toggle(p.name, "canView")} />
+                </td>
+                <td>
+                  <input type="checkbox" checked={rule.canEdit} disabled={!canManage} onChange={() => toggle(p.name, "canEdit")} />
+                </td>
+              </tr>
+            );
+          })}
+          {properties.length === 0 && (
+            <tr>
+              <td colSpan={3}>No properties on this object type.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {canManage && (
+        <button type="button" onClick={save}>
+          Save field permissions
+        </button>
+      )}
+    </div>
+  );
+}
+
+function EmailSuppressionsSection() {
+  const [suppressions, setSuppressions] = useState<EmailSuppressionDto[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  function refresh() {
+    api.listEmailSuppressions().then(setSuppressions).catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function remove(id: string) {
+    await api.removeEmailSuppression(id);
+    refresh();
+  }
+
+  return (
+    <div className="object-type-card">
+      <strong>Unsubscribed / suppressed emails</strong>
+      <p className="nova-hint">Addresses that clicked the unsubscribe link on a marketing email - they're skipped on future sends.</p>
+      {error && <p className="error">{error}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>Email</th>
+            <th>Reason</th>
+            <th>Date</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {suppressions.map((s) => (
+            <tr key={s.id}>
+              <td>{s.email}</td>
+              <td>{s.reason}</td>
+              <td>{new Date(s.createdAt).toLocaleDateString()}</td>
+              <td>
+                <button type="button" onClick={() => remove(s.id)}>
+                  Re-allow
+                </button>
+              </td>
+            </tr>
+          ))}
+          {suppressions.length === 0 && (
+            <tr>
+              <td colSpan={4}>No suppressed addresses.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function TwilioSection() {
+  const [status, setStatus] = useState<TwilioConnectionDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+
+  function refresh() {
+    api.getTwilioConnection().then(setStatus).catch(() => setStatus(null));
+  }
+  useEffect(refresh, []);
+
+  async function connect() {
+    setError(null);
+    setConnecting(true);
+    try {
+      await api.connectTwilio();
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to enable calling");
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function disconnect() {
+    await api.disconnectTwilio();
+    refresh();
+  }
+
+  return (
+    <div className="object-type-card">
+      <strong>Calling</strong>
+      <p className="nova-hint">A real phone number is provisioned for you automatically - no Twilio account or API keys needed.</p>
+      {error && <p className="error">{error}</p>}
+      {status?.connected ? (
+        <>
+          <p>
+            Calling enabled - your number is <code>{status.fromNumber}</code>.
+          </p>
+          <button type="button" onClick={disconnect}>
+            Disable calling
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={connect} disabled={connecting}>
+          {connecting ? "Setting up your number..." : "Enable calling"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TeamsSection({ canManage, users }: { canManage: boolean; users: UserDto[] }) {
+  const [teams, setTeams] = useState<TeamDto[]>([]);
+  const [name, setName] = useState("");
+  const [addMemberFor, setAddMemberFor] = useState<string | null>(null);
+  const [pickedUserId, setPickedUserId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function refresh() {
+    try {
+      setTeams(await api.listTeams());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load teams");
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.createTeam(name);
+      setName("");
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create team");
+    }
+  }
+
+  async function remove(teamId: string) {
+    await api.deleteTeam(teamId);
+    refresh();
+  }
+
+  async function addMember(teamId: string) {
+    if (!pickedUserId) return;
+    await api.addTeamMember(teamId, pickedUserId);
+    setPickedUserId("");
+    setAddMemberFor(null);
+    refresh();
+  }
+
+  async function removeMember(teamId: string, userId: string) {
+    await api.removeTeamMember(teamId, userId);
+    refresh();
+  }
+
+  return (
+    <div>
+      <h3>Teams</h3>
+      <p>Organizational grouping only - teams don't yet change who can see which records.</p>
+      {canManage && (
+        <form className="inline-form" onSubmit={create}>
+          <input placeholder="Team name" value={name} onChange={(e) => setName(e.target.value)} required />
+          <button type="submit">Create team</button>
+        </form>
+      )}
+      {error && <p className="error">{error}</p>}
+      {teams.map((t) => (
+        <div key={t.id} className="object-type-card">
+          <strong>{t.name}</strong>
+          {canManage && (
+            <button type="button" onClick={() => remove(t.id)}>
+              Delete team
+            </button>
+          )}
+          <ul className="property-list">
+            {t.members.map((m) => (
+              <li key={m.user.id}>
+                {m.user.name}
+                {canManage && (
+                  <button type="button" onClick={() => removeMember(t.id, m.user.id)}>
+                    x
+                  </button>
+                )}
+              </li>
+            ))}
+            {t.members.length === 0 && <li>No members yet.</li>}
+          </ul>
+          {canManage && (
+            <div className="inline-form">
+              {addMemberFor === t.id ? (
+                <>
+                  <select value={pickedUserId} onChange={(e) => setPickedUserId(e.target.value)}>
+                    <option value="">Pick a person...</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" onClick={() => addMember(t.id)}>
+                    Add
+                  </button>
+                </>
+              ) : (
+                <button type="button" onClick={() => setAddMemberFor(t.id)}>
+                  + Add member
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+      {teams.length === 0 && <p>No teams yet.</p>}
+    </div>
+  );
+}
+
+function ObjectsTab() {
+  const { objectTypes, refresh } = useObjectTypes();
+  const [name, setName] = useState("");
+  const [label, setLabel] = useState("");
+  const [pluralLabel, setPluralLabel] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function createType(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.createObjectType({ name, label, pluralLabel });
+      setName("");
+      setLabel("");
+      setPluralLabel("");
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create object type");
+    }
+  }
+
+  return (
+    <div>
+      <h3>New object type</h3>
+      <form className="inline-form" onSubmit={createType}>
+        <input placeholder="machine name (e.g. project)" value={name} onChange={(e) => setName(e.target.value)} required />
+        <input placeholder="Label (e.g. Project)" value={label} onChange={(e) => setLabel(e.target.value)} required />
+        <input
+          placeholder="Plural label (e.g. Projects)"
+          value={pluralLabel}
+          onChange={(e) => setPluralLabel(e.target.value)}
+          required
+        />
+        <button type="submit">Create object type</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+
+      <h3>Existing object types</h3>
+      {objectTypes.map((t) => (
+        <ObjectTypeCard key={t.id} objectType={t} onChanged={refresh} />
+      ))}
+    </div>
+  );
+}
+
+function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; onChanged: () => void }) {
+  const [propName, setPropName] = useState("");
+  const [propLabel, setPropLabel] = useState("");
+  const [fieldType, setFieldType] = useState("TEXT");
+  const [error, setError] = useState<string | null>(null);
+
+  async function addProperty(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.createProperty(objectType.name, { name: propName, label: propLabel, fieldType });
+      setPropName("");
+      setPropLabel("");
+      setFieldType("TEXT");
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add property");
+    }
+  }
+
+  return (
+    <div className="object-type-card">
+      <strong>
+        {objectType.label} {objectType.isSystem && <span className="role-badge">built-in</span>}
+      </strong>
+      <ul className="property-list">
+        {objectType.properties.map((p) => (
+          <li key={p.id}>
+            {p.label} <span className="property-type">({p.fieldType})</span>
+          </li>
+        ))}
+      </ul>
+      <form className="inline-form" onSubmit={addProperty}>
+        <input placeholder="machine name" value={propName} onChange={(e) => setPropName(e.target.value)} required />
+        <input placeholder="Label" value={propLabel} onChange={(e) => setPropLabel(e.target.value)} required />
+        <select value={fieldType} onChange={(e) => setFieldType(e.target.value)}>
+          {FIELD_TYPES.map((ft) => (
+            <option key={ft} value={ft}>
+              {ft}
+            </option>
+          ))}
+        </select>
+        <button type="submit">Add property</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+function AccountTab() {
+  const { me, refresh } = useSession();
+  const [name, setName] = useState(me.tenantName);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function rename(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await api.renameTenant(name);
+      await refresh();
+      setNotice("Saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to rename");
+    }
+  }
+
+  const canManage = me.capabilities.includes("manage_account");
+
+  return (
+    <div>
+      <p>
+        Tenant ID: <code>{me.tenantId}</code>
+        <br />
+        Slug: <code>{me.tenantSlug}</code>
+        {me.teams.length > 0 && (
+          <>
+            <br />
+            Your teams: {me.teams.map((t) => t.name).join(", ")}
+          </>
+        )}
+        {me.permissionSetName && (
+          <>
+            <br />
+            Permission set: {me.permissionSetName}
+          </>
+        )}
+      </p>
+      {canManage ? (
+        <form className="inline-form" onSubmit={rename}>
+          <input value={name} onChange={(e) => setName(e.target.value)} required />
+          <button type="submit">Rename</button>
+        </form>
+      ) : (
+        <p>You don't have access to rename the account.</p>
+      )}
+      {notice && <p>{notice}</p>}
+      {error && <p className="error">{error}</p>}
+
+      <h3>Customer portal</h3>
+      <p>
+        Share this link with customers - they sign in with a magic link emailed to their contact address (no
+        password) and see their own tickets and quotes, read-only.
+      </p>
+      <code>{`${window.location.origin}/public/portal/${me.tenantSlug}`}</code>
+
+      <h3>Email deliverability</h3>
+      <EmailSuppressionsSection />
+
+      <TwilioSection />
+    </div>
+  );
+}

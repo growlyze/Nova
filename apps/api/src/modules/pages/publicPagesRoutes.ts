@@ -1,0 +1,75 @@
+import type { FastifyInstance } from "fastify";
+import { brand } from "@nova/config";
+import { prisma, withTenant } from "@nova/db";
+import { getPublishedPageBySlug, listPublishedPageSlugs, recordPageView } from "./pagesService.js";
+import { renderPageHtml } from "./pageRenderer.js";
+
+/**
+ * Public, unauthenticated page serving - registered under /public/, the one
+ * prefix the auth hook deliberately skips (see plugins/auth.ts). No session,
+ * so tenant scoping starts from the tenant's own slug (looked up directly,
+ * same as signup/login do) rather than a JWT. getPublishedPageBySlug only
+ * ever returns PUBLISHED pages, so a draft is invisible even to a visitor
+ * who guesses its slug.
+ */
+export async function publicPagesRoutes(app: FastifyInstance) {
+  app.get("/public/pages/:tenantSlug/:pageSlug", async (req, reply) => {
+    const { tenantSlug, pageSlug } = req.params as { tenantSlug: string; pageSlug: string };
+
+    const tenant = await prisma.tenant.findUnique({ where: { slug: tenantSlug } });
+    if (!tenant) return reply.code(404).send("Not found");
+
+    const page = await withTenant(tenant.id, (db) => getPublishedPageBySlug(db, tenant.id, pageSlug));
+    if (!page) return reply.code(404).send("Not found");
+
+    const query = req.query as { utm_source?: string; utm_medium?: string; utm_campaign?: string };
+    // Best-effort - never blocks or fails the render if it errors.
+    withTenant(tenant.id, (db) =>
+      recordPageView(db, {
+        tenantId: tenant.id,
+        pageId: page.id,
+        referrer: req.headers.referer ?? null,
+        utmSource: query.utm_source ?? null,
+        utmMedium: query.utm_medium ?? null,
+        utmCampaign: query.utm_campaign ?? null,
+      }),
+    ).catch((err) => app.log.error({ err }, "page view recording failed"));
+
+    reply.type("text/html");
+    return renderPageHtml(page);
+  });
+
+  // Basic SEO: one sitemap/robots.txt per tenant, listing only its own
+  // published pages. No priority/change-frequency hints, no image
+  // sitemap - the minimum a search engine actually needs to find and
+  // index what's public.
+  // Deliberately /public/sitemap/:tenantSlug, not "...:tenantSlug.xml" -
+  // Fastify's router (find-my-way) treats a param as capturing the whole
+  // path segment, so a literal ".xml" suffix glued onto the param itself
+  // would just become part of the captured value, not a separate static
+  // suffix the router matches on. A sitemap URL's content type/body
+  // matter to search engines, not its literal file extension (Google's
+  // own docs confirm this), so this works regardless of the URL shape.
+  app.get("/public/sitemap/:tenantSlug", async (req, reply) => {
+    const { tenantSlug } = req.params as { tenantSlug: string };
+    const tenant = await prisma.tenant.findUnique({ where: { slug: tenantSlug } });
+    if (!tenant) return reply.code(404).send("Not found");
+
+    const pages = await withTenant(tenant.id, (db) => listPublishedPageSlugs(db, tenant.id));
+    const urls = pages
+      .map(
+        (p) =>
+          `<url><loc>${brand.url}/public/pages/${tenantSlug}/${p.slug}</loc><lastmod>${p.updatedAt.toISOString()}</lastmod></url>`,
+      )
+      .join("\n");
+
+    reply.type("application/xml");
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`;
+  });
+
+  app.get("/public/robots/:tenantSlug", async (req, reply) => {
+    const { tenantSlug } = req.params as { tenantSlug: string };
+    reply.type("text/plain");
+    return `User-agent: *\nAllow: /public/pages/${tenantSlug}/\nSitemap: ${brand.url}/public/sitemap/${tenantSlug}\n`;
+  });
+}

@@ -1,0 +1,24 @@
+{
+  "name": "nova-platform",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Temporary codename 'Nova' - CRM platform with an agentic AI assistant and mini-app integrations. See docs/ARCHITECTURE.md.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @nova/api",
+    "dev:web": "npm run dev -w @nova/web",
+    "build": "npm run build -w @nova/config && npm run build -w @nova/db && npm run build -w @nova/api && npm run build -w @nova/web",
+    "typecheck": "npm run typecheck -w @nova/config && npm run typecheck -w @nova/db && npm run typecheck -w @nova/api && npm run typecheck -w @nova/web",
+    "db:generate": "npm run generate -w @nova/db",
+    "db:migrate": "npm run migrate -w @nova/db",
+    "test": "npm run test -w @nova/api",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

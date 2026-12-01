@@ -1,0 +1,162 @@
+import { useEffect, useState } from "react";
+import { api, type CrmRecordDto, type PipelineDto, type PipelineReportDto } from "./api.js";
+
+const DEFAULT_STAGES: Array<{ name: string; isClosedWon?: boolean; isClosedLost?: boolean }> = [
+  { name: "New" },
+  { name: "In progress" },
+  { name: "Won", isClosedWon: true },
+  { name: "Lost", isClosedLost: true },
+];
+
+export function PipelineBoard() {
+  const [pipeline, setPipeline] = useState<PipelineDto | null>(null);
+  const [deals, setDeals] = useState<CrmRecordDto[]>([]);
+  const [report, setReport] = useState<PipelineReportDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dealName, setDealName] = useState("");
+  const [dealAmount, setDealAmount] = useState("");
+  const [draggingDealId, setDraggingDealId] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      const pipelines = await api.listPipelines("deal");
+      const current = pipelines.find((p) => p.isDefault) ?? pipelines[0] ?? null;
+      setPipeline(current);
+      const records = await api.listRecords("deal");
+      setDeals(records);
+      setError(null);
+      if (current) {
+        // Non-fatal if this fails (e.g. "amount" isn't numeric on every
+        // deal yet) - the board itself doesn't depend on it.
+        api.getPipelineReport(current.id).then(setReport).catch(() => setReport(null));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load pipeline");
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function createDefaultPipeline() {
+    setBusy(true);
+    try {
+      const created = await api.createPipeline("deal", "Sales Pipeline");
+      for (let i = 0; i < DEFAULT_STAGES.length; i++) {
+        await api.addStage(created.id, { ...DEFAULT_STAGES[i], order: i });
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create pipeline");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createDeal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pipeline) return;
+    const firstStage = pipeline.stages[0];
+    try {
+      await api.createRecord("deal", {
+        name: dealName,
+        amount: dealAmount ? Number(dealAmount) : undefined,
+        pipeline_id: pipeline.id,
+        stage_id: firstStage?.id,
+      });
+      setDealName("");
+      setDealAmount("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create deal");
+    }
+  }
+
+  async function moveDeal(dealId: string, stageId: string) {
+    try {
+      await api.moveRecordToStage("deal", dealId, stageId);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to move deal");
+    }
+  }
+
+  if (!pipeline) {
+    return (
+      <section>
+        <h2>Deals pipeline</h2>
+        {error && <p className="error">{error}</p>}
+        <button onClick={createDefaultPipeline} disabled={busy}>
+          {busy ? "Creating..." : "Create default pipeline"}
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <section>
+      <h2>Deals pipeline - {pipeline.name}</h2>
+      {error && <p className="error">{error}</p>}
+      {report && (
+        <p className="pipeline-report">
+          {report.totalCount} deals · ${report.totalValue.toLocaleString()} total · $
+          {Math.round(report.totalWeightedValue).toLocaleString()} weighted (by stage probability)
+        </p>
+      )}
+      <form onSubmit={createDeal} className="inline-form">
+        <input placeholder="Deal name" value={dealName} onChange={(e) => setDealName(e.target.value)} required />
+        <input placeholder="Amount" type="number" value={dealAmount} onChange={(e) => setDealAmount(e.target.value)} />
+        <button type="submit">Add deal</button>
+      </form>
+      <div className="pipeline-board">
+        {pipeline.stages.map((stage) => {
+          const stageReport = report?.stages.find((s) => s.stageId === stage.id);
+          return (
+            <div
+              className="pipeline-column"
+              key={stage.id}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const dealId = e.dataTransfer.getData("text/plain") || draggingDealId;
+                if (dealId) moveDeal(dealId, stage.id);
+                setDraggingDealId(null);
+              }}
+            >
+              <h3>
+                {stage.name}
+                {stageReport && <span className="pipeline-column-count"> ({stageReport.count})</span>}
+              </h3>
+              {deals
+                .filter((d) => d.properties.stage_id === stage.id)
+                .map((deal) => (
+                  <div
+                    className="pipeline-card"
+                    key={deal.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("text/plain", deal.id);
+                      setDraggingDealId(deal.id);
+                    }}
+                    onDragEnd={() => setDraggingDealId(null)}
+                  >
+                    <strong>{String(deal.properties.name ?? "Untitled")}</strong>
+                    {deal.properties.amount != null && <div>${String(deal.properties.amount)}</div>}
+                    <select value={stage.id} onChange={(e) => moveDeal(deal.id, e.target.value)}>
+                      {pipeline.stages.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

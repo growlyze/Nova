@@ -1,0 +1,251 @@
+import type { TenantDb } from "@nova/db";
+import type { ActorType, PageTheme } from "@prisma/client";
+import { brand } from "@nova/config";
+import { recordAudit } from "../audit/auditService.js";
+import { ValidationError } from "../records/recordsService.js";
+
+export class PageSlugConflictError extends Error {}
+
+/** Attaches the full public URL (e.g. "https://nova.app/public/pages/acme/pricing")
+ * so callers - the REST API, the AI assistant - never have to reconstruct
+ * it themselves. Looks up the tenant's slug fresh rather than threading it
+ * through every call site. */
+async function withPublicUrl<T extends { slug: string }>(db: TenantDb, tenantId: string, page: T): Promise<T & { publicUrl: string }> {
+  const tenant = await db.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+  return { ...page, publicUrl: `${brand.url}/public/pages/${tenant.slug}/${page.slug}` };
+}
+
+const BLOCK_TYPES = ["heading", "paragraph", "image", "button", "divider"] as const;
+export type BlockType = (typeof BLOCK_TYPES)[number];
+
+export interface PageBlock {
+  type: BlockType;
+  // Loosely typed on purpose - validated per-type at render time
+  // (unrecognized fields are simply ignored), same tradeoff the generic
+  // CrmRecord.properties JSONB makes elsewhere in this codebase.
+  [key: string]: unknown;
+}
+
+/** Exported so BlogPost (same PageBlock shape) reuses this validation
+ * instead of a second copy - see blogService.ts. */
+export function validateBlocks(blocks: unknown): PageBlock[] {
+  if (!Array.isArray(blocks)) {
+    throw new ValidationError("blocks must be an array");
+  }
+  for (const block of blocks) {
+    if (typeof block !== "object" || block === null || !("type" in block)) {
+      throw new ValidationError("each block must be an object with a \"type\"");
+    }
+    const type = (block as { type: unknown }).type;
+    if (typeof type !== "string" || !BLOCK_TYPES.includes(type as BlockType)) {
+      throw new ValidationError(`unknown block type "${String(type)}" - valid types: ${BLOCK_TYPES.join(", ")}`);
+    }
+  }
+  return blocks as PageBlock[];
+}
+
+export async function createPage(
+  db: TenantDb,
+  params: { tenantId: string; slug: string; title: string; actorType: ActorType; actorId: string },
+) {
+  const existing = await db.landingPage.findUnique({
+    where: { tenantId_slug: { tenantId: params.tenantId, slug: params.slug } },
+  });
+  if (existing) {
+    throw new PageSlugConflictError(`A page with slug "${params.slug}" already exists`);
+  }
+
+  const page = await db.landingPage.create({
+    data: { tenantId: params.tenantId, slug: params.slug, title: params.title, blocks: [] },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "page.create",
+    recordId: page.id,
+    after: { slug: params.slug, title: params.title },
+  });
+
+  return withPublicUrl(db, params.tenantId, page);
+}
+
+export async function updatePageBlocks(
+  db: TenantDb,
+  params: { tenantId: string; pageId: string; blocks: unknown; actorType: ActorType; actorId: string },
+) {
+  const blocks = validateBlocks(params.blocks);
+  const existing = await db.landingPage.findFirstOrThrow({ where: { id: params.pageId, tenantId: params.tenantId } });
+
+  const updated = await db.landingPage.update({
+    where: { id: params.pageId },
+    data: { blocks: blocks as object },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "page.update_blocks",
+    recordId: existing.id,
+    before: existing.blocks as object,
+    after: blocks as object,
+  });
+
+  return withPublicUrl(db, params.tenantId, updated);
+}
+
+export async function updatePageMeta(
+  db: TenantDb,
+  params: { tenantId: string; pageId: string; metaDescription: string | null },
+) {
+  await db.landingPage.findFirstOrThrow({ where: { id: params.pageId, tenantId: params.tenantId } });
+  const updated = await db.landingPage.update({
+    where: { id: params.pageId },
+    data: { metaDescription: params.metaDescription },
+  });
+  return withPublicUrl(db, params.tenantId, updated);
+}
+
+export async function updatePageTheme(
+  db: TenantDb,
+  params: { tenantId: string; pageId: string; theme: PageTheme },
+) {
+  await db.landingPage.findFirstOrThrow({ where: { id: params.pageId, tenantId: params.tenantId } });
+  const updated = await db.landingPage.update({
+    where: { id: params.pageId },
+    data: { theme: params.theme },
+  });
+  return withPublicUrl(db, params.tenantId, updated);
+}
+
+/** Every published page's URL, for the per-tenant sitemap. */
+export async function listPublishedPageSlugs(db: TenantDb, tenantId: string) {
+  return db.landingPage.findMany({
+    where: { tenantId, status: "PUBLISHED" },
+    select: { slug: true, updatedAt: true },
+  });
+}
+
+export async function setPageStatus(
+  db: TenantDb,
+  params: { tenantId: string; pageId: string; status: "DRAFT" | "PUBLISHED"; actorType: ActorType; actorId: string },
+) {
+  const page = await db.landingPage.update({
+    where: { id: params.pageId },
+    data: { status: params.status },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: params.status === "PUBLISHED" ? "page.publish" : "page.unpublish",
+    recordId: page.id,
+  });
+
+  return withPublicUrl(db, params.tenantId, page);
+}
+
+export async function listPages(db: TenantDb, tenantId: string) {
+  const pages = await db.landingPage.findMany({ where: { tenantId }, orderBy: { createdAt: "desc" } });
+  return Promise.all(pages.map((page) => withPublicUrl(db, tenantId, page)));
+}
+
+export async function getPage(db: TenantDb, tenantId: string, pageId: string) {
+  const page = await db.landingPage.findFirstOrThrow({ where: { id: pageId, tenantId } });
+  return withPublicUrl(db, tenantId, page);
+}
+
+/** For the public, unauthenticated render route only - deliberately returns
+ * null instead of throwing for "not found" or "not published", so the route
+ * can render a plain 404 without leaking which case it was. */
+export async function getPublishedPageBySlug(db: TenantDb, tenantId: string, slug: string) {
+  return db.landingPage.findFirst({ where: { tenantId, slug, status: "PUBLISHED" } });
+}
+
+/** Fire-and-forget from the public render route - never blocks or fails
+ * the page render itself (analytics is best-effort, not load-bearing).
+ * `referrer`/`utm*` (added 2026-11-30) are captured once at view time from
+ * the request itself (Referer header, ?utm_source= etc.) - never updated
+ * afterward, so a later property change can't rewrite how a view counted
+ * at the time it happened. */
+export async function recordPageView(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    pageId: string;
+    isConversion?: boolean;
+    referrer?: string | null;
+    utmSource?: string | null;
+    utmMedium?: string | null;
+    utmCampaign?: string | null;
+  },
+) {
+  await db.pageView.create({
+    data: {
+      tenantId: params.tenantId,
+      pageId: params.pageId,
+      isConversion: params.isConversion ?? false,
+      referrer: params.referrer || undefined,
+      utmSource: params.utmSource || undefined,
+      utmMedium: params.utmMedium || undefined,
+      utmCampaign: params.utmCampaign || undefined,
+    },
+  });
+}
+
+/** Live-computed, never cached - same philosophy as every other report in
+ * this app. Views-by-day covers the last 30 days only, enough for a
+ * useful trend without an unbounded query. */
+export async function getPageAnalytics(db: TenantDb, tenantId: string, pageId: string) {
+  await db.landingPage.findFirstOrThrow({ where: { id: pageId, tenantId } });
+
+  const [totalViews, totalConversions, recentViews] = await Promise.all([
+    db.pageView.count({ where: { tenantId, pageId, isConversion: false } }),
+    db.pageView.count({ where: { tenantId, pageId, isConversion: true } }),
+    db.pageView.findMany({
+      where: { tenantId, pageId, createdAt: { gte: new Date(Date.now() - 30 * 24 * 3600_000) } },
+      select: { createdAt: true, isConversion: true, utmSource: true, referrer: true },
+    }),
+  ]);
+
+  const byDay = new Map<string, { views: number; conversions: number }>();
+  const bySource = new Map<string, number>();
+  for (const v of recentViews) {
+    const day = v.createdAt.toISOString().slice(0, 10);
+    const bucket = byDay.get(day) ?? { views: 0, conversions: 0 };
+    if (v.isConversion) bucket.conversions += 1;
+    else bucket.views += 1;
+    byDay.set(day, bucket);
+
+    // utm_source wins when present (explicit attribution); otherwise fall
+    // back to the referrer's hostname; "direct" means neither was sent -
+    // same three-tier precedence most web analytics tools use.
+    let source = "direct";
+    if (v.utmSource) {
+      source = v.utmSource;
+    } else if (v.referrer) {
+      try {
+        source = new URL(v.referrer).hostname;
+      } catch {
+        source = v.referrer;
+      }
+    }
+    bySource.set(source, (bySource.get(source) ?? 0) + 1);
+  }
+
+  return {
+    pageId,
+    totalViews,
+    totalConversions,
+    conversionRate: totalViews > 0 ? totalConversions / totalViews : 0,
+    byDay: Array.from(byDay.entries())
+      .map(([day, counts]) => ({ day, ...counts }))
+      .sort((a, b) => a.day.localeCompare(b.day)),
+    bySource: Array.from(bySource.entries())
+      .map(([source, count]) => ({ source, count }))
+      .sort((a, b) => b.count - a.count),
+  };
+}

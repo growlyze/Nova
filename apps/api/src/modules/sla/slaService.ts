@@ -1,0 +1,95 @@
+import { prisma, withTenant, type TenantDb } from "@nova/db";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { updateRecord } from "../records/recordsService.js";
+import { matchesCondition, type ConditionOperator } from "../../lib/conditionMatching.js";
+
+export async function listSlaRules(db: TenantDb, tenantId: string, objectTypeName: string) {
+  const objectType = await getObjectTypeByName(db, tenantId, objectTypeName);
+  return db.slaRule.findMany({ where: { tenantId, objectTypeId: objectType.id }, orderBy: { createdAt: "asc" } });
+}
+
+export async function createSlaRule(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    objectTypeName: string;
+    name: string;
+    conditionProperty: string;
+    conditionOperator: ConditionOperator;
+    conditionValue?: string;
+    thresholdHours: number;
+    actionProperty: string;
+    actionValue: string;
+  },
+) {
+  const objectType = await getObjectTypeByName(db, params.tenantId, params.objectTypeName);
+  return db.slaRule.create({
+    data: {
+      tenantId: params.tenantId,
+      objectTypeId: objectType.id,
+      name: params.name,
+      conditionProperty: params.conditionProperty,
+      conditionOperator: params.conditionOperator,
+      conditionValue: params.conditionValue,
+      thresholdHours: params.thresholdHours,
+      actionProperty: params.actionProperty,
+      actionValue: params.actionValue,
+    },
+  });
+}
+
+export async function setSlaRuleActive(db: TenantDb, tenantId: string, ruleId: string, isActive: boolean) {
+  await db.slaRule.findFirstOrThrow({ where: { id: ruleId, tenantId } });
+  return db.slaRule.update({ where: { id: ruleId }, data: { isActive } });
+}
+
+export async function deleteSlaRule(db: TenantDb, tenantId: string, ruleId: string) {
+  await db.slaRule.deleteMany({ where: { id: ruleId, tenantId } });
+}
+
+/**
+ * The periodic poller - same single-instance setInterval pattern as the
+ * email sequence processor/webhook delivery poller (see index.ts), the
+ * mechanism this app uses in place of a real job queue (docs/ROADMAP.md).
+ * Re-scans every active rule's matching records on every run; a rule only
+ * acts on a record once, because actionProperty/actionValue doubles as
+ * the idempotency check (see schema.prisma's SlaRule doc comment) - so
+ * running this too often costs read queries, never duplicate writes.
+ */
+export async function processSlaRules(): Promise<void> {
+  const tenants = await prisma.tenant.findMany({ select: { id: true } });
+
+  for (const tenant of tenants) {
+    await withTenant(tenant.id, async (db) => {
+      const rules = await db.slaRule.findMany({ where: { tenantId: tenant.id, isActive: true } });
+
+      for (const rule of rules) {
+        const cutoff = new Date(Date.now() - rule.thresholdHours * 3600_000);
+        const candidates = await db.crmRecord.findMany({
+          where: { tenantId: tenant.id, objectTypeId: rule.objectTypeId, createdAt: { lt: cutoff } },
+        });
+
+        for (const record of candidates) {
+          const props = record.properties as Record<string, unknown>;
+
+          if (String(props[rule.actionProperty] ?? "") === rule.actionValue) continue; // already breached, already acted on
+
+          const stillMatches = matchesCondition(props, {
+            property: rule.conditionProperty,
+            operator: rule.conditionOperator as ConditionOperator,
+            value: rule.conditionValue ?? undefined,
+          });
+          if (!stillMatches) continue; // e.g. the ticket closed before breaching - nothing to escalate
+
+          await updateRecord(db, {
+            tenantId: tenant.id,
+            recordId: record.id,
+            properties: { [rule.actionProperty]: rule.actionValue },
+            actorType: "SYSTEM",
+            actorId: `sla_rule:${rule.id}`,
+          });
+        }
+      }
+    });
+  }
+}

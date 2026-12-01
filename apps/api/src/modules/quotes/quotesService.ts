@@ -1,0 +1,143 @@
+import { Prisma, prisma, withTenant, type TenantDb } from "@nova/db";
+import type { ActorType } from "@prisma/client";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { createRecord, deleteRecord, updateRecord } from "../records/recordsService.js";
+import { createAssociation } from "../associations/associationsService.js";
+
+const LINE_ITEM_LABEL = "line_item_of";
+
+/**
+ * Quotes/CPQ built entirely on the generic object model - `quote` and
+ * `quote_line_item` are ordinary seeded object types (seedDefaults.ts), no
+ * new tables. A line item is its own object type, not a list-valued field
+ * on Quote, because the generic model has no list-valued property - only
+ * associations to other records (see docs/ARCHITECTURE.md -> "Core data
+ * model"). `quote.total_amount` is maintained HERE, not user-edited
+ * directly - there's no "computed property" concept in the generic model,
+ * so keeping it in sync is this service's job, same way SavedReport's
+ * result or Conversation.lastMessageAt are kept current by their own
+ * services rather than the generic write path.
+ */
+
+async function getLineItems(db: TenantDb, tenantId: string, quoteId: string) {
+  const associations = await db.association.findMany({
+    where: { tenantId, label: LINE_ITEM_LABEL, OR: [{ fromRecordId: quoteId }, { toRecordId: quoteId }] },
+    include: { fromRecord: true, toRecord: true },
+  });
+  return associations.map((a) => (a.fromRecordId === quoteId ? a.toRecord : a.fromRecord));
+}
+
+async function recalculateTotal(db: TenantDb, tenantId: string, quoteId: string) {
+  const lineItems = await getLineItems(db, tenantId, quoteId);
+  const total = lineItems.reduce((sum, item) => {
+    const lineTotal = Number((item.properties as Record<string, unknown>).line_total);
+    return sum + (Number.isFinite(lineTotal) ? lineTotal : 0);
+  }, 0);
+
+  await updateRecord(db, {
+    tenantId,
+    recordId: quoteId,
+    properties: { total_amount: total },
+    actorType: "SYSTEM",
+    actorId: `quote:${quoteId}`,
+  });
+}
+
+export async function getQuoteWithLineItems(db: TenantDb, tenantId: string, quoteId: string) {
+  const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+  const quote = await db.crmRecord.findFirstOrThrow({ where: { id: quoteId, tenantId, objectTypeId: quoteType.id } });
+  const lineItems = await getLineItems(db, tenantId, quoteId);
+  return { quote, lineItems };
+}
+
+export async function addLineItem(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    quoteId: string;
+    productName: string;
+    quantity: number;
+    unitPrice: number;
+    actorId: string;
+  },
+) {
+  const [quoteType, lineItemType] = await Promise.all([
+    getObjectTypeByName(db, params.tenantId, "quote"),
+    getObjectTypeByName(db, params.tenantId, "quote_line_item"),
+  ]);
+  await db.crmRecord.findFirstOrThrow({ where: { id: params.quoteId, tenantId: params.tenantId, objectTypeId: quoteType.id } });
+
+  const lineItem = await createRecord(db, {
+    tenantId: params.tenantId,
+    objectTypeId: lineItemType.id,
+    properties: {
+      product_name: params.productName,
+      quantity: params.quantity,
+      unit_price: params.unitPrice,
+      line_total: params.quantity * params.unitPrice,
+    },
+    actorType: "USER",
+    actorId: params.actorId,
+  });
+
+  await createAssociation(db, {
+    tenantId: params.tenantId,
+    fromRecordId: lineItem.id,
+    toRecordId: params.quoteId,
+    fromObjectType: "quote_line_item",
+    toObjectType: "quote",
+    label: LINE_ITEM_LABEL,
+    actorType: "USER",
+    actorId: params.actorId,
+  });
+
+  await recalculateTotal(db, params.tenantId, params.quoteId);
+  return lineItem;
+}
+
+export async function removeLineItem(
+  db: TenantDb,
+  params: { tenantId: string; quoteId: string; lineItemId: string; actorId: string },
+) {
+  await deleteRecord(db, { tenantId: params.tenantId, recordId: params.lineItemId, actorType: "USER", actorId: params.actorId });
+  await recalculateTotal(db, params.tenantId, params.quoteId);
+}
+
+/**
+ * Shareable, unauthenticated quote view - same tenant-by-slug pattern as
+ * every other /public/ route, but no visitor-token ownership check: the
+ * quote id itself is the secret (same trust model as a shared document
+ * link), there's no per-visitor identity to check it against.
+ */
+export async function getPublicQuote(tenantSlug: string, quoteId: string) {
+  const tenant = await prisma.tenant.findUnique({ where: { slug: tenantSlug } });
+  if (!tenant) return null;
+  return withTenant(tenant.id, async (db) => {
+    try {
+      const result = await getQuoteWithLineItems(db, tenant.id, quoteId);
+      return { ...result, tenantId: tenant.id };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") return null;
+      throw err;
+    }
+  });
+}
+
+export async function setQuoteStatus(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    quoteId: string;
+    status: "draft" | "sent" | "accepted" | "declined";
+    actorType: ActorType;
+    actorId: string;
+  },
+) {
+  return updateRecord(db, {
+    tenantId: params.tenantId,
+    recordId: params.quoteId,
+    properties: { status: params.status },
+    actorType: params.actorType,
+    actorId: params.actorId,
+  });
+}

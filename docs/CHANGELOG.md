@@ -1,0 +1,2295 @@
+# Changelog
+
+Dated log of what changed, for sharing with reviewers. Newest first.
+
+## 2026-12-01 - Growlyze brand theme applied (read from the live site's real computed styles)
+
+Replaced the placeholder color palette `styles.css` had carried since
+the first UI pass with growlyze.com's actual theme - read directly off
+the live site via `getComputedStyle()` (the browser automation unblocked
+earlier this session), not guessed from a screenshot.
+
+- **Colors**: cream background `#f5f0e6` / near-black navy text
+  `#140827` / vivid orange primary accent `#f55809` (the exact logo fill
+  color) / purple secondary accent `#9a57ff` (exposed as a new token,
+  not forced onto existing single-accent UI).
+- **Typeface**: Switzer, loaded from Fontshare's free CDN - the same
+  font the real site uses, with a graceful `system-ui` fallback.
+- **Corner rounding** bumped from 4px/8px to 10px/16px to match the real
+  site's softer, rounder buttons/cards.
+- **Two real, unrelated bugs found auditing every color reference and
+  live-screenshotting the result**: `.link-button` had been silently
+  stuck on a hardcoded blue fallback because the `--color-accent`
+  variable it referenced was never actually defined anywhere; and
+  `.hub-nav-tab:hover` lost a CSS specificity fight to the generic
+  `button:hover:not(:disabled)` rule (`:not()` counts its argument's
+  specificity, making that rule rank higher than a bare class+pseudo
+  selector), so every hub-nav tab solid-oranged on hover instead of
+  showing the intended dark navy. Both fixed.
+- Live-verified via real screenshots: the auth screen, dashboard, an
+  open hub-nav dropdown (confirming the hover fix), and the AI assistant
+  panel all render correctly with the new theme.
+- Full typecheck, build, and test suite (29/29) stayed green.
+
+## 2026-12-01 - Real file uploads, real click-to-call bridging, and a HubDB-equivalent (custom tables)
+
+Direct follow-up after a gap list (CMS depth, file hosting, ad spend/ROI
+sync, call bridging, deployment): built what's genuinely actionable
+without new external accounts, explained clearly why the rest stays
+blocked or deferred rather than guessing or faking a shortcut.
+
+- **Real file uploads** (`lib/objectStorage.ts`, `POST /uploads`): one
+  generic endpoint, not per-feature. One platform-level S3-compatible
+  bucket (works with real AWS S3 or Cloudflare R2/Backblaze B2/
+  DigitalOcean Spaces/MinIO), isolated per tenant by a `tenantId/` key
+  prefix - the correct model here is the *opposite* of the OAuth
+  "tenant connects their own account" pattern the ad/social/calendar
+  integrations use, since there's no sane "bring your own S3 bucket"
+  flow for a CRM's file attachments (same reasoning HubSpot itself
+  applies). `salesDocumentsService.ts`/`videosService.ts` needed zero
+  changes - both already accepted any public URL; uploading just
+  produces one. Content-type allowlist + 200MB cap enforced at the
+  storage layer, on top of `@fastify/multipart`'s own size limit.
+  Live-verified: clean 412 with no storage configured; a real upload
+  round-trips through the actual Sales Documents/Videos UI.
+- **Real click-to-call bridging** (`User.callForwardingNumber`,
+  self-service via `PATCH /calling/my-number`): `placeCall` now rings the
+  REP's own phone first, and only once they answer does Twilio fetch a
+  new `/public/calling/voice/:tenantId/:callId` endpoint for the TwiML
+  that bridges to the record's number - the standard two-leg click-to-
+  call pattern, no browser softphone SDK required. The new endpoint
+  reuses the exact same `X-Twilio-Signature` verification as the
+  existing status webhook. `AgentPhoneNotSetError` (checked after
+  `TwilioNotConnectedError`) is a clean 412 when a rep hasn't set their
+  number yet. Live-verified both error orderings directly, and the
+  generated bridging TwiML directly (well-formed, correctly escapes its
+  inputs).
+- **Custom tables, a HubDB-equivalent** (`CustomTable`/`CustomTableRow`):
+  the scoped alternative to "a full drag-and-drop CMS builder + theme
+  marketplace," which is genuinely too large to meaningfully build in
+  one pass. Structured data a tenant defines once (pricing table, FAQ
+  list, team directory) with two public read formats - JSON, and a
+  ready-made embeddable HTML `<table>` (same `<iframe>`-embed pattern as
+  the booking page/chat widget) - both unauthenticated by design, same
+  as any public data feed. Lives under the Marketing hub tab. Live-
+  verified: created a table, added rows through the real UI, confirmed
+  both public endpoints return the correct data.
+- **Explicitly not attempted, with reasons**: ad platform spend/ROI sync
+  (would mean guessing at real providers' response shapes blind - stays
+  blocked until a real connected account exists to build against); the
+  app marketplace ecosystem and actual deployment (both already explicit
+  deferred decisions from earlier in this session, not revisited without
+  being asked).
+- Full typecheck, build (API + web), test suite (29/29 including RLS
+  coverage for the two new tables), and live HTTP + browser verification
+  all stayed green throughout.
+
+## 2026-12-01 - Calling reworked to a one-click "Enable calling" - no Twilio account from the tenant at all
+
+Direct follow-up feedback, framed as a general question: "most of all I
+think the future client has to connect their account right? we have to
+make the gateway integration type right?" - prompted an audit of all 5
+credential-dependent integrations' actual model (platform-level shared
+credential vs. tenant-level self-serve vs. the two-layer "one app
+registration, N tenants connect" OAuth pattern). Four of five were
+already correctly modeled (Calendar, Ads, Social as two-layer OAuth;
+Stripe correctly platform-level, since it's Nova billing its own
+tenants, not a "connect your Stripe" feature). Calling was the one real
+gap: a tenant had to paste in their own Twilio Account SID/Auth Token/
+From Number - functional, but the opposite of "connect easily."
+
+- **One master Twilio account** (`TWILIO_MASTER_ACCOUNT_SID`/
+  `TWILIO_MASTER_AUTH_TOKEN`, operator-configured once, same tier as
+  `STRIPE_SECRET_KEY`) now backs every tenant via **Twilio Subaccounts** -
+  `connectTwilio` creates a subaccount for the tenant, purchases it a
+  real phone number using the subaccount's own (auto-generated)
+  credentials, and wires the number's status callback at this app's
+  existing webhook - all server-side, triggered by a single "Enable
+  calling" button with no form fields at all. `placeCall` is unchanged;
+  it only ever read the stored connection, regardless of who/what
+  populated it.
+- Disconnecting releases the number and closes the subaccount
+  (best-effort - the local row is removed either way, so a flaky Twilio
+  API call never blocks a tenant from disabling calling), so the
+  operator isn't left paying for an orphaned number.
+- New `TwilioNotConfiguredError` (platform-level: no master credentials
+  at all) is distinct from the pre-existing `TwilioNotConnectedError`
+  (tenant-level: this tenant hasn't enabled calling yet) - both map to a
+  clean 412.
+- **A real bug found live-testing the actual UI, not just the API**: the
+  frontend's shared `request()` helper unconditionally set
+  `Content-Type: application/json`, even for the new bodyless
+  `POST /calling/connect` - Fastify's body parser rejects an empty body
+  under that content-type outright. Invisible testing the route directly
+  with `curl` (no `Content-Type` header sent there), only surfaced
+  through the real browser UI click. Fixed by only setting the header
+  when a body is actually present.
+- `TwilioConnection` gained `phoneNumberSid` (needed to release the
+  number on disconnect); migrated cleanly, no existing tenant data to
+  break since calling had zero real tenants on it yet.
+- Live-verified: `POST /calling/connect` with no master account
+  configured returns a clean 412 naming the exact missing env vars, both
+  via raw HTTP and through the actual Settings page UI (where the
+  Content-Type bug was caught); the Settings page now shows a single
+  "Enable calling" button with no credential fields at all.
+- Full typecheck, build (API + web), and test suite (29/29) stayed green.
+
+## 2026-12-01 - Nav hub categorization corrected to match HubSpot's actual hub split
+
+Follow-up feedback: "the categorization also... follow the HubSpot
+[structure] as well." The nav rework earlier today fixed the *mechanism*
+(top tabs with dropdowns instead of one endless list) but the original
+`BASE_GROUPS` data still dumped Sales Hub and Service Hub tools into one
+"CRM" tab (Quotes, Playbooks, Calling, Documents, Videos, Lead scoring,
+Knowledge base, SLA automation, and Surveys all sat under "CRM" or
+"Marketing"). `navGroups.ts` now splits them the way real HubSpot does:
+
+- **CRM** - core shared records only: Contacts, Companies, Deals,
+  Tickets, Conversations, Meetings, Tasks.
+- **Sales** (new tab) - Products, Quotes, Lead scoring, Playbooks,
+  Calling, Documents, Videos, and **Sequences** (moved out of Automation
+  - in real HubSpot, 1:1 email sequences are a Sales Hub tool; Automation
+  is specifically the workflow/bot builder).
+- **Service** (new tab) - Knowledge base, SLA automation, and
+  **Surveys** (moved out of Marketing - customer feedback surveys are a
+  Service Hub tool in real HubSpot, not a campaign tool).
+- **Marketing** - unchanged except losing Surveys: Campaigns, Pages,
+  Blog, A/B tests, Forms, Email blasts, Social posts, Lists.
+- **Automation** - now just Workflows, a true single-purpose hub rather
+  than mixed with Sequences.
+- **Reporting** and **Tools** - unchanged.
+
+No route or backend changes - purely which hub tab a link appears under.
+Live-verified: the Sales tab's dropdown lists exactly the 8 items above,
+the Service tab lists exactly 3, via the actual browser UI.
+
+## 2026-12-01 - Filters and saved Views on every object list (Contacts, Companies, Deals, ...)
+
+Direct follow-up feedback after the nav rework: "add filter and view
+contacts and all other objects like that." Confirmed first that
+forms/landing-pages/email (Forms, Pages, Email blasts, Blog, Surveys,
+A/B tests, Social posts) already exist with real backends - they were
+just undiscoverable under the old sidebar, now fixed by the nav rework -
+so this round focused on the genuinely missing piece: record list pages
+had zero filtering and no saved views.
+
+- **`FilterBar`** on `ObjectWorkspace.tsx`'s generic list view - property/
+  operator/value condition rows (property picked from the object type's
+  real `PropertyDefinition`s, not free text), "Apply filter," "Save as
+  view," "Clear filters."
+- **Reused the existing Lists feature as "Views" instead of inventing a
+  parallel concept**: "Save as view" is a plain `POST /lists` (type
+  `DYNAMIC`) against the backend that was already there for marketing
+  segments; a saved view tab fetches via the already-existing
+  `GET /lists/:listId/records`. `matchesFilter` (the all/any-of-conditions
+  evaluator) was lifted out of `listsService.ts` into
+  `lib/conditionMatching.ts` so ad-hoc filtering and saved Lists share one
+  real implementation - not two copies that could silently diverge. The
+  operator list and the filter-group zod schema were deduplicated the
+  same way (`CONDITION_OPERATORS`, `FilterConfigSchema`), since they'd
+  been defined separately in `listsRoutes.ts` before this.
+- **`GET /records/:objectTypeName`** gained an optional JSON-encoded
+  `?filter=` query param (plus `take`/`skip`) - validated with the same
+  schema a saved view's `filterConfig` uses. A malformed (not-even-JSON)
+  value is a clean 400, not an uncaught `SyntaxError` falling through to
+  a 500. Filtering happens in application code (same "fetch and filter,
+  don't try to compile this into a Prisma `where` clause" approach the
+  DYNAMIC-list path already used, since `properties` is a JSON blob) -
+  so pagination (`take`/`skip`) applies after filtering, not before,
+  when a filter is present; the unfiltered path is unchanged, still
+  DB-level `take`/`skip`.
+- Column headers sort client-side (ascending/descending toggle); a "Load
+  more" button extends the current page - shown only for the unfiltered/
+  ad-hoc-filtered "All" tab, since a saved view already returns its whole
+  dynamic membership with no pagination (matching how `getListRecords`
+  already behaved for DYNAMIC lists before this).
+- **Live-verified** both over raw HTTP (created 3 contacts, filtered to 2
+  by `email contains "acme.com"`, saved that as a view, fetched the view
+  back and got the same 2) and through the actual browser UI (the filter
+  bar narrowing the real table, the new view appearing as a tab) - using
+  the browser automation unblocked earlier today.
+- Full typecheck, build (API + web), and test suite (29/29) stayed green.
+
+## 2026-12-01 - Navigation rebuilt: HubSpot-style top nav, a persistent Settings menu, an always-visible AI assistant
+
+Direct negative feedback, not an internal finding: the AI assistant was
+too hard to find, and so was the Settings page, and the overall nav
+didn't match what a HubSpot user would expect. Both complaints traced to
+the same root cause - the left sidebar rendered all ~35+ links across
+5 groups fully expanded at once, all the time, with the AI assistant
+buried as the 3rd of 5 links in "Tools" and Settings/Billing sitting
+under everything else at the very bottom.
+
+- **Replaced the sidebar with a HubSpot-pattern top nav**: `HubNav.tsx`
+  renders one row of hub tabs (CRM, Marketing, Automation, Reporting,
+  Tools, plus Custom objects when present), each opening a dropdown of
+  its own links on click - one group visible at a time. Same underlying
+  nav data as before (`navGroups.ts`, lifted from the old `Sidebar.tsx`),
+  just restructured as tabs instead of a permanently-expanded list.
+- **Settings/Billing moved to a persistent gear-icon menu**
+  (`AdminMenu.tsx`) in the header's top row, next to the user's name and
+  Log out - visible on every page regardless of which hub tab is active,
+  not dependent on scrolling to the bottom of a long list.
+- **The AI assistant is now a floating widget, not a nav destination**:
+  `AssistantWidget.tsx` is a circular button fixed to the bottom-right of
+  every authenticated screen, opening a slide-up chat panel in place -
+  rendered once in `Layout.tsx`, outside the routed page content, so it's
+  one click away from literally anywhere in the app. The chat logic
+  (`POST /assistant`, history, clear) was extracted into a shared
+  `useAssistantChat()` hook so the widget and the still-reachable full
+  `/assistant` page (kept, just no longer linked from the nav) run one
+  real implementation, not two copies.
+- Verified the two label variants that deliberately keep a control
+  inline with its text - `.checkbox-field` (e.g. the permission-set
+  checkboxes in Settings) and `.button-like-label` - already set their
+  own `display` with higher specificity than anything this rework
+  touched, so neither regressed.
+- **Live-verified with real clicks**, not just a static screenshot (using
+  the browser automation unblocked earlier today - see below): a hub
+  tab's dropdown opens over the page correctly, the gear menu lists and
+  navigates to Settings/Billing, and the AI widget opens its chat panel
+  and closes again - all against the actual running dev app.
+- Full typecheck, build, and API test suite (29/29, unaffected by a
+  frontend-only change but re-run for safety) stayed green.
+
+## 2026-12-01 - Browser-level visual QA unblocked, found and fixed a real cramped-label CSS bug
+
+- Unblocked browser automation in this dev environment: the earlier
+  failure was Playwright trying to download its own bundled Chromium,
+  which stalled. This machine has a real Chrome install at
+  `C:\Program Files\Google\Chrome\Application\chrome.exe` that was never
+  pointed to directly. `puppeteer-core` (no bundled-browser download)
+  with `executablePath` set to that install works cleanly - launches,
+  navigates, sets `localStorage` for an authenticated session, and takes
+  real full-page screenshots.
+- **First real use immediately found a genuine bug**: every bare
+  `<label>Text<input/></label>` pair across 8 web components (the
+  signup/login screen, booking pages, and others) rendered with the
+  label text cramped against or overlapping the input. Root cause: the
+  SPA's `styles.css` never gave `label` a layout rule at all, so it fell
+  back to the browser's default inline flow (text node immediately
+  followed by the inline-level `<input>`) - whether that visually
+  "worked" by accident depended entirely on whether a given label's text
+  happened to be long enough to force a line-wrap, which is why
+  "Company name" (longer text) looked fine while "Your name"/"Email"/
+  "Password" (shorter) did not, even though all four use identical JSX.
+  Fixed with one global rule: `label { display: flex; flex-direction:
+  column; gap: 0.3rem; align-items: flex-start; }`.
+- Verified the fix doesn't regress the two places that deliberately want
+  a label and its control on the same row - `.checkbox-field` (used for
+  every checkbox across Settings/Dashboards/Workflows/etc.) and
+  `.button-like-label` - both already set their own `display` with
+  higher specificity than the bare-tag `label` rule, so neither needed a
+  change.
+- Live-verified: before/after screenshots of the signup screen confirm
+  the fix; a logged-in pass over the main dashboard, Settings (including
+  the permission-set checkboxes), and Booking Pages confirmed no further
+  regressions. Build and typecheck stayed green.
+- This closes ROADMAP item 2's blocker; the broader "verify everything
+  since 2026-11-26" sweep that item originally asked for is still only
+  spot-checked, not exhaustive.
+
+## 2026-12-01 - DNS-rebinding-proof SSRF protection on outgoing webhooks
+
+Closes the last item from the six-item follow-up list: the documented
+"registration-time only" limitation in the webhook-URL SSRF check.
+
+- New `lib/safeFetch.ts` - a drop-in for `fetch()` built on `undici`'s
+  `Agent` with a custom `connect.lookup`. The resolved address is
+  validated INSIDE the same lookup the TCP connection itself uses, not
+  in a separate resolution beforehand - that's what actually closes the
+  DNS-rebinding gap (a pre-check followed by a second, separate
+  resolution for the real connection would just reopen the identical
+  race a rebinding attack needs). `urlSafety.ts`'s private/internal
+  address check (`isPrivateAddress`) was extended to cover IPv6, not
+  just the IPv4 ranges it already had, since a resolved address can come
+  back as either family.
+- Wired into both real dispatch sites: `webhookDelivery.ts` and
+  `workflowEngine.ts`'s `call_webhook` action, replacing their direct
+  `fetch()`/`fetchWithTimeout()` calls. `assertPublicHttpUrl`'s existing
+  creation-time check is unchanged and still runs first (cheap,
+  synchronous, catches an obviously bad URL with no network round-trip);
+  `safeFetch` is the dispatch-time backstop, not a replacement for it.
+- **A second real transaction-timeout bug found applying this**:
+  `webhookDelivery.ts`'s own `fetch()` call had no timeout wrapper at
+  all - the identical exposure already found and fixed for
+  `call_webhook` on 2026-12-01 earlier today, just missed in that first
+  audit. `safeFetch` carries its own 3s `AbortController` timeout, so
+  switching to it fixed this second instance along the way.
+- **Live-verified**: a standalone test confirmed `safeFetch` rejects
+  `localhost` (resolves to `127.0.0.1`/`::1`) with a clear, specific
+  error - unwrapped from undici's generic "fetch failed" wrapper via
+  `.cause`, the same "don't let error-handling plumbing swallow the real
+  cause" lesson as the sandboxed-code-runner disposal bug - while a real
+  public URL (`https://example.com`) still round-trips successfully
+  through the same `Agent`. End-to-end: a workflow with a `call_webhook`
+  action pointed at a real external endpoint fired correctly when a
+  contact was created, without blocking the triggering transaction.
+- Full test suite (29/29), build, and typecheck stayed green throughout.
+  `undici` added as a direct dependency (Node's own `fetch` is built on
+  it internally; no other package provides dispatch-time DNS-lookup
+  pinning with TLS SNI handled correctly for `https:` URLs).
+
+## 2026-12-01 - Sandboxed custom-code workflow action, portal write access + cookie session, booking-page host timezone
+
+Closes the six-item follow-up list after the "genuinely missing" and
+scaffolding passes: a real sandboxed code-execution workflow action, the
+two smaller customer-portal gaps, and the host-side half of booking-page
+timezone negotiation. (The remaining items on that list - DNS-rebinding-
+proof SSRF, browser-level visual QA, and the rebrand pass - are tracked
+separately in `docs/ROADMAP.md`.)
+
+- **Workflow "run custom code" action**: confirmed `isolated-vm` (real V8
+  isolates, not the deprecated `vm2` or Node's own unsandboxed `vm`
+  module) actually works in this environment before building on it - a
+  naive `new Function()`/`vm` implementation would have been a real RCE
+  hole, not an acceptable shortcut. `lib/sandboxedCodeRunner.ts` runs a
+  fresh isolate per execution (never pooled), caps memory at 32MB and
+  timeout to 100-2000ms regardless of what the caller claims, and gives
+  the code zero capabilities beyond a read-only `properties` copy - no
+  `require`, `process`, `fetch`, or filesystem access at all, stricter
+  than HubSpot's own equivalent. The result must be a flat object of
+  primitives; `__proto__`/`constructor`/`prototype` keys are stripped and
+  oversized results rejected.
+  - **A real bug found live-verifying it**: the `finally` block's
+    `isolate.dispose()` threw "Isolate is already disposed" when the
+    isolate had already auto-disposed itself after hitting its memory
+    limit, and - because this happened inside `finally` - it silently
+    replaced the correct, already-caught "Code exceeded its 32MB memory
+    limit" error with that useless disposal message. Fixed by guarding
+    the dispose call and swallowing its own error.
+- **Customer portal write access**: a new `ticket_reply` object type
+  (auto-backfilled at boot, no manual migration) plus
+  `portalService.ts`'s `requireOwnTicket` check (confirms a ticket both
+  exists and is associated with the requesting contact) let a customer
+  file a new ticket and reply to their own ticket thread - writing
+  through the same `createRecord`/`createAssociation` every other path
+  in this app uses, not a parallel path.
+- **Customer portal session as a real cookie**: added `@fastify/cookie`;
+  the portal session now travels as an httpOnly, `SameSite=Lax` cookie
+  scoped to `/public/portal` (`nova_portal_session`) instead of a
+  `?session=` query param, closing a token-in-URL leak via browser
+  history/`Referer`.
+- **Booking-page host-side timezone**: `BookingPage.hostTimezone`
+  (default `"UTC"`) now anchors the 9:00-17:00 business-hours window to
+  the host's own zone, closing the other half of ROADMAP item 15 (the
+  visitor-facing half shipped 2026-11-30). New `lib/timezoneMath.ts`
+  (`wallTimeToUtc`, built on `Intl.DateTimeFormat`, no new dependency)
+  does the actual wall-clock -> UTC conversion.
+  - **A real algorithm bug found and fixed before this shipped**: the
+    first implementation's DST-boundary convergence check compared a
+    freshly corrected UTC guess against the *stale* prior guess instead
+    of re-verifying the offset at the new candidate, so it kept
+    re-applying the same offset correction every iteration instead of
+    stopping - off by a full offset-width (e.g. 10 hours for New York)
+    on every non-UTC zone tested. Fixed with a direct two-step form:
+    compute the offset at the naive guess, correct once, then recompute
+    the offset at that corrected instant and only correct a second time
+    if it changed (an actual DST boundary). Verified against five cases
+    (New York EST, New York EDT, Kolkata's +5:30 half-hour offset, UTC,
+    Los Angeles PST) before being wired in.
+  - `getAvailableSlots`'s pure slot-computation logic was split out as
+    `computeAvailableSlots` (takes `busyIntervals` as a plain input
+    instead of calling Google itself), which is what let the full
+    integration - not just the standalone math - be live-verified
+    without a real connected Google Calendar: correct 9am-5pm Eastern
+    slot boundaries, a weekend correctly skipped, and a busy interval
+    correctly excluding its slot.
+  - The owner sets their timezone from a `<select>` in the booking-pages
+    admin UI (defaulting to the browser's own detected zone for a new
+    page), backed by a new `PATCH /booking-pages/:id/timezone` - both
+    this and page creation reject an unrecognized zone with a clean 400
+    rather than silently falling back, since unlike the visitor-facing
+    `?tz=` param this one is a real input, not a cosmetic display
+    choice.
+- Full test suite (29/29), API and web builds, and both typechecks
+  stayed green throughout.
+
+## 2026-12-01 - Workflow webhook actions, cross-object reports, sales documents, video - plus a real transaction-timeout bug found and fixed everywhere it existed
+
+Closes the four "genuinely missing" items from the second "are we 100%
+a HubSpot clone" gap pass (ads/social/calling/Stripe stay deferred per
+the user's own instruction, already scaffolded).
+
+- **Workflow webhook actions**: a fifth `call_webhook` action type POSTs
+  the triggering record to a tenant-chosen URL, SSRF-checked on every
+  execution. Deliberately does NOT offer "run custom code" - a real
+  code-execution sandbox is out of scope and a naive one would be an RCE
+  hole; the webhook action covers the common real need instead.
+- **A real, serious bug found live verifying it**: the action's `fetch()`
+  ran inside the SAME db transaction as the record mutation that
+  triggered it, which has its own ~5s default timeout - a slow (not even
+  failing) external endpoint failed the ENTIRE transaction, including
+  the contact creation that triggered the workflow. Fixed with a shared
+  `lib/fetchWithTimeout.ts` (3s `AbortController` timeout) applied not
+  just here but to every other place in the app with the identical
+  exposure: `sendEmail()`'s SMTP connection, the ad/social OAuth token
+  exchange, the Twilio call API, and all five pre-existing Google
+  Calendar API calls.
+- **Cross-object custom reports**: `CustomReport` gained an optional
+  `joinObjectTypeId`/`joinAssociationLabel` - group by a property on the
+  ASSOCIATED record instead of the base one (e.g. deals grouped by the
+  associated company's industry), traversed the same way
+  rollups/attribution already traverse associations.
+- **Sales documents (tracked sharing)**: `SalesDocument` + `DocumentView`
+  - share a file already hosted elsewhere via a trackable Nova link (a
+  real interstitial page, not an instant redirect) that logs every view.
+  Deliberately not a file-upload feature - no object-storage infra here.
+- **Video (embed + tracking)**: same shape as sales documents, scoped
+  honestly as embed+tracking rather than attempted as real hosting -
+  that needs real cloud storage/CDN credentials, the same credential-
+  boundary class as Stripe/Twilio. Auto-detects whether to render a
+  native `<video>` (direct file URL) or an `<iframe>` (platform embed
+  URL).
+- Live-verified every piece: the webhook action fired against a real
+  external endpoint while a sibling action pointed at a cloud-metadata
+  address was cleanly rejected and the triggering record was still
+  created either way (not taken down with it); the cross-object report's
+  grouped sums matched hand-computed totals exactly, including a record
+  with no matching association landing in `"(empty)"` rather than being
+  dropped; sales-document and video view tracking both correctly logged
+  real views (one with a referrer) and rejected an internal URL at
+  creation; the video renderer correctly picked `<video>` vs `<iframe>`
+  based on the actual URL. Full test suite (29/29) and build stayed
+  green throughout.
+
+## 2026-12-01 - Ad platforms, social scheduling, calling - scaffolded to the credential boundary
+
+Closes the remaining three items from the "are we 100% a HubSpot clone"
+gap list that need a real external developer/provider account this
+project doesn't have - built completely, same posture as Calendar/
+Stripe before their first real connection, per the user's explicit
+instruction to scaffold rather than skip.
+
+- **Ad platforms** (Google/Facebook/LinkedIn Ads): `AdAccountConnection`
+  + a new shared `lib/externalOAuth.ts` (one generic OAuth2 connect flow
+  instead of six near-duplicate copies of `calendarService.ts`'s
+  pattern). Every provider's auth/token URL is the platform's real
+  public endpoint; what's missing is each platform's `CLIENT_ID`/
+  `CLIENT_SECRET`. Picking a specific ad account post-connect and the
+  actual spend/ROI sync call are explicitly not built - both need a real
+  account to build against correctly.
+- **Social media scheduling** (Facebook/LinkedIn/X): same OAuth scaffold,
+  `SocialAccountConnection` + `SocialPost` (DRAFT -> SCHEDULED ->
+  POSTED/FAILED). The scheduling queue itself is fully real; only the
+  final "call the platform's publish API" step is stubbed, isolated in
+  its own function so the boundary is one clear line.
+- **Calling (Twilio)**: simpler than the OAuth integrations - plain
+  account-SID/auth-token, encrypted at rest. `placeCall` makes a REAL
+  Twilio API call (not a stub); the call-status webhook does REAL
+  `X-Twilio-Signature` HMAC verification against the tenant's own stored
+  token.
+- All three pollers/processors reuse the `SELECT ... FOR UPDATE SKIP
+  LOCKED` multi-instance safety pattern from the same day's earlier
+  background-processor work - built in from the start this time.
+- Live-verified everything that's actually testable without real
+  provider credentials: every connect attempt cleanly 412s naming the
+  missing env vars; a social post with no connection failed with one
+  clear message, a second with a (test-inserted) connection failed with
+  a distinctly different one, proving the poller genuinely progresses
+  through both stages; a call with no Twilio connection cleanly 412'd,
+  one with fake credentials reached the real Twilio API and was
+  correctly recorded as failed; the call-status webhook's signature
+  algorithm was verified directly (self-signed round-trips valid,
+  tampering independently detected on the signature, params, and wrong
+  auth token). Full test suite (29/29) and build stayed green
+  throughout.
+
+## 2026-12-01 - Background processor concurrency safety (no job queue needed)
+
+Closes most of the "horizontal scaling" gap tracked in `docs/ROADMAP.md`
+item 12, without adding Redis or a queue service.
+
+- `sequencesService.ts`'s `processDueEnrollmentsForTenant` and
+  `webhookDelivery.ts`'s `processDueDeliveriesForTenant` now claim their
+  due rows with `SELECT ... FOR UPDATE SKIP LOCKED` instead of a plain
+  `findMany`, reusing the transaction `withTenant` already opens around
+  the whole processing pass - a concurrent second API instance's poller
+  tick gets zero rows for anything already claimed, instead of
+  double-sending/double-delivering.
+- The SLA poller was deliberately left unchanged - its own
+  already-documented idempotency check means a concurrent re-scan can't
+  produce a duplicate write, and its candidates are ordinary `CrmRecord`
+  rows, not a dedicated queue table, so locking them would trade real
+  contention against normal user traffic for a benefit that doesn't
+  exist here.
+- Verified the actual locking mechanism directly, not just "it still
+  works": two overlapping transactions raced the real claim query
+  against the same due row - the first claimed it and held the lock
+  for 1.5s (simulating in-flight processing); the second, issued
+  concurrently, got zero rows for the entire window. Re-verified
+  single-instance correctness separately: a real enrollment still
+  processed normally with exactly one `EmailSendLog` row, and the
+  webhook poller still ran with no regression.
+
+## 2026-12-01 - Field-level permissions, email deliverability, multi-touch attribution, custom report builder
+
+The user asked for an honest "are we 100% a HubSpot clone" assessment,
+got one (no - concrete gaps listed), and asked to close the buildable
+ones. This batch closes four of them; three more credential-boundary
+scaffolds (ads, social, calling) and a job-queue safety pass are tracked
+separately.
+
+- **Field-level permissions**: `FieldPermission` (unique on permission
+  set + object type + property) - a finer layer under the existing
+  object-level matrix. Enforced as a wrapper around `recordsService.ts`'s
+  existing calls (redaction on read, 403 rejection on write), not inside
+  it - zero changes to `recordsService.ts` itself. Wired into all the
+  relevant REST routes and AI tools. `PUT /permission-sets/:id/field-
+  permissions` replaces one object type's rules at a time.
+- **Email deliverability**: `sendEmail()` gained a `category` param
+  (default "marketing"); a marketing send now checks `EmailSuppression`
+  first and gets an unsubscribe-link footer. Found and fixed a real bug
+  live-verifying it: the unsubscribe token was first a path param, which
+  414'd on a real JWT exceeding Fastify's max param length - moved to a
+  query param, matching the existing magic-link convention.
+- **Multi-touch attribution**: `getMultiTouchAttribution` (first_touch/
+  last_touch/linear) splits a deal's value across its touching
+  campaigns, reusing `Association.createdAt` as touch order - no new
+  schema.
+- **Custom report builder + charting**: `CustomReport` (group-by +
+  any `RollupAggregate` + chart type), with a new shared `lib/
+  aggregate.ts` (extracted out of `rollupsService.ts`, same "second
+  caller -> extract" discipline as `conditionMatching.ts`). New
+  `Charts.tsx` renders BAR/LINE/PIE/NUMBER as plain inline SVG, built
+  per the dataviz skill's method and validated against its palette
+  script before shipping.
+- **Dashboards reshaped**: `Dashboard.tiles` (`{type, id}[]`) replaces
+  the old `reportIds` (a bare `SavedReport`-id array) now that a
+  dashboard can pin either a `SavedReport` or a `CustomReport` - a
+  breaking schema change absorbed with zero real tenants on the feature
+  yet (it shipped in this same session).
+- Migration covering all of the above; `FieldPermission`,
+  `EmailSuppression`, and `CustomReport` added to `enable-rls.sql` and
+  `rlsCoverage.integration.test.ts` in the same change.
+- Live-verified every piece over real HTTP against one fresh tenant:
+  field-level view/edit enforcement both ways plus owner bypass; the
+  full unsubscribe round trip including the path-param bug and its fix;
+  all three attribution models producing the exact expected dollar
+  splits; a custom report's SUM-by-group math and its validation
+  rejection; a dashboard rendering both a saved and a custom tile
+  together, surviving a deliberately broken pinned reference. Full test
+  suite (29/29) and build stayed green throughout.
+
+## 2026-11-30 - Fresh HubSpot gap pass: workflow conditions, dashboards, playbooks, blog, traffic attribution
+
+A second, from-scratch gap check against HubSpot (not the earlier "gap
+list" batches, which were user-supplied) found five concrete, buildable
+items with no external-credential blocker. All five built, documented,
+and live-verified against a real running tenant in the same pass.
+
+- **Workflow conditional actions (if/then)**: `WorkflowAction.condition`
+  (optional `{property, operator, value?}`, reusing
+  `lib/conditionMatching.ts`) gates whether an action runs, evaluated
+  against the triggering record's fresh-fetched current properties.
+  `null`/omitted runs unconditionally (unchanged prior behavior).
+  Logs `workflow.action.skipped` to the audit log when gated out.
+  `Workflows.tsx` got an "only if" condition builder per action.
+- **Dashboards**: `Dashboard.reportIds` pins existing `SavedReport`s into
+  one named, ordered view; each tile recomputes live through the exact
+  same `getPropertyBreakdown()` every other report path uses. A pinned
+  id whose report was deleted is skipped, not an error.
+- **Playbooks**: a content library of sales/service scripts
+  (title + plain-text body + optional object-type scope), internal-only,
+  no public route.
+- **Blog (CMS Hub)**: `BlogPost` - distinct from `LandingPage` (author,
+  tags, RSS, chronological listing) but reuses `LandingPageStatus` and
+  the exact `PageBlock` renderer (`pageRenderer.ts`'s `renderBlock`
+  exported as `renderBlocksToHtml()`) rather than a second copy of either.
+  Public listing/detail/RSS routes, same draft-invisible convention as
+  Pages.
+- **Traffic-source attribution**: `PageView` gained
+  `referrer`/`utmSource`/`utmMedium`/`utmCampaign`, captured once at view
+  time; `getPageAnalytics()`'s new `bySource` breakdown (utm_source ->
+  referrer hostname -> "direct" precedence).
+- Required one combined migration
+  (`add_dashboards_blog_playbooks_workflow_conditions_utm`) covering all
+  five changes; `Dashboard`/`Playbook`/`BlogPost` added to
+  `enable-rls.sql` and `rlsCoverage.integration.test.ts` in the same
+  change (re-ran `enable-rls.sql` against the real local Postgres via
+  `docker exec` - no `psql` CLI in this dev environment, the Postgres
+  container's own `psql` was used instead).
+- Live-verified every piece over real HTTP against one fresh tenant: the
+  conditional action correctly tagged one contact and correctly skipped
+  another with the same workflow; a dashboard tile's live result matched
+  its underlying saved report exactly, and survived a deliberately
+  broken pinned reference; a blog post was invisible as a draft (listing
+  and direct slug both clean), then correctly published with working
+  listing/detail/RSS, with a duplicate slug cleanly rejected; a playbook
+  round-tripped CRUD and its object-type filter; four page views (two
+  direct, one UTM-tagged, one with a real referrer header) produced the
+  exact expected `bySource` breakdown. Full test suite (29/29) and build
+  stayed green throughout.
+- A separate, parallel verification pass (not part of this gap-closing
+  work, run concurrently) re-confirmed everything built in this session
+  up through "Last owner" protection still works: full test suite, full
+  build, and 73 live HTTP checks across ~35 feature areas, zero real
+  failures (8 apparent failures were the verification script's own
+  stale request shapes, not application bugs - corrected and re-run
+  clean).
+
+## 2026-11-30 - "Last owner" protection
+
+Closed a real, previously-flagged gap (ROADMAP item 3, hit once already
+during this session's own testing): a tenant could demote or remove its
+only owner via the API and lock itself out of Settings/Billing,
+recoverable only with direct database access.
+
+- `usersService.ts`'s new `assertNotLastOwner()` is checked inside
+  `updateUserRole` (when the role is changing away from `owner`) and
+  `removeUser` - both throw `LastOwnerError` (mapped to **409**) only
+  when the target user currently holds the `owner` role and is the
+  tenant's only one. Every other role change or user removal is
+  unaffected.
+- Live-verified the full sequence over real HTTP: removing or demoting a
+  tenant's sole owner was rejected (409); inviting a second owner and
+  then demoting/removing the first succeeded (200); demoting or removing
+  that second, now-sole, owner was rejected again (409).
+
+## 2026-11-30 - CMS themes and a true WYSIWYG preview for Pages
+
+Closes the "CMS WYSIWYG editor"/"CMS themes" items from the user's second
+gap list. Pages stay block-based, not a drag-drop canvas or rich-text
+engine - these close the two concrete gaps that actually mattered: no way
+to see what a page would look like before publishing, and no visual
+variation at all.
+
+- New `PageTheme` enum (`DEFAULT`/`DARK`/`BOLD`/`MINIMAL`) on
+  `LandingPage`, applied as CSS custom properties in `pageRenderer.ts` -
+  a small fixed set of presets, never tenant-authored CSS.
+  `PATCH /pages/:id/theme` + an `update_page_theme` AI tool.
+- New `POST /pages/:id/preview`: renders the editor's current, possibly
+  unsaved blocks/theme/meta-description through the exact same
+  `renderPageHtml()` the public route uses, with no DB write. `Pages.tsx`
+  shows the result live in a sandboxed `<iframe>` next to the block list.
+- Live-verified: an unsaved heading + DARK theme appeared correctly in
+  the preview HTML while the page's persisted blocks were still empty;
+  after saving/publishing, the real public page's HTML matched the
+  preview exactly; an invalid theme value was cleanly rejected (400).
+- Required a migration (`add_page_theme`) - a plain additive enum +
+  column, no backfill needed (`@default(DEFAULT)`).
+
+## 2026-11-30 - Timezone negotiation on the public booking page
+
+Closes the visitor-facing half of ROADMAP item 15: the booking page no
+longer forces a visitor to read UTC and do the math themselves.
+
+- `bookingPageRenderer.ts` now renders every slot time in whichever IANA
+  timezone the request names via `?tz=`, validated against the runtime's
+  full `Intl.supportedValuesOf("timeZone")` list (~417 zones) and falling
+  back to UTC for a missing/invalid value.
+- A plain `<select name="tz">` + GET-submit button lets a visitor change
+  it with zero JavaScript (the page still works as a bare `<iframe>`
+  embed). A small inline script progressively enhances this by
+  auto-detecting the visitor's browser timezone and reloading once with
+  `?tz=` set - guarded so it can never loop and is silently skipped with
+  JS disabled.
+- The value actually submitted when booking (`startISO`) is still plain
+  UTC regardless of display timezone, so `bookSlot`/availability-checking
+  needed no changes at all.
+- Host-side business hours remain fixed UTC (9:00-17:00) - a smaller,
+  still-documented boundary (no per-host timezone setting exists yet).
+- Verified directly against the renderer: a 17:00 UTC slot correctly
+  displayed as "12:00 PM" with an "EST" abbreviation for
+  `America/New_York`; the auto-detect script is present only when `tz` is
+  absent from the URL. Verified over real HTTP against a running booking
+  page that a valid `tz`, a missing `tz`, and an invalid `tz` all route
+  cleanly with no crash.
+
+## 2026-11-30 - Team-based visibility extended to reports/rollups/lists
+
+Closes the documented gap from the original 2026-11-28 visibility pass
+(ROADMAP item 16): record-level team visibility previously only covered
+`listRecords`/`getRecord`. A restricted record could still surface
+through an aggregate count, a rollup, or a dynamic list.
+
+- `reportsService.ts`'s `getOverview`, `getPropertyBreakdown`, and
+  `getCampaignAttribution`, plus `savedReportsService.ts`'s
+  `getSavedReportResult`, `rollupsService.ts`'s
+  `computeRollupsForRecord`, and `listsService.ts`'s `getListRecords` now
+  all take a `viewer: RecordViewer` and exclude records the caller can't
+  see, same rule as a direct record browse - an admin/owner still sees
+  everything.
+- Every REST route (`reportsRoutes.ts`, `listsRoutes.ts`,
+  `rollupsRoutes.ts`) and the matching AI tools (`get_report_overview`,
+  `get_property_breakdown`, `get_campaign_attribution`,
+  `get_saved_report_result`, `get_list_records`) now resolve the caller's
+  `RecordViewer` and pass it through.
+- `emailBlastsService.ts`'s `sendEmailBlast` deliberately passes an
+  explicit admin-equivalent viewer to `getListRecords` - sending a blast
+  is "send to everyone on this list," not a per-sender restriction.
+- Live-verified end to end against a real running tenant: an owner and a
+  restricted team member saw different totals/membership for the same
+  object-type breakdown, overview, campaign attribution, saved report,
+  dynamic list, and rollup - the member's numbers excluded a deal scoped
+  to a team they weren't on, the owner's didn't.
+
+## 2026-11-30 - SEO basics
+
+Twelfth item off the user's second gap list - the minimum a search engine
+actually needs to find and index a tenant's published pages: a meta
+description per page, and a per-tenant sitemap + robots.txt.
+
+- New `LandingPage.metaDescription` field, rendered as
+  `<meta name="description">` by `pageRenderer.ts` when present.
+  `PATCH /pages/:id/meta` (+ an `update_page_meta` AI tool);
+  `Pages.tsx` gets a meta-description field in the page editor.
+- `GET /public/sitemap/:tenantSlug` and `GET /public/robots/:tenantSlug`
+  list only that tenant's own published pages - **deliberately not**
+  `...tenantSlug.xml`/`...tenantSlug.txt`: Fastify's router (find-my-way)
+  treats a route param as capturing the whole path segment, so a literal
+  extension glued onto the param would just become part of the captured
+  value, not a separate static suffix the router matches on. A sitemap
+  URL's actual Content-Type and XML body are what search engines read
+  (confirmed against Google's own documentation), not its literal file
+  extension, so this works regardless of the URL shape.
+- **Live-verified the real output**: set a meta description and confirmed
+  it rendered in the actual served page HTML; fetched the sitemap and
+  confirmed it correctly listed both published pages as valid XML with
+  real `<lastmod>` timestamps; fetched robots.txt and confirmed it
+  correctly pointed at that same sitemap URL. Full monorepo build and
+  test suite (29/29) clean.
+
+## 2026-11-30 - On-page analytics + A/B testing, plus a real bug caught live-verifying it
+
+Tenth and eleventh items off the user's second gap list, built together
+since A/B testing is layered directly on top of the analytics
+foundation.
+
+- **On-page analytics**: new `PageView` model - one row per view, one per
+  conversion click, live-aggregated on read (never a rolling counter
+  column, which could drift under concurrent writes the same way a
+  cached rollup always risks). Wired into the existing, unmodified
+  `publicPagesRoutes.ts` page-view route as a best-effort, fire-and-forget
+  write that never blocks or fails the actual page render.
+  `GET /pages/:id/analytics` (+ `get_page_analytics` AI tool) returns
+  total views/conversions/rate and a 30-day daily breakdown.
+  `Pages.tsx` shows this inline when editing a page.
+- **A/B testing**: new `PageAbTest` model splits traffic between two
+  *existing* `LandingPage` rows (full independent variants) at one shared
+  public slug (`/public/ab/:tenantSlug/:slug`). A weighted random pick
+  (no sticky session/cookie - documented scope boundary) logs an
+  impression for whichever variant was shown, and the rendered page gets
+  one automatically appended call-to-action button whose click is logged
+  as a conversion for that variant before redirecting to a configured
+  URL - the tenant doesn't have to manually wire up a conversion link.
+  The convert endpoint validates the visitor-supplied `page` query param
+  against the test's own two actual variant ids before logging anything
+  against it, rather than trusting it as an arbitrary id.
+  `GET/POST /ab-tests`, `GET /ab-tests/:id/results`,
+  `PATCH /ab-tests/:id` (toggle active), `DELETE /ab-tests/:id`; 4 new AI
+  tools; `AbTests.tsx` (create, toggle, per-variant results table).
+- **Real bug found and fixed live-verifying this**: the CTA button
+  rendered as a dead `href="#"` instead of the real tracked link.
+  `renderPageHtml`'s new `extraCta` param was passed through the existing
+  `safeUrl()` (`lib/html.ts`), which only recognizes fully-qualified
+  http(s) URLs (correct behavior for *tenant-authored* button hrefs, the
+  actual XSS-adjacent threat it guards against) and silently falls back
+  to `"#"` for a relative path - but this href is server-built, not
+  tenant input, so running it through that check was simply wrong for
+  this one case. Fixed by building the href as an absolute URL
+  (`${brand.url}/public/ab/...`, same convention lead-form/booking-page
+  embed URLs already use) instead of bypassing the safety check.
+- **Live-verified the actual mechanics, not just that it renders**: hit
+  the test URL 10 times and confirmed both variants were actually served
+  (not just one); after the href fix, clicked the real rendered
+  conversion link and confirmed both the 302 redirect to the configured
+  URL and the logged conversion showing up in that variant's results;
+  confirmed a forged, unrelated `page` query param was rejected by the
+  validation guard rather than being logged against an arbitrary page.
+  `PageView`/`PageAbTest` added to RLS coverage in the same change. Full
+  monorepo build and test suite (29/29) clean.
+
+## 2026-11-30 - Bulk marketing email blasts
+
+Ninth item off the user's second gap list - distinct from the existing
+`EmailSequence` (multi-step, per-recipient individual enrollment): a
+blast is a one-time send of one email to a whole List at once.
+
+- New `EmailBlast` model. **Deliberately reuses `List` for audience
+  selection rather than reinventing it** - a List is already STATIC or
+  DYNAMIC and `getListRecords()` already resolves either kind live, so a
+  blast's audience is just "whichever List this points at, resolved at
+  send time." Subject/body support the same `{{property_name}}` template
+  placeholders as sequences, via the existing `renderTemplate()`.
+- Every individual send goes through the exact same `sendEmail()` (and
+  therefore the same `EmailSendLog`) as every other email path in this
+  app - no parallel send/log mechanism. Each recipient's send is isolated
+  in its own try/catch, same per-item-failure-isolation pattern as the
+  CSV importer, so one bad address or a transient SMTP error doesn't
+  abort the rest of the blast.
+- A blast can only be sent **once** - `sendEmailBlast` rejects a second
+  attempt on an already-`sent` blast with a clean 409
+  (`EmailBlastAlreadySentError`), so a tenant can't accidentally
+  double-email an entire list.
+- `GET/POST /email-blasts`, `POST /email-blasts/:id/send`,
+  `DELETE /email-blasts/:id`. 3 new AI tools (`create_email_blast`/
+  `send_email_blast`/`list_email_blasts`, the send tool's description
+  explicitly flags it as irreversible). `EmailBlasts.tsx`: pick a List,
+  write subject/body, send with a confirm prompt.
+- **Live-verified the full real path except actual delivery** (same
+  SMTP-not-configured boundary as the team-invite/portal-magic-link
+  flows): created a static list with two contacts, created and sent a
+  blast - both sends correctly failed and were logged to `EmailSendLog`
+  with the **exact right per-recipient subject** ("Hi Hot" / "Hi Cold",
+  proving template substitution ran correctly per recipient), the blast
+  still completed and flipped to "sent" with an honest `recipientCount: 0`
+  (actual successes, not attempts), and a second send attempt was
+  correctly rejected with a clean 409. `EmailBlast` added to RLS coverage
+  in the same change. Full monorepo build and test suite (29/29) clean.
+
+## 2026-11-30 - Surveys
+
+Eighth item off the user's second gap list. Same no-JS embeddable `<form>`
+pattern as lead forms/booking pages/quotes, but `Survey`/`SurveyResponse`
+are a dedicated pair of tables rather than reusing the generic object
+model - a response isn't really "a record of an object type" the way a
+Task or Quote is, it's a flat answer set naturally keyed to one specific
+question list, so a dedicated pair of tables fit better than forcing it
+through `CrmRecord`.
+
+- `Survey.questions` is a loosely-typed ordered array (`{id, text, type:
+  "text"|"rating"|"choice", choices?}`) validated per-type at save/render
+  time - same tradeoff `CrmRecord.properties` and `LandingPage.blocks`
+  already make elsewhere in this codebase.
+- `getSurveyResults` is live-computed, never cached (same philosophy as
+  rollups/reports/lead scoring): ratings averaged, choices counted per
+  option, text answers listed as-is.
+- `GET/POST /surveys`, `PATCH /surveys/:id/questions` (whole-list replace,
+  same shape as `update_page_blocks`), `GET /surveys/:id/results`. 4 new
+  AI tools. `Surveys.tsx`: question builder (add/edit/remove, per-type
+  fields), live results view, shareable link.
+- **Live-verified the actual aggregation math**: a rating question
+  answered 5 and 3 by two respondents correctly averaged to exactly 4; a
+  choice question answered "Reports" twice correctly showed
+  `{"Reports": 2}`; a text question answered once showed that exact
+  answer. `Survey`/`SurveyResponse` added to RLS coverage in the same
+  change. Full monorepo build and test suite (29/29) clean.
+
+## 2026-11-30 - SLA automation
+
+Seventh item off the user's second gap list - genuinely the thing the
+existing workflow engine could not do: every `WorkflowAction` trigger is
+event-driven (`record_created`/`property_changed`/`association_created`,
+fired synchronously from inside the mutation that caused them). An SLA
+rule fires on the **passage of time** instead ("this ticket has been open
+longer than N hours"), which needs its own periodic poller - the same
+`setInterval` pattern already used by the email sequence processor and
+webhook delivery (checked every 5 minutes; SLA thresholds are measured in
+hours, so this is plenty responsive without scanning on every tick).
+
+- New `SlaRule` model (condition property/operator/value - same operator
+  vocabulary as Lists/lead scoring via `lib/conditionMatching.ts` -
+  thresholdHours, actionProperty/Value). The action property/value pair
+  **is** the idempotency check: a rule only ever acts on a given record
+  once, because the poller skips any record that already has
+  `actionProperty` set to `actionValue` - safe to re-scan everything on
+  every single run without ever double-applying a breach action.
+- `GET/POST /object-types/:type/sla-rules`, `PATCH /sla-rules/:id`
+  (toggle active), `DELETE /sla-rules/:id`. 2 new AI tools
+  (`create_sla_rule`/`list_sla_rules`). `SlaRules.tsx`: a rule builder
+  reading like a sentence ("if priority equals high for more than 24
+  hours, set priority to escalated").
+- **Live-verified the actual poller, not just the code path**: created a
+  high-priority and a low-priority ticket, an SLA rule escalating
+  high-priority tickets open past a near-zero threshold, ran the poller
+  once directly - the high-priority ticket correctly flipped to
+  "escalated," the low-priority one was untouched. Ran the poller a
+  **second** time and confirmed the record's `updatedAt` didn't move -
+  proof the idempotency check actually prevents a duplicate write, not
+  just that it compiles. `SlaRule` added to RLS coverage in the same
+  change. Full monorepo build and test suite (29/29) clean.
+
+## 2026-11-30 - Customer self-service portal (magic-link auth)
+
+Sixth item off the user's second gap list. Auth method (magic link by
+email) was confirmed with the user before building, since it's a new,
+separate identity system from both staff logins and API tokens.
+
+- A portal "user" is a **Contact record, not a User row** - no password,
+  ever. `lib/portalAuth.ts` adds two new signed, short-lived,
+  purpose-tagged JWTs (same pattern as the Google Calendar OAuth connect
+  state): a 15-minute magic-link token and a 7-day portal session token.
+  Both are stateless - no new session table.
+- `POST /public/portal/:tenantSlug/request-link` is **deliberately
+  identical** whether or not a contact with that email exists - same
+  anti-enumeration reasoning as a password-reset flow, never reveals via
+  timing or response shape whether an address is a real customer. A real
+  operational failure (e.g. SMTP not configured) is NOT swallowed the
+  same way - that's a genuine 500 worth surfacing, unlike "no such
+  contact."
+- `GET /public/portal/:tenantSlug/verify?token=...` exchanges a valid
+  magic link for a session, then redirects to the portal home page. The
+  session token travels as a `session` query param on portal links, not a
+  cookie - a documented simplification (no `@fastify/cookie` dependency
+  yet), not a silent gap.
+- The home page lists the contact's own tickets and quotes, found via the
+  same generic Association traversal every other feature uses - no
+  special "portal visibility" concept. **Deliberately read-only for this
+  first pass** - no ticket creation or replies from the portal yet.
+- **Live-verified the full real path except actual email delivery** (same
+  external-dependency boundary as the earlier team-invite-by-email flow -
+  SMTP isn't configured in this dev environment): confirmed the
+  anti-enumeration behavior (identical response for a real vs. a
+  nonexistent email, the real one correctly attempting to send and
+  failing with a genuine 500 since SMTP isn't configured), then forged a
+  magic-link JWT with the project's own `JWT_SECRET` (same technique used
+  to verify team-based visibility earlier) to exercise verify -> session
+  -> home end to end: a tampered token got a clean 400, a missing session
+  got a clean 401, and a valid session correctly showed the contact's
+  real associated ticket and quote. Full monorepo build and test suite
+  (29/29) clean.
+
+## 2026-11-30 - Knowledge base / help center
+
+Fifth item off the user's second gap list. Mirrors `pagesService.ts`'s
+conventions closely (same `withPublicUrl` pattern, same draft/published
+lifecycle, same public-route "return null instead of throwing" shape) -
+reuses `LandingPageStatus` directly rather than defining an identical
+second DRAFT/PUBLISHED enum.
+
+- New `KnowledgeBaseArticle` model (slug, title, body, status). Plain-text
+  body rendered as paragraphs split on blank lines - same "no WYSIWYG yet"
+  stance as `LandingPage`'s typed blocks, just simpler since an article is
+  prose, not a sequence of distinct block types.
+- Public, unauthenticated help center at `/public/kb/:tenantSlug`
+  (searchable list - title/body substring match) and
+  `/public/kb/:tenantSlug/:slug` (article view). A draft article is
+  invisible to both, same as a draft landing page.
+- `GET/POST /kb-articles`, `PATCH /kb-articles/:id` (content),
+  `PATCH /kb-articles/:id/status` (publish/unpublish). 4 new AI tools
+  (`create_kb_article`/`update_kb_article`/`set_kb_article_status`/
+  `list_kb_articles`). `KnowledgeBase.tsx`: create, edit body in a
+  textarea, publish/unpublish, open the public link.
+- **Live-verified the full real path**: created a draft, confirmed the
+  public search found nothing while it was a draft, published it,
+  confirmed both a browse of the help center and a keyword search for
+  text inside its body found it, confirmed the article page correctly
+  split its body into separate paragraphs on the blank line.
+  `KnowledgeBaseArticle` added to RLS coverage in the same change. Full
+  monorepo build and test suite (29/29) clean.
+
+## 2026-11-30 - Lead scoring
+
+Fourth item off the user's second gap list.
+
+- New `ScoringRule` model (objectTypeId, propertyName, operator, value,
+  points). Reuses the exact same condition-matching operators as Lists'
+  dynamic filters - extracted `matchesCondition` out of `listsService.ts`
+  into a new shared `lib/conditionMatching.ts` once a second real caller
+  (this feature) needed the identical logic, rather than duplicating it.
+- **Deliberately live-computed, never stored**, same philosophy as
+  rollups/reports/forecast: `getLeadScores`/`getLeadScore`
+  (`scoringService.ts`) fetch the rules and the records fresh on every
+  call and sum matching rule points - no cached/stale score, but also no
+  database-level filtering or sorting on score the way a real stored
+  HubSpot lead-score property allows. Documented scope boundary, not an
+  oversight.
+- `GET/POST /object-types/:type/scoring-rules`,
+  `DELETE /scoring-rules/:id`, `GET /object-types/:type/lead-scores` (the
+  leaderboard), `GET /records/:type/:id/lead-score`. 2 new AI tools
+  (`create_scoring_rule`/`get_lead_scores`). `LeadScoring.tsx`: rule
+  builder (property/operator/value/points) + a live leaderboard table.
+- **Live-verified the actual scoring math**: two rules (email contains
+  "gmail.com" = +5, phone is_not_empty = +3) against a contact matching
+  both (correctly scored 8) and one matching neither (correctly scored
+  0), with the leaderboard correctly sorted highest-first. `ScoringRule`
+  added to RLS coverage in the same change. Full monorepo build and test
+  suite (29/29) clean.
+
+## 2026-11-30 - Deal forecasting
+
+Second item off the user's second gap list. Reuses `getPipelineReport`'s
+existing weighted-value math (`stageValue * stage.probability`) and its
+same per-stage record query, just bucketed by month-of-`close_date`
+instead of by stage - same live-computed-not-cached philosophy as every
+other report in this app, no new model, no migration.
+
+- `getForecastReport` (`pipelinesService.ts`) excludes closed-lost deals
+  (they don't forecast future revenue) and counts closed-won deals at
+  their **full value** (weight 1), not their stage's probability - a
+  closed-won deal usually sits in a 100%-probability stage already, but
+  this makes that explicit rather than relying on tenants configuring it
+  correctly.
+- `GET /pipelines/:id/forecast`, a `get_forecast_report` AI tool, and a
+  "Deal forecast" section in `Reports.tsx` (month / count / total /
+  weighted table, pipeline picker only shown if more than one exists).
+- **Live-verified the actual math, not just the code path**: created a
+  pipeline with an Open (50%) and Closed Won (100%) stage, one deal in
+  each ($1,000 and $2,000, same close month), confirmed the forecast
+  bucket showed `totalValue: 3000` and `weightedValue: 2500` (500 from
+  the 50%-weighted open deal + the full 2000 from closed-won) - the exact
+  numbers the weighting rule should produce, not just "a number came
+  back." Full monorepo build and test suite (29/29) clean.
+
+## 2026-11-30 - Generic record deletion, then Quotes/CPQ built on it
+
+User asked to keep working down a second, larger HubSpot-gap list after the
+first nine items; prioritized Sales Hub first since forecasting and the
+product catalog build on each other.
+
+- **Found a real, previously undocumented gap while planning Quotes**:
+  there was no way to delete a `CrmRecord` anywhere in the app - no route,
+  no service function. `deleteRecord()` (`recordsService.ts`) is the new
+  one generic path; associations referencing the record cascade-delete
+  with it (`ON DELETE CASCADE`, already relied on by `dedupService.ts`'s
+  merge). No workflow trigger fires on delete - there's no
+  `record_deleted` trigger type (only `record_created`/`property_changed`),
+  out of scope here. Wired into `DELETE /records/:type/:id` (visibility-
+  gated, then `requireObjectAction(..., "delete")` - the finer permission
+  matrix's `canDelete` flag, sitting unused since 2026-11-29, is now
+  enforced), a new `delete_record` AI tool, and a "Delete" button in the
+  Object Workspace (with a confirm prompt, since it's irreversible).
+- **Quotes/CPQ**, built entirely on the generic object model - `product`,
+  `quote`, and `quote_line_item` are ordinary seeded object types
+  (`seedDefaults.ts`), no new tables, no migration. A line item is its own
+  object type (not a list-valued field on Quote - the generic model has no
+  list-valued property) associated to its quote. `quote.total_amount` is
+  maintained by `quotesService.ts`, not user-edited directly - recomputed
+  from line items on every add/remove, same "service keeps a derived value
+  in sync" pattern as `Conversation.lastMessageAt`.
+- A shareable, unauthenticated quote view (`/public/quotes/:tenantSlug/:id`,
+  same `/public/` prefix as lead forms/booking pages) with no-JS Accept/
+  Decline buttons - the quote id itself is the shareable secret (same
+  trust model as a shared document link), no visitor-token scheme needed
+  since there's no notion of "this visitor's own conversation" the way
+  chat has.
+- `Quotes.tsx`: create a quote, add/remove line items with live total,
+  change status, open the shareable link. 3 new AI tools
+  (`get_quote`/`add_quote_line_item`/`remove_quote_line_item`).
+- **Live-verified the full real path**: created a quote, added two line
+  items (total correctly summed), removed one (total correctly
+  recalculated), marked it "sent", opened the public page, accepted it as
+  a customer would, confirmed the status flipped to "accepted" on the
+  authenticated side. Also verified the new delete route directly: created
+  then deleted a contact, confirmed a clean 404 after. Full monorepo build
+  and test suite (29/29) clean.
+
+## 2026-11-30 - Live chat / conversations inbox
+
+Ninth and final item off the "add all of these completely" gap list.
+
+- New `Conversation`/`ConversationMessage` models. Public, unauthenticated
+  widget backend (`/public/chat/:tenantSlug/...`, same `/public/` prefix
+  and tenant-by-slug pattern as lead forms/booking pages) plus an
+  authenticated inbox (`GET/PATCH /conversations`, reply via
+  `POST /conversations/:id/messages`).
+- **The one public-facing embed in this app that ships real client-side
+  JavaScript** (`chatWidgetRenderer.ts`, vanilla, no framework/bundler) -
+  unlike lead forms/booking pages, which are deliberately no-JS `<form>`
+  pages, live polling is the entire point of a chat widget and can't be
+  done without it. The widget generates a `visitorToken` on first load,
+  keeps it in `localStorage` (same-origin as the iframe), and polls every
+  3 seconds for new messages - same pattern the web app's own
+  `Conversations.tsx` inbox uses to poll for new conversations/messages.
+- A visitor can only read or post into their own conversation - every
+  public route checks the visitor-supplied token against the
+  conversation's actual `visitorToken`, and a mismatch is a **404, not
+  403** (same "don't confirm it exists" reasoning as restricted records
+  and webhook/token secrets elsewhere in this app) via a new
+  `VisitorTokenMismatchError`.
+- A new visitor message automatically reopens a conversation the agent
+  had closed - same convention as a typical support inbox; an agent
+  message never changes status on its own.
+- 3 new AI tools (`list_conversations`/`get_conversation_messages`/
+  `reply_to_conversation`). `Conversation`/`ConversationMessage` added to
+  RLS coverage in the same change.
+- **Live-verified the full real path, not just unit tests**: widget page
+  renders, a visitor starts a conversation and sends a message, the
+  tenant owner sees it in the inbox and replies, the visitor's poll
+  picks up the reply, a wrong visitor token on the same conversation id
+  gets a clean 404, closing then a new visitor message correctly
+  auto-reopens it. Full monorepo build and test suite (29/29) clean.
+- **Deliberately scoped down from a production live-chat product**: no
+  typing indicators, no file attachments, no canned responses/bots, no
+  offline-hours handling, and polling (not websockets) for delivery -
+  consistent with this app's existing "no job queue / setInterval
+  processors" scaling posture (see "Horizontal scaling of the sequence/
+  webhook processors" in `docs/ROADMAP.md`), not a separate decision.
+
+## 2026-11-29 - Finer permission matrix (per-object-type view/create/edit)
+
+Eighth item off the gap list - the second of the two security-relevant,
+user-confirmed-before-building changes ("build both now" per the
+2026-11-28 check-in). A second, orthogonal axis from PermissionSet's
+existing account-level capabilities (manage_team/manage_account/
+manage_billing/manage_integrations) and from team-based record visibility
+(WHICH records): this is about WHAT ACTIONS a permission-set-assigned
+person may take on a given object type.
+
+- New `ObjectPermission` model (permissionSetId, objectTypeId, canView/
+  canCreate/canEdit/canDelete). **Opt-in, default-allow, same
+  backward-compatibility shape as every permission check in this app**: a
+  row's absence for a (permission set, object type) pair means
+  unrestricted; a user with no permission set at all (the common case,
+  completely unaffected by this feature existing) keeps exactly today's
+  behavior; an owner/admin always bypasses it, same tier that bypasses
+  every other capability/visibility check.
+- `lib/roles.ts`'s `checkObjectAction`/`requireObjectAction`/
+  `assertObjectAction` are the one shared enforcement point - wired into
+  all 4 `recordsRoutes.ts` endpoints (view/create/edit; `canDelete` exists
+  for forward compatibility but isn't enforced anywhere since there's no
+  record-delete route yet) and the AI assistant's `create_record`/
+  `list_records`/`get_record`/`update_record` tools, so a human and the AI
+  can never disagree about what's allowed. An API-token session skips the
+  check entirely (already authorized at a coarser grain by its own scope
+  allowlist - tokens have no permission set to look up).
+- `PUT /permission-sets/:id/object-permissions` does a whole-matrix
+  replace (send every rule you want kept, same shape as
+  `update_page_blocks`), not an incremental patch.
+  `Settings.tsx` gets an expandable "Object permissions" editor per
+  permission set: a view/create/edit/delete checkbox grid, one row per
+  object type, starting fully checked (unrestricted) - only object types
+  that are actually restricted get saved as rows.
+- **Live-verified with real enforcement, not just unit tests**: created a
+  permission set denying create/edit (but not view) on the `task` object
+  type, assigned it to a real member-role user. That user could view
+  tasks (200), was blocked from creating one with a clear 403 message, and
+  was completely unaffected on every *other* object type (200 on
+  contacts). The tenant owner could still create a task regardless
+  (bypass tier confirmed). A *different* member with no permission set
+  assigned at all could still create a task too (backward compatibility
+  confirmed - this feature changes nothing for any user who hasn't had a
+  restrictive permission set explicitly assigned). `ObjectPermission`
+  added to RLS coverage in the same change. Full monorepo build and test
+  suite (29/29) clean.
+
+## 2026-11-28 - Team-based record visibility
+
+Seventh item off the gap list - a security-relevant design decision, so
+scoped with the user first rather than guessed: default is **visible to
+everyone** for any record with no team set (byte-for-byte identical to
+today's behavior for all existing data - nothing changes unless a tenant
+explicitly restricts a record), and an owner/admin always sees everything
+regardless.
+
+- New, optional `CrmRecord.visibleTeamId` column (`onDelete: SetNull` - a
+  deleted team un-restricts its records instead of deleting them).
+- `recordsService.ts`: `createRecord`/`updateRecord` accept it;
+  `listRecords`/`getRecord` now take a required `RecordViewer`
+  (`{isAdminOrOwner, teamIds}`) and enforce it. The visibility condition is
+  folded directly into the Prisma `where` clause for `listRecords` (not an
+  app-level post-filter), which matters: a post-filter after `take`/`skip`
+  pagination would silently return fewer rows than `take` without the
+  caller knowing more exist on the next page. `getRecord` throws a new
+  `RecordNotVisibleError` on a non-visible record, mapped to a clean
+  **404, not 403** - a restricted record looks exactly like a nonexistent
+  one to someone who can't see it, never confirming it exists.
+  `resolveRecordViewer` (`lib/recordViewer.ts`) is shared by the REST
+  routes and the AI assistant's `list_records`/`get_record`/
+  `create_record`/`update_record` tools, so a human and the AI resolve
+  "what can this person see" identically - same standing invariant as
+  every other write path.
+- `ObjectWorkspace.tsx` gets a "Visible to: Everyone / <team> only" picker
+  on create and edit, rendered only when the tenant has at least one team
+  (so a tenant that's never made one sees no new UI at all).
+- **Live-verified with real cross-user access control, not just unit
+  tests**: forged session tokens (same JWT_SECRET the app already uses -
+  no new auth bypass) for two member-role users, one in a team, one not.
+  A record restricted to that team: the in-team member saw it in both the
+  list and a direct fetch; the out-of-team member saw neither, and got a
+  clean 404 (not 403) on the direct fetch; the tenant owner saw it
+  regardless (bypass tier). Full monorepo build and test suite (29/29)
+  clean.
+- **Deliberately narrow scope, documented not silently incomplete**: this
+  filters the direct record-read paths only (Object Workspace, the AI
+  assistant's direct lookups). `reportsService`/`rollupsService`/
+  `listsService` query `CrmRecord` directly and remain tenant-wide -
+  a restricted record's data could still surface through a report
+  breakdown, a rollup count, or dynamic list membership. See
+  `docs/ARCHITECTURE.md` -> "Team-based record visibility" and
+  `docs/ROADMAP.md` for this as a tracked follow-up, not an oversight.
+
+## 2026-11-27 - Dedup/data-quality tooling, plus 2 real bugs found and fixed
+
+Sixth item off the "add all of these completely" gap list.
+
+- **Detection**: `GET /records/:type/duplicates?property=X` groups existing
+  records by one property's trimmed, case-insensitive value, returning only
+  groups with 2+ records. Finds duplicates a unique-property constraint
+  can't catch going forward: data from before a property was marked
+  unique, or duplicates on a property that was never unique (same company
+  name, same phone).
+- **Merge**: `POST /records/:type/merge` (`dedupService.ts`) keeps a
+  "primary" record and deletes a "duplicate", filling gaps only - a
+  property the duplicate has that the primary is missing gets copied over;
+  anything the primary already has is kept. Written through the existing
+  `updateRecord()` (validated/audited), not a new write path. Associations
+  are re-pointed from the duplicate to the primary (CrmRecord's association
+  relations are `ON DELETE CASCADE` - deleting the duplicate without
+  re-pointing first would silently drop them); a repoint that would
+  collide with an association the primary already has is dropped instead
+  of erroring the whole merge. Known limitation, documented not fixed:
+  cardinality isn't re-validated on repointed associations.
+- **Bug #1, found live-verifying the merge**: filling in a gap for a
+  *unique* property (e.g. email) failed with "already used by another
+  record" - the duplicate still held the `PropertyUniqueValue` claim on
+  that value until its own deletion, which happens *after* the gap-fill
+  update in the same merge. Fixed by releasing the duplicate's
+  `PropertyUniqueValue` rows for the properties being copied immediately
+  before the copy, not after. Verified the previous failed attempt had
+  rolled back cleanly (same transaction, Postgres aborts the whole thing
+  on any error) before retrying - confirmed no partial/corrupted state,
+  then confirmed the retry succeeded with both values present, the
+  association correctly re-pointed, and the duplicate gone.
+- **Bug #2, found in the same verification pass (pre-existing, not
+  introduced by this feature)**: fetching a record that doesn't exist (e.g.
+  right after this merge deletes it) returned a bare 500, not a 404 - every
+  `findFirstOrThrow`/`findUniqueOrThrow` call in the app throws Prisma's
+  `PrismaClientKnownRequestError` (code `P2025`) on no match, and the
+  catch-all error handler had no case for it. Fixed globally in
+  `server.ts`'s error handler (not just for this one route) - same
+  "catch-all swallowed a real error class" shape as the rate-limit/CORS
+  statusCode bug from the 2026-11-27 security pass.
+- `DataQuality.tsx`: pick an object type + property, scan, see duplicate
+  groups with a radio-button "keep as primary" choice and a merge button
+  per other record in the group. 2 new AI tools
+  (`find_duplicate_records`/`merge_records`) and 2 new private-app-token
+  allowlist entries. Full monorepo build and test suite (29/29) clean.
+
+## 2026-11-27 - Public meeting-booking page
+
+Fifth item off the "add all of these completely" gap list. Reuses the
+existing Google Calendar mini-app (`calendarService.ts`'s `checkAvailability`/
+`createEvent`) rather than building a second calendar integration.
+
+- New `BookingPage` model (userId, name, durationMinutes). Authenticated
+  CRUD at `GET/POST /booking-pages`, `DELETE /booking-pages/:id` - a page
+  always checks its creator's own connected calendar.
+- **Public side** (`/public/book/:tenantSlug/:pageId[/submit]`, same
+  `/public/` prefix, tenant-by-slug, and no-JS plain-`<form>` pattern as
+  lead-capture forms): one Google freebusy call for the whole 7-day window
+  (not one per candidate slot - avoids 50+ API calls per page view),
+  candidate slots generated in fixed UTC business hours (9:00-17:00,
+  weekdays only) and filtered against the busy intervals locally. **Known,
+  documented simplification, not an oversight**: a fixed UTC window, not
+  the visitor's or host's local timezone - a real scheduler (Calendly/
+  HubSpot Meetings) negotiates timezone per visitor; flagged in
+  `docs/ROADMAP.md` as a future improvement.
+- Booking flow re-checks availability immediately before booking (handles
+  the race of two visitors grabbing the same slot, or time just passing),
+  finds-or-creates the visitor's Contact by email (via the same
+  `PropertyUniqueValue` index `createRecord()` already maintains - reused
+  as a lookup, not a new parallel path), creates a Meeting record
+  associated to that Contact through the real `createAssociation()`
+  (cardinality-checked, same as every other association), and creates an
+  actual Google Calendar event with the visitor invited as an attendee.
+- Live-verified what's verifiable without a real Google OAuth consent
+  click (same external-credential boundary as the original Calendar
+  mini-app, see `docs/CHANGELOG.md` 2026-11-25): full CRUD, and the public
+  page correctly returning a clean 503 with a clear message - not a fake
+  success or an opaque 500 - when the page's owner has no Google Calendar
+  connected.
+- `BookingPage` added to `enable-rls.sql`/`rlsCoverage.integration.test.ts`
+  in this same change. 2 new AI tools (`list_booking_pages`/
+  `create_booking_page`) and 3 new private-app-token allowlist entries.
+  Full monorepo build and test suite (29/29) clean (one transient,
+  non-reproducing test-runner timeout during this session, resolved by
+  re-running once the environment was quiet - see `docs/ROADMAP.md`).
+
+## 2026-11-27 - Embeddable lead-capture forms
+
+Fourth item off the "add all of these completely" gap list.
+
+- New `LeadForm` model (objectTypeId, name, fieldNames, successMessage).
+  `GET/POST /lead-forms`, `DELETE /lead-forms/:id` (authenticated, same
+  `requireSession`-only gating as Pages) in
+  `modules/forms/leadFormsService.ts`/`leadFormsRoutes.ts`.
+- **Public side** (`modules/forms/publicLeadFormRoutes.ts`,
+  `/public/forms/:tenantSlug/:formId[/submit]`, unauthenticated, same
+  `/public/` prefix and tenant-by-slug pattern as published pages):
+  `formRenderer.ts` server-renders a plain `<form method="POST">` (no JS),
+  so the embed is a bare `<iframe>` that works on any site regardless of
+  that site's own JS/CSP. Submission writes through the exact same
+  `createRecord()` every other path uses, `actorType: "SYSTEM"` (same
+  convention as incoming webhooks), rate-limited (30/minute - same number
+  as `/inbound/:token`, the other unauthenticated write-capable route).
+- A plain HTML form POST sends `application/x-www-form-urlencoded`, not
+  JSON - `publicLeadFormRoutes.ts` registers its own content-type parser
+  scoped to just that route file (same encapsulation pattern as
+  `billingWebhookRoutes.ts`'s raw-body JSON parser), so the global JSON
+  parser every other route depends on is untouched.
+- Extracted `escapeHtml`/`safeUrl` out of `pageRenderer.ts` into a shared
+  `lib/html.ts` - now used by both page and form rendering, the two places
+  tenant-authored content reaches an anonymous visitor's browser.
+- `Forms.tsx`: create a form (object type + checkbox list of its
+  properties + optional success message), see every form's embed
+  `<iframe>` snippet and a "Preview" link, delete. New sidebar entry under
+  Marketing.
+- 2 new AI tools (`list_lead_forms`/`create_lead_form`) and 3 new
+  private-app-token allowlist entries. `LeadForm` added to
+  `enable-rls.sql`/`rlsCoverage.integration.test.ts` in this same change.
+- Live-verified the full real-world path: created a form via the API,
+  fetched its public page (plain HTML, no auth), submitted it as
+  `application/x-www-form-urlencoded` exactly like a browser form-POST
+  would, got back the rendered success page, and confirmed the contact
+  record actually landed. Full monorepo build and test suite (29/29)
+  clean.
+
+## 2026-11-27 - Saved (named, reusable) reports
+
+Third item off the "add all of these completely" gap list. Not a
+general-purpose query/chart builder - a tenant can now name and save a
+specific object-type + property breakdown and come back to it later,
+instead of re-picking the same two dropdowns every visit.
+
+- New `SavedReport` model (objectTypeId, propertyName, name, createdBy).
+  `GET/POST /saved-reports`, `DELETE /saved-reports/:id`, and
+  `GET /saved-reports/:id/result` (`modules/reports/savedReportsService.ts`
+  + `reportsRoutes.ts`). The result route is a thin wrapper around the
+  existing `getPropertyBreakdown` - same "live-computed, never cached"
+  philosophy as rollups/lists: only the report's *definition* is saved,
+  the numbers are always current as of the read.
+- `Reports.tsx` gets a "Save as report" button next to the existing ad-hoc
+  breakdown picker, and a "Saved reports" section listing each one with
+  its live breakdown table and a delete button.
+- 3 new AI tools (`list_saved_reports`/`create_saved_report`/
+  `get_saved_report_result`) and 2 new private-app-token route-allowlist
+  entries (`reports.read` scope) for parity with every other read surface.
+- `SavedReport` added to `enable-rls.sql` and
+  `rlsCoverage.integration.test.ts` in this same change (standing
+  invariant). Live-verified: create -> list -> get live result -> delete ->
+  list again (empty), full test suite (29/29, including the RLS coverage
+  test) and full monorepo build clean.
+
+## 2026-11-27 - CSV import/export for any object type
+
+Second item off the "add all of these completely" gap list.
+
+- `GET /records/:objectTypeName/export` streams a CSV (`id`, `created_at`,
+  then every property column) for every record of that object type.
+  `POST /records/:objectTypeName/import` (rate-limited, 10/minute; capped at
+  2000 rows per call) accepts CSV text and creates one record per data row
+  through the exact same `createRecord()` every other path uses - no
+  parallel write logic.
+- Hand-rolled, dependency-free RFC4180 CSV encode/decode
+  (`modules/importExport/csv.ts`) - property values are flat strings/
+  numbers/booleans, so this is a few lines of logic, not a reason to add a
+  library. Handles quoted fields with embedded commas/quotes/newlines and
+  both CRLF/LF line endings; live-verified round-trip (`"Acme, Inc."`,
+  `"Quote""Co"`).
+- **The one real design decision here**: import runs one `withTenant`
+  transaction **per row**, not one transaction around the whole batch.
+  Postgres aborts an entire transaction the instant one statement inside
+  it errors - a batch-wide transaction would mean the first bad row (a
+  duplicate email, a missing required field) kills every row after it too,
+  not just that one. Live-verified the exact failure mode this avoids: a 4-
+  row import with row 3 a duplicate email correctly reported
+  `{"created":3,"failed":[{"row":4,"error":"..."}]}` with row 4 (the row
+  *after* the failure) still created - proving row failures don't cascade.
+  Costs N round trips instead of 1; acceptable at the 2000-row cap.
+- Added to `apps/web/src/ObjectWorkspace.tsx`'s `ObjectList` - "Export CSV"
+  (client-side Blob download) and "Import CSV" (file input, reads the file
+  client-side, POSTs as `text/csv`) on every object type's list view, plus
+  a summary showing created count and any per-row failures.
+- Added to the private-app-token route allowlist too (`crm.read`/
+  `crm.write`), so Zapier/Make-style automation can bulk export/import the
+  same way a human can in the UI.
+- Full monorepo build and test suite (29/29) clean.
+
+## 2026-11-27 - Tasks (first-class object) + a new USER property field type
+
+Resuming the gap-list buildout per the "add all of these completely"
+instruction - working down the plan's sequence, starting with the cheapest
+item.
+
+- New `task` object type (subject/type/status/priority/due date/assigned
+  to), seeded for new tenants and backfilled for existing ones at next API
+  boot - same `OBJECT_TYPE_DEFS` mechanism used for Campaign, so this
+  required **zero new backend infrastructure**: no new table, no new
+  routes, no new frontend component. It works through the existing generic
+  Object Workspace exactly like every other object type.
+- New `FieldType.USER` (Prisma enum) - the first property type that
+  references a platform user. Stores a plain `User.id` string (same
+  convention as `CrmRecord.createdBy`/`AuditLog.actorId` - no dedicated
+  relation column, since property values live in `CrmRecord.properties`'
+  JSON blob). `ObjectWorkspace.tsx` renders it as a `<select>` of the
+  tenant's users (fetched via the existing `GET /users`, lazily - only
+  object types with a USER property pay for that round trip) instead of a
+  free-text box, both when editing and as a resolved display name in the
+  list table. Available to any object type going forward, not just Tasks -
+  the generic model keeps this reusable instead of a Task-specific bolt-on.
+- Added `"task"` to `Sidebar.tsx`'s `KNOWN_OBJECT_TYPES` (own labeled nav
+  entry under CRM, not the generic "Custom objects" group) and `"USER"` to
+  `Settings.tsx`'s `FIELD_TYPES` (so any object type can get a USER
+  property going forward, not just the seeded one).
+- Live-verified against a fresh signup: `task` object type present with all
+  6 properties, a task created with `assigned_to_user_id` set to a real
+  user id, and `GET /users` returning exactly the shape the picker needs.
+  Full monorepo build and test suite (29/29) clean.
+
+## 2026-11-27 - App marketplace page, and making Settings discoverable
+
+User couldn't find where to edit object properties, manage integrations, or
+browse connectable apps - Settings already had all of the first two (Team /
+Objects & properties / Account / API & Webhooks tabs), it was just an
+unlabeled pair of links below a divider at the bottom of the sidebar. The
+third genuinely didn't exist.
+
+- Added an "Admin" label above the Settings/Billing sidebar links so that
+  section reads as a titled destination instead of two stray links.
+- New `/marketplace` page (`Marketplace.tsx`), in the sidebar's "Tools"
+  group, visible to every user. Google Calendar is a real connect/disconnect
+  card (reuses the existing OAuth flow). Zapier/Make/Typeform are "connect
+  via API" cards pointing at the already-built private-app-token/webhook
+  platform - not new functionality, just surfacing what already works.
+  Slack/Gmail/Outlook are honestly labeled "Coming soon," not faked.
+- `Settings.tsx` now reads `?tab=integrations` from the URL
+  (`useSearchParams`) so the marketplace page's links land on the right tab
+  instead of dumping the user on the default "Team" tab.
+- See `docs/ARCHITECTURE.md` -> "Integration platform" -> "App marketplace
+  page (user-facing) vs. the developer platform above" for why this is a
+  third, distinct thing from both the token/webhook platform and the
+  still-deprioritized "outside developers publish an installable app"
+  concept.
+
+## 2026-11-27 - Security hardening pass
+
+Explicit user ask ("focus on security... safe from hacker") before
+continuing the feature list. Re-audited the whole app with concrete
+attacker scenarios, not a generic checklist - found and fixed three real
+issues, plus one real bug introduced by fixing one of them.
+
+- **CORS allowlist, not `origin: true`.** Replaced with `brand.url` + an
+  optional `CORS_ALLOWED_ORIGINS` env var; a disallowed origin now gets a
+  hard 403 (not just a missing header), since Bearer-token auth means a
+  browser still sends simple requests regardless of CORS.
+- **SSRF protection on outgoing webhooks**: a tenant could previously
+  register `POST /webhook-subscriptions` with a URL pointing at
+  `169.254.169.254` (cloud metadata), `127.0.0.1`, or any `10.x`/
+  `172.16-31.x`/`192.168.x` address, and `webhookDelivery.ts` would fetch
+  it from inside the server's own network. New `assertPublicHttpUrl`
+  (`apps/api/src/lib/urlSafety.ts`) rejects these at registration time.
+  Live-verified: a metadata-endpoint URL, a loopback URL, and a private-
+  range URL were all rejected with a clear 400; a real public URL still
+  succeeded.
+- **Rate limiting** (`@fastify/rate-limit`): 200/min global default,
+  tightened to 5/min on `/auth/login`, 5/hour on `/auth/signup`, 30/min on
+  `/inbound/:token`. Requires `trustProxy: true` (added to the Fastify
+  instance) and nginx forwarding `X-Forwarded-For` (added to
+  `nginx.conf` - it previously only set `X-Real-IP`, which Fastify's
+  `trustProxy` doesn't read) for correct per-IP attribution behind prod
+  nginx.
+- **Found and fixed a real bug introduced by adding rate limiting**:
+  the catch-all error handler only mapped specific custom error classes
+  to HTTP statuses and hardcoded 500 otherwise, so `@fastify/rate-limit`'s
+  429 (a plain `Error` with `statusCode` set, not a custom class) was
+  silently flattened to a 500 - caught immediately by live-testing the
+  limiter rather than assuming it worked. Fixed by having the fallback
+  honor any pre-set `error.statusCode` in the 4xx range; this also fixed
+  the same flattening for the new CORS-rejection error.
+- Audited and explicitly did **not** change: RLS coverage, secret
+  handling (no route returns `passwordHash`, every "shown once" secret
+  pattern already verified in earlier entries), JWT/session design, SQL
+  injection surface (all raw SQL already parameterized), XSS surface
+  (public pages already HTML-escaped). The two `npm audit` findings
+  (`deepmerge-ts`/`effect`, transitive Prisma CLI tooling deps) are
+  dev-only and not shipped at runtime - left alone rather than risking an
+  unplanned Prisma major-version bump.
+- Documented, not fixed: SSRF protection is creation-time only, not
+  dispatch-time, so it doesn't defend against DNS rebinding - acceptable
+  at current scale, flagged in `docs/ROADMAP.md`.
+- Full typecheck, production build, and test suite (29/29) clean
+  throughout; every fix live-verified with real requests, not just unit
+  tests.
+
+## 2026-11-27 - Marketing depth: Lists (segmentation) + campaign attribution reporting
+
+Next item off the prioritized HubSpot-gap list. Two independent pieces,
+both pure additions over existing data/patterns - no new background jobs.
+
+- **Lists** (`List` + `ListMembership` models, both RLS-covered): STATIC
+  (manually curated) and DYNAMIC (filter-based, computed live - same
+  "fetch and filter in application code" philosophy as
+  `getPropertyBreakdown`, never cached). New `POST/GET/DELETE /lists`,
+  `GET /lists/:id/records`, `POST/DELETE /lists/:id/members/:recordId`.
+  5 new AI tools (`create_list`/`list_lists`/`get_list_records`/
+  `add_to_list`/`remove_from_list`, 35 -> 41 total).
+- **Campaign attribution reporting** (`getCampaignAttribution` in the
+  existing `reportsService.ts`): no new data model - purely an
+  aggregation over Campaign records, Associations, and deal `amount`
+  values that already existed. Checks both association directions and
+  groups by whatever label the tenant actually used (free text, not a
+  fixed vocabulary). New `GET /reports/campaign-attribution` +
+  `get_campaign_attribution` AI tool. New "Campaign attribution" section
+  in `Reports.tsx`.
+- **Live-verified, not just typechecked**: created a DYNAMIC list
+  (`deal.amount greater_than 1000`), confirmed it excluded a $50 deal,
+  then bumped that same deal to $2000 with **no manual re-add** and
+  confirmed the very next read picked it up - the core "dynamic" property.
+  Verified the DYNAMIC-list member-endpoint guard returns a clean 400
+  instead of silently no-op'ing. Created a real campaign, associated it
+  with two deals ($5000 + $2000) under label "influenced", and confirmed
+  the attribution report correctly summed to $7000/2 deals grouped under
+  that label, while an unrelated campaign with no associations correctly
+  showed zero.
+- Found and worked around an environment issue mid-session: Docker
+  Desktop had fully exited (likely a system sleep/wake or restart) and
+  tests were silently *skipping* rather than failing (12 files -> 4
+  passed/8 skipped) until the daemon was restarted - not a code
+  regression, but worth noting since a skipped test suite can look like a
+  passing one at a glance.
+- Full typecheck, production build, and test suite (29/29) clean.
+
+## 2026-11-27 - Permissions & teams
+
+Explicit user prioritization: the first item off the remaining HubSpot-gap
+list, since Settings/Billing/the integration platform all gated on a flat
+`owner | admin | member` with no customization possible.
+
+- **Custom permission sets** (`PermissionSet` model, RLS-covered): a
+  tenant-defined named checklist of capabilities
+  (`manage_team`/`manage_account`/`manage_billing`/`manage_integrations`),
+  assignable per user alongside (or instead of) the fixed role. New
+  `POST/GET/PATCH/DELETE /permission-sets`, gated `manage_team`.
+- **Teams** (`Team` + `TeamMembership` models, RLS-covered): organizational
+  grouping only - deliberately not HubSpot's deeper team-based record
+  visibility, which is a separate feature. New `POST/GET/PATCH/DELETE
+  /teams` + `POST/DELETE /teams/:id/members/:userId`.
+- **Backward-compatible by design, verified live, not assumed**: every
+  existing `requireRole` call site was replaced with `requireCapability`,
+  which falls back to the exact pre-existing owner/admin check when a user
+  has no permission set assigned - true for every user that existed before
+  this feature. Verified by demoting a test user to member via direct SQL
+  and confirming every previously-gated route (billing checkout, tenant
+  rename, API token creation) returned the identical 403 as before this
+  change, then creating a permission set with only `manage_integrations`
+  and confirming that exact scoping held (could manage tokens/webhooks,
+  still 403'd on billing/team/account).
+- **`GET /auth/me` now returns `capabilities: string[]`** computed by the
+  same function the server-side check uses, so the frontend
+  (`Sidebar.tsx`'s nav gating, `Settings.tsx`, `Billing.tsx`) never needs to
+  know permission sets exist - just checks `me.capabilities.includes(...)`.
+- Settings gets a "Permission sets" and "Teams" section (under the existing
+  Team tab): create a named permission set via capability checkboxes and
+  assign it to a user from a new dropdown next to their role; create teams
+  and add/remove members.
+- Cross-tenant isolation verified live: a second tenant's owner sees an
+  empty team list and cannot delete the first tenant's team.
+- Full typecheck, production build, and test suite (29/29) clean.
+
+## 2026-11-26 - Visual workflow & sequence builders
+
+Closes the single highest-value remaining gap against HubSpot per the user's
+own prioritization: both automation engines were already fully functional,
+just API/AI-only. `Workflows.tsx` and `Sequences.tsx` are now real builders,
+not read-only lists with a toggle.
+
+- **Workflows**: create a workflow (name, trigger object type, trigger
+  event, optional property filter), then a per-action-type form for each of
+  `update_property`/`create_record`/`create_association`/`send_email` (the
+  association action reuses the object-type -> record-search picker
+  pattern from the Object Workspace), plus scope (self vs. associated-by-
+  label). Remove an action, delete a workflow, activate/deactivate
+  (unchanged).
+- **Sequences**: create a sequence (name, enrolled object type), add steps
+  (subject/body with `{{property}}` placeholders, delay hours), remove a
+  step, delete a sequence, and enroll a specific record by picking it from
+  a live list of that object type's records.
+- **New backend routes**, all thin wrappers over the existing
+  `workflowsService`/`sequencesService` (no new write-path logic):
+  `DELETE /workflows/:id`, `DELETE /workflows/:id/actions/:actionId`,
+  `DELETE /sequences/:id`, `DELETE /sequences/:id/steps/:stepId`.
+- **Found and fixed a real latent bug before it could bite**: adding delete
+  meant `addWorkflowAction`/`addSequenceStep`'s count-based `order`
+  numbering (`workflow.actions.length` / a step count) would collide with a
+  surviving row's `order` the first time something was deleted and then
+  re-added - e.g. delete order 1 from `[0,1,2]`, add a new one, count=2
+  collides with the existing order-2 row under the unique constraint. Fixed
+  to compute `max(order)+1` instead, *before* shipping the delete routes
+  that would have exposed it. Live-verified exactly this sequence (create
+  3, delete the middle, add a 4th) with no collision, and confirmed the
+  workflow still executed its surviving actions in correct relative order
+  despite the gap.
+- **Found and fixed a second real bug during verification**: `enrollRecord`
+  threw a plain `Error` for "inactive sequence" / "no steps yet", which
+  `server.ts`'s error handler doesn't special-case, so it surfaced as an
+  opaque 500 right on the path the new Enroll button exercises constantly.
+  Added a dedicated `SequenceEnrollmentError` mapped to 400, same
+  convention as every other domain error in the codebase. Verified: a
+  pre-activation enroll attempt now returns the clear message at 400;
+  post-activation, enrollment succeeds (201).
+- Live-verified end to end against the real database: a 4-action workflow
+  created a contact, ran its surviving actions in order, and left the
+  expected final property value; a sequence step with a `{{first_name}}`
+  placeholder was created and a real contact enrolled into an active
+  sequence.
+- Full typecheck, production build, and test suite (29/29) all clean
+  throughout.
+
+## 2026-11-26 - Integration platform: private app tokens, webhooks
+
+Scoped by explicit user direction: "how this can integrate with other apps,
+how its API works, like private app token in HubSpot, webhook etc." Built
+ahead of the rest of the gap list from the previous entry, as the one item
+with zero external-credential blockers. Deliberately distinct from the
+(still deprioritized) app marketplace - this is a tenant generating its own
+credentials to connect its own tools, not a public OAuth app ecosystem.
+
+- **Scoped private app tokens** (`ApiToken` model, RLS-covered). Five
+  capability-level scopes (`crm.read`, `crm.write`, `automation.read`,
+  `reports.read`, `webhooks.manage`); only a SHA-256 hash is stored, the
+  plaintext (`nova_pat_...`) shown exactly once at creation. `POST/GET/DELETE
+  /api-tokens` (owner/admin).
+- **A centralized, fail-closed token-route allowlist** in `plugins/auth.ts`
+  (`TOKEN_ALLOWED_ROUTES`) - a token session can only reach routes explicitly
+  listed there, each with its required scope, enforced before the route
+  handler runs. Required **zero changes** to any existing route file
+  (records/associations/reports/workflows/sequences).
+- **Real security design work, not just CRUD**: resolving a bearer token
+  (or an incoming-webhook URL token) to its tenant is a chicken-and-egg
+  problem under RLS - you can't set `app.tenant_id` before you know the
+  tenant. Solved with two narrow SECURITY DEFINER Postgres functions
+  (`packages/db/sql/bearer-lookup-functions.sql`) rather than weakening RLS
+  generally; documented in `docs/ARCHITECTURE.md` -> "Security model".
+- **Outgoing webhooks**: `WebhookSubscription` + `WebhookDeliveryLog`
+  (both RLS-covered). Dispatch hooks into the *existing*
+  `evaluateTriggers` call site in `workflowEngine.ts` - no new
+  instrumentation in records/associations services. A 15s-interval
+  processor (`webhookDelivery.ts`) delivers with HMAC-SHA256 signing
+  (`X-Nova-Signature`) and a fast retry schedule (immediate/+1min/+10min).
+  `POST/GET/PATCH/DELETE /webhook-subscriptions` + a delivery-log endpoint,
+  reachable by both a human session (owner/admin) and a token with
+  `webhooks.manage`.
+- **Incoming webhooks** (`IncomingWebhookEndpoint`, RLS-covered): a
+  per-source, unguessable URL pre-bound to one object type, needing no auth
+  header at all - for senders that can only POST to a plain URL. Writes
+  through the same `createRecord()` every other path uses.
+- **Settings UI**: new "API & Webhooks" tab (tokens, outgoing webhooks with
+  a delivery log, incoming webhooks), each showing its one-time secret
+  exactly once and never again on subsequent list calls.
+- **Found and fixed three real bugs during live verification, not just
+  happy-path testing**:
+  1. The token-creation response leaked `tokenHash` to the client - fixed
+     to return an explicit shape instead of spreading the full DB row.
+  2. Webhook-subscription and incoming-webhook *list* responses leaked the
+     signing secret / bearer token respectively - fixed with explicit
+     `select`s, matching the "shown once" principle already established.
+  3. The incoming-webhook URL was built without the required `/api` prefix,
+     so it would 404 through both the dev proxy and prod nginx (same class
+     of bug as the earlier `APP_URL` gap - the route needs `/api` to be
+     forwarded to the backend instead of falling through to the SPA).
+     Caught by testing through the real Vite proxy, not just hitting the
+     backend port directly.
+- **Live-verified end to end** against the real database and running
+  servers: a read-only token can read but not write and gets a clean 403
+  (not a route-not-found) on an out-of-allowlist endpoint; a write-scoped
+  token can create a record, with the audit trail showing
+  `createdBy: "api_token:<id>"`; revocation takes effect immediately; a
+  webhook subscription's delivery was received by a real local listener
+  with a signature independently re-computed and confirmed to match; an
+  incoming webhook created a real contact record through the actual proxy
+  path with no `Authorization` header.
+- Remaining gap-list items (visual builders, communication channels,
+  granular permissions/teams, marketing depth, mobile, etc.) are still
+  queued - see `docs/ROADMAP.md`.
+
+## 2026-11-26 - CRM maturity push: navigation shell, Settings, Campaigns, Billing
+
+Scoped by explicit user direction to close the gap against HubSpot's own
+breadth: navigation first, then Settings, then a Campaign marketing object,
+then real Stripe SaaS billing (blocked on credentials, built anyway).
+
+- **Navigation shell replaces the single scrolling Dashboard.** Added
+  `react-router-dom`; a real left sidebar (`Sidebar.tsx`) with collapsible
+  groups; `GET /auth/me` so the client finally knows who's logged in without
+  decoding the JWT. The AI assistant chat moved to its own `/assistant` page.
+- **One generic Object Workspace (`ObjectWorkspace.tsx`) replaces per-type
+  pages.** Mounted at `/objects/:objectTypeName[/:id]` for every object type,
+  driven entirely by that type's `PropertyDefinition`s - Companies, Tickets,
+  and Meetings get real list/detail UI for the first time (they previously
+  had backend support but zero frontend). Record detail includes an
+  Associations panel (list + create) - the first UI for associations at all.
+  Live-verified: created a contact and company, associated them with label
+  "employer", confirmed the association round-trips through
+  `GET /records/:type/:id/associations`.
+- **Settings page** (Team, Objects & Properties, Account tabs), gated to
+  owner/admin. New: `GET/PATCH/DELETE /users`, `POST /users/invite` (signed
+  invite-token email, same pattern as the Calendar OAuth callback),
+  `PATCH /tenant` (rename). **Found and fixed a real bug while verifying
+  this**: `requireRole` originally trusted `session.role` from the JWT, so
+  demoting someone from owner/admin to member didn't take effect until their
+  existing 7-day token expired. Fixed to re-read the role from the database
+  on every check; verified live (demoted the test owner mid-session with a
+  still-valid "owner" JWT, confirmed `/billing/checkout` now correctly
+  returns 403, restored the role and confirmed access returns). Team-invite
+  emails are built but not live-verified - no SMTP credentials configured in
+  this dev environment (not a new gap, same as the pre-existing email
+  mini-app's send path).
+- **Marketing: Campaign object type.** Added to `seedDefaultObjectTypes` for
+  new tenants, plus a new idempotent `backfillObjectTypes()` run once at API
+  boot so tenants that already existed also get it - verified live against
+  the existing dev tenant (object type appeared, a Campaign record was
+  created and associated with an existing Contact, label "attendee"). No new
+  backend code needed beyond the seed definition - the generic
+  records/associations machinery already handled it.
+- **Billing (Stripe), schema/routes/UI built, not yet live-verified.** New
+  `Subscription` model (added to `enable-rls.sql` and
+  `rlsCoverage.integration.test.ts` in this same change). `POST
+  /billing/checkout`/`/billing/portal` (owner/admin only), unauthenticated
+  `POST /billing/webhook` (Stripe signature verification, raw-body content
+  parser scoped to just that route via an un-wrapped Fastify plugin so it
+  doesn't break every other route's JSON parsing). Tenant identity flows
+  through Stripe's own `metadata` (set at Checkout Session creation) so the
+  webhook can resolve tenantId without an RLS-bypassing lookup. Live-verified
+  everything reachable without real Stripe keys: status returns `{status:
+  "none"}` cleanly, checkout/portal fail with a clear 412 instead of
+  crashing, the webhook correctly 400s on a missing signature, and
+  owner/admin role-gating is enforced. Blocked on the user creating a Stripe
+  account (test mode) and supplying `STRIPE_SECRET_KEY`/
+  `STRIPE_WEBHOOK_SECRET`/`STRIPE_PRICE_ID` for the real checkout → webhook →
+  `Subscription` round trip.
+- **No browser-level visual verification this pass** - this dev environment
+  has no working browser automation (no `chromium-cli`; a scratch Playwright
+  Chromium download stalled at ~1KB after 20+ minutes and was abandoned).
+  Verification instead relied on: full strict typecheck and production build
+  of both workspaces (clean), the full API test suite (29/29), and extensive
+  live `curl`-level exercise of every new/changed endpoint and the full
+  data flow end to end, plus a manual logic trace of the new React
+  components for hook-rule/effect-dependency correctness. The actual
+  click-through (sidebar navigation, forms, association picker) has not
+  been visually confirmed in a real browser.
+- Found and fixed one other pre-existing-pattern gap while in this area: two
+  separate instances of duplicate, orphaned dev-server processes (API and
+  web) had accumulated from earlier in the session and were cleaned up.
+
+## 2026-11-25 - Calendar mini-app (Google Calendar OAuth)
+
+First mini-app unblocked after registering real credentials in a Google Cloud
+project (Google Auth Platform, External user type, `calendar.events` scope,
+Web application OAuth client). Full flow built and live-verified end to end
+against the real database (no real Google consent screen click yet - that's
+the one step only a human in a browser can do, but every other part of the
+flow was exercised live): `GET /integrations/google-calendar/connect` returns
+a correct Google consent URL with a signed `state` carrying tenant/user
+identity; the unauthenticated `GET /integrations/google-calendar/callback`
+(now listed in `plugins/auth.ts`'s `PUBLIC_ROUTES`) correctly redirects to
+`?calendar=error` on a bad/forged state and `?calendar=denied` on a declined
+consent; `GET /integrations/google-calendar/events` correctly 412s with a
+plain-language message when nothing is connected yet; the AI assistant's new
+`check_calendar_availability` tool received that same error and relayed it to
+the user in plain language unprompted, per the existing "explain tool errors,
+don't retry blindly" system-prompt rule - no new prompt logic needed for this,
+it just worked.
+
+**New model**: `CalendarConnection` (unique per tenant+user+provider - a
+calendar belongs to a person, not a tenant), storing AES-256-GCM-encrypted
+access/refresh tokens (`apps/api/src/lib/crypto.ts`, new `ENCRYPTION_KEY` env
+var) and an expiry, refreshed on demand (60s buffer) rather than on a
+schedule. Added to `enable-rls.sql` and the RLS coverage canary test in this
+same change. New AI tools: `check_calendar_availability`,
+`list_upcoming_calendar_events`, `create_calendar_event` (35 tools total, up
+from 32). New web UI: a `Calendar` section with connect/disconnect, an
+upcoming-events list, and a quick create-event form. Full design writeup in
+`docs/ARCHITECTURE.md` -> "Calendar mini-app".
+
+**Found and fixed a real pre-existing gap while wiring this up**:
+`docker-compose.prod.yml` never set `APP_URL` on the API service at all, so
+in production it would have silently fallen back to the dev default
+(`http://localhost:5173`) baked into `packages/config/src/index.ts` -
+wrong for both this feature's OAuth redirect URI and the landing pages
+feature's public URLs, which both derive from the same `brand.url`. Fixed by
+adding `APP_URL` to the compose file; not something this feature introduced,
+just something it exposed.
+
+## 2026-11-24/25 - Landing pages (CMS MVP)
+
+The first piece of what's a whole separate product on HubSpot's side (CMS
+Hub: own templating language, module/theme system, CDN hosting, custom
+domains). This is deliberately not that - a real, working MVP: a page is an
+ordered list of simple typed blocks (heading, paragraph, image, button,
+divider), editable while in DRAFT, served as plain server-rendered HTML at a
+public, unauthenticated URL once PUBLISHED.
+
+**New model**: `LandingPage` (tenantId, slug, title, status, blocks JSON).
+Added to `enable-rls.sql` and the RLS coverage canary test from the start,
+not as an afterthought this time.
+
+**A real architectural gap found and fixed before it could become a live
+bug**: the public page route needed to be reachable at a clean URL
+(`/public/pages/:tenantSlug/:pageSlug`, no `/api/` prefix, since this is a
+URL meant to be shared) - but both the dev proxy (`vite.config.ts`) and the
+production reverse proxy (`nginx.conf`) only forwarded `/api/*`. A request to
+`/public/pages/...` would have 404'd in dev and fallen through to the SPA's
+`index.html` in production. Added a dedicated `/public/` proxy entry to both
+configs before this ever shipped, not after someone hit it.
+
+**Real security boundary, test-covered, not just asserted**: tenant-authored
+block content is rendered to HTML served to anonymous visitors - every text
+value is HTML-escaped and every URL (image `src`, button `href`) is
+scheme-checked to reject `javascript:`/non-http(s) URLs before reaching the
+page. Covered by `pageRenderer.test.ts` (script-injection and
+javascript-URL cases explicitly tested, not just "should render").
+
+**Auth boundary**: `/public/` is now the one hook-bypassed prefix in
+`plugins/auth.ts` (previously only exact-match routes could skip auth) -
+verified live that this didn't leak: an authenticated route (`GET /pages`)
+still returns 401 with no token, a draft page's public URL 404s, and
+unpublishing a live page takes it down (404) immediately.
+
+**AI tools**: `create_page`, `update_page_blocks`, `set_page_status`,
+`list_pages`, `get_page` (27 → 32). System prompt instructs the assistant to
+build pages as DRAFT and confirm with the user before publishing - verified
+live: asked it to create and publish a page in one message, it created the
+content as DRAFT and asked for explicit confirmation before publishing
+anyway, then correctly published on "yes" in a separate follow-up message
+(conversation memory carrying the context across the two requests).
+
+**Frontend**: a `Pages` section (list, create, per-block editor with
+add/remove/reorder, publish/unpublish toggle, link to the live page).
+
+**Explicitly not built**: a visual/WYSIWYG editor, themes, custom domains,
+forms, page analytics, A/B testing. This is a foundation, not CMS Hub parity
+- see `docs/ROADMAP.md`.
+
+**Verified this pass:** full test suite 29/29 (added
+`pagesService.integration.test.ts` and `pageRenderer.test.ts`); live
+end-to-end through curl (create → add blocks → publish → fetch the public
+HTML with zero auth header → unpublish → confirm 404) and through the AI
+assistant (natural-language request → draft → confirmation → publish →
+live page, across two separate HTTP requests); confirmed the public URL is
+reachable through both the vite dev proxy (port 5173) and directly against
+the API (port 4000).
+
+## 2026-11-24 (continued again) - Switched to Claude Sonnet 5.5
+
+User's explicit decision: trade Opus 5.5's extra headroom for Sonnet 5.5's
+roughly 2x lower per-token price. One-line model change in
+`assistantRoutes.ts`; also added the server-side refusal-fallback safeguard
+(`betas: ["server-side-fallback-2026-07-01"], fallbacks: "default"`) that's
+recommended by default for Sonnet 5.5 code, so a safety-classifier decline
+retries automatically on a fallback model instead of just failing.
+
+**Verified live:** asked the assistant to create a company while referencing
+earlier conversation context ("I haven't linked it to Jane Doe" - correctly
+recalled from a prior turn, correctly did NOT auto-link without an explicit
+label per the system prompt rule). Prompt caching continues working cleanly
+on the new model - 13,616 cache-read tokens on this call. Full test suite
+still 22/22 (model choice isn't exercised by any test, as expected).
+
+## 2026-11-24 (continued) - Reporting dashboard
+
+First piece of the "close the gap with HubSpot's broader platform" push. Not
+a custom report builder - a real, working starting dashboard: per-object-type
+record counts with 7/30-day recency (`GET /reports/overview`), and counts
+grouped by any property's value (`GET /reports/breakdown?objectType=...&
+property=...`), e.g. deals by stage or tickets by priority. Both computed
+live from real records (same philosophy as rollups and the pipeline report -
+no cached counters to drift out of sync).
+
+Added `get_report_overview` and `get_property_breakdown` AI tools (25 → 27)
+and a `Reports` section in the web UI (stat tiles + a property-breakdown
+picker). Covered by `reportsService.integration.test.ts`. Verified live:
+`GET /reports/overview` returns correct counts, and asking the assistant
+"give me a quick report on how much data I have" correctly calls the new
+tool and renders an accurate table.
+
+Explicitly not built: a custom report builder, charts/visualizations,
+scheduled report emails, cross-object-type reports (e.g. "contacts by their
+company's industry"). This is a first dashboard, not HubSpot's reporting
+product - see `docs/ROADMAP.md` for what else HubSpot's broader platform
+still has that Nova doesn't.
+
+## 2026-11-24 - Prompt caching enabled and verified live
+
+Added one `cache_control: { type: "ephemeral" }` field to the `/ai/act`
+toolRunner call. The system prompt and all 25 tool definitions are
+byte-identical on every call, across every tenant - a textbook caching case
+that had been sitting unimplemented since the assistant was first built.
+
+**Verified live, not just type-checked:** two consecutive real calls both
+logged `input_tokens: 2` against `cache_read_input_tokens` of 8,981 and
+9,060 respectively - nearly the entire request is now served at the cached
+rate instead of full price. Added a permanent `app.log.info` line logging
+`finalMessage.usage` on every call, specifically so a future silent cache
+invalidation (e.g. an edit to the system prompt, or a tool description
+changing per-request) shows up immediately as `cache_read_input_tokens`
+dropping back toward zero, instead of being noticed only as a cost spike
+weeks later.
+
+**Deliberately not done in this pass:** switching the model from
+`claude-opus-5-5` to `claude-sonnet-5-5`. Unlike caching, that's a real
+quality/cost tradeoff, not a free win, and it hasn't had an explicit
+go-ahead - see `docs/ROADMAP.md`.
+
+## 2026-11-23 - First real Claude API call; found and fixed a real gap (no way to read data back)
+
+Got a live `ANTHROPIC_API_KEY` (via the Team plan's included monthly API credit -
+$240/month, pooled across seats, claimed by linking a Console organization in
+claude.ai → Organization settings → Billing) and ran the AI assistant against
+a real Claude call for the first time. Everything up to this point had been
+verified up to the point of handoff to Claude; this was the first time that
+handoff itself actually happened.
+
+**Verified live:** signup → `POST /ai/act` ("Create a contact named Jane Doe
+with email jane@example.com") → the assistant called `create_record` → a real
+row landed in Postgres, tagged `createdBy: "ai:<userId>"` and audited with
+`actorType: "AI"`, exactly as designed. A follow-up message in a **separate
+HTTP request** ("What was her phone number again? Also what is her record
+ID?") correctly recalled context from the first turn via the conversation
+memory feature - the first live proof that memory actually works, not just
+that it type-checks.
+
+**Bug found by that same follow-up:** the assistant answered "I can't look up
+a record's current details" - true, because there was no tool for it.
+`apps/api/src/ai/tools.ts` had `create_record` and `update_record` but no way
+to read a record back at all, despite `GET /records/:objectTypeName` and
+`GET /records/:objectTypeName/:id` existing as REST routes the whole time.
+This meant the assistant could create and change data but couldn't answer the
+most basic question about it ("what's on this record right now") without
+guessing from its own memory of an earlier turn - exactly the kind of stale
+claim conversation memory makes newly possible and newly risky. Fixed by
+adding `list_records` and `get_record` tools (thin wrappers over the existing
+`listRecords`/`getRecord` service functions, same pattern as every other
+tool) and a system prompt rule: always check with a tool call rather than
+answer from memory of an earlier turn. Re-asked the same question after the
+fix - the assistant called `get_record`, **corrected its own earlier wrong
+answer unprompted**, and reported accurate data.
+
+**AI tool count:** 23 → 25.
+
+## 2026-11-20 (continued again) - Tickets, pipeline reporting, drag-and-drop, sequence retry/backoff
+
+Deployment deferred at the user's request in favor of finishing more of the
+buildable feature set first. Everything below needs no external credentials
+and was live-verified against the real database.
+
+**Tickets** - a fifth built-in object type (`subject` required, `description`,
+`priority` enum low/medium/high), seeded exactly like contact/company/deal/
+meeting. Needed zero new code beyond the seed data: a ticket pipeline (e.g.
+New / Waiting on contact / Closed) is created with the exact same
+`POST /pipelines` call as a deal pipeline. This is the generic-object-model
+payoff described in `docs/ARCHITECTURE.md` actually paying off a third time.
+
+**Pipeline reporting** - `GET /pipelines/:id/report` (and a matching
+`get_pipeline_report` AI tool). Per-stage record count, summed value of a
+numeric property (defaults to `amount`), and that sum weighted by the
+stage's `probability` - a field every `PipelineStage` has carried since
+pipelines shipped, but that nothing anywhere had ever actually read until
+now. Computed live from the real records, same "never a stale cached
+counter" approach as rollups. Verified live with a two-stage, two-deal
+pipeline (20% and 100% probability): weighted total came back exactly right
+($1000@20% + $2000@100% = $2200).
+
+**Drag-and-drop pipeline board** - `PipelineBoard.tsx` now supports native
+HTML5 drag-and-drop between stage columns (no new dependency), with the
+existing dropdown kept as an accessible fallback rather than removed. Also
+now shows the live pipeline report (total value, weighted value, per-stage
+count) above the board.
+
+**Email sequence retry/backoff** - a failed step send used to just advance
+to the next step immediately, with no retry at all. Now retries the *same*
+step up to 3 times with exponential backoff (1h, 2h, 4h) before giving up
+and advancing - bounded so one permanently-broken record (bad address, SMTP
+down) can't stall an enrollment forever, but no longer throwing away a
+send that would have succeeded on a transient failure. New
+`EmailSequenceEnrollment.retryCount` column; new audit actions
+`sequence.step.retry_scheduled` and `sequence.step.permanently_failed`
+(replacing the old blanket `sequence.step.failed` for this path). Verified
+live with a real multi-step time simulation (not mocked): an enrollment
+with no "email" property retried 3 times with increasing delays, then
+completed on the 4th attempt - confirmed via `AuditLog` query, exactly the
+documented sequence.
+
+**AI confirmation gate - decided, not built.** This was an open question in
+`docs/ROADMAP.md`: should higher-stakes AI actions require explicit human
+approval before executing? Decision: not yet, because there is no delete
+tool or bulk-update tool anywhere in the AI's tool surface yet - every tool
+acts on one record/property/workflow/sequence at a time, so there is
+nothing destructive to gate. Building an approval-queue now would gate
+nothing real. Documented in `docs/ARCHITECTURE.md` with the condition that
+flips this decision: the moment a delete or bulk-update tool is proposed.
+
+**Verified this pass:** full test suite **20 passed, 0 skipped** (added a
+real-time-simulated integration test for the retry/backoff logic); fresh
+signup confirmed all 5 object types seed correctly including the new
+`ticket` type; ticket record creation; pipeline report math confirmed
+correct by hand against real data.
+
+## 2026-11-20 (continued) - RLS coverage gap closed, email transaction bug, AI memory, production images build-verified
+
+Continuation of the first live-database pass below. Four more real issues
+found and fixed by actually exercising every feature against the real stack
+instead of stopping once the obvious ones were found.
+
+**Bug 3 - five tables had no RLS at all, not even the superuser-bypass
+issue.** `RollupDefinition`, `EmailSequence`, `EmailSequenceStep`,
+`EmailSequenceEnrollment`, and `EmailSendLog` were added to `schema.prisma`
+across two earlier sessions but never added to `enable-rls.sql` - so they
+had row-level security fully disabled, not just bypassed. Nothing caught
+this because Prisma's schema can't express RLS and nothing was testing it
+end to end yet. Fixed: added all five (`EmailSequenceStep` via a join-based
+policy, like `PipelineStage`/`WorkflowAction`, since it has no `tenantId`
+column of its own) to `enable-rls.sql` and re-ran it. Added a permanent
+regression test, `rlsCoverage.integration.test.ts`, that checks every
+tenant-scoped table in a hardcoded list against `pg_class`/`pg_policies` -
+so a future table added to the schema and forgotten in `enable-rls.sql`
+fails a test immediately instead of silently shipping unprotected.
+
+**Bug 4 - a failed email send's own failure log was erased by the rollback
+it caused.** `POST /email/send` called `sendEmail` directly inside
+`withTenant`'s transaction; `sendEmail` logs the failure to `EmailSendLog`
+then rethrows so callers know it failed - but rethrowing inside that
+transaction rolled back everything in it, including the log row it had just
+written. Confirmed live: a failed send returned an opaque 500 and
+`EmailSendLog` had zero rows. The workflow engine's `send_email` action and
+the sequence processor don't have this bug - both catch the error one level
+up, inside the transaction, so it never propagates out and the log commits
+normally. Fixed `emailRoutes.ts` to use the same catch-inside-the-transaction
+pattern, which also means `/email/send` now returns a clear 502 with the
+actual error message instead of a bare `internal_server_error`.
+
+**AI assistant: real multi-turn memory.** `/ai/act` previously treated every
+request as a fresh, context-free call. Added `AssistantMessage` (one row per
+turn, text only - not the intermediate tool_use/tool_result blocks from a
+turn's tool-calling loop, which aren't needed to continue a conversation and
+would grow unbounded) and wired the last 20 turns into every `/ai/act` call,
+plus a `POST /ai/clear` endpoint and a "Clear chat" button. The web UI's AI
+box is now a real transcript instead of a single replaced reply. Covered by
+`conversationService.integration.test.ts`.
+
+**Production Docker images: built, fixed, and run for the first time.**
+`docker build` on `apps/api/Dockerfile` surfaced a real (if currently
+harmless) issue: `node:22-slim` has no OpenSSL, so `prisma generate` warned
+and silently defaulted its engine target - verified the defaulted engine
+still worked against real Postgres, but fixed it anyway by installing
+`openssl` explicitly in both Docker stages rather than depending on
+undocumented fallback behavior. After that: built both images, ran the full
+`docker-compose.prod.yml` stack (Postgres + API + nginx/web) under a test
+project name, applied migrations/RLS/the restricted app role against it
+exactly as `docs/DEPLOY.md` describes, and completed a real signup through
+nginx on port 80 (`/` serving the SPA, `/api/` reverse-proxied to the API
+container) - the first time any of this had actually run, confirming the
+`NOVA_APP_PASSWORD`/restricted-role wiring added to `docker-compose.prod.yml`
+and `docs/DEPLOY.md` earlier this session actually works end to end, not
+just that it type-checks.
+
+**Bug 5 (minor) - `createRecord`/`updateRecord`'s HTTP response didn't
+reflect a workflow's own synchronous side effect on the same record.** Both
+functions captured the record in a local variable, then ran
+`evaluateTriggers` (which can mutate that same row via a `{target: "self"}`
+action), then returned the stale local variable instead of the row as it
+now actually is. The database was always correct - only the immediate API
+response lagged by one write. Confirmed live: creating a deal that a
+`record_created` workflow renames came back with the original name in the
+response, even though a subsequent `GET` showed the rename. Fixed by
+re-fetching the row after `evaluateTriggers` instead of returning the
+pre-trigger variable; re-verified live, the create response now shows the
+workflow's rename directly.
+
+**Verified this pass, all live:** workflows (create -> activate -> trigger
+-> action executes, confirmed both by the HTTP response and by querying the
+row directly), pipelines + stage moves, associations, rollups (computed
+`COUNT` correctly), full test suite (19 passed, 0 skipped), and the full
+production Docker Compose stack end to end.
+
+**Still open:** no retry/backoff for failed sequence sends; calendar/OAuth
+mini-app still needs real provider credentials; drag-and-drop pipeline
+board; horizontal scaling of the sequence processor. See `docs/ROADMAP.md`.
+
+## 2026-11-20 - First live database run: found and fixed a real RLS bypass
+
+Docker Desktop installed; ran everything against a real Postgres for the
+first time. Two real bugs found and fixed in the process - this is exactly
+why "type-checks" was never treated as "verified" in prior entries.
+
+**Bug 1 - integration tests were unconditionally skipping themselves.**
+All 5 integration tests used `let dbAvailable = false; beforeAll(async () => {
+dbAvailable = await isDbAvailable() })` paired with `it.skipIf(!dbAvailable)`.
+`skipIf`'s argument is evaluated immediately when `it(...)` is collected,
+which happens before `beforeAll` ever runs - so it always saw the stale
+initial `false` and skipped every time, with no error, regardless of whether
+Postgres was reachable. Fixed by resolving `isDbAvailable()` with a top-level
+`await` before `describe`/`it` are registered, in all three integration test
+files (`rls.integration.test.ts`, `associationsService.integration.test.ts`,
+`propertiesService.integration.test.ts`).
+
+**Bug 2 - row-level security was never actually enforced, in this dev setup
+or in the written production deploy config.** With the skip bug fixed, the
+cross-tenant RLS test immediately failed for real: tenant B could read tenant
+A's record. Root cause: Postgres superusers (and any role with `BYPASSRLS`)
+bypass row-level security unconditionally - `FORCE ROW LEVEL SECURITY` does
+not override this. The `nova` role, created by the official Postgres Docker
+image from `POSTGRES_USER`, is a superuser, and every connection (local dev
+*and* the written `docker-compose.prod.yml`) used that one role for
+everything. `enable-rls.sql`'s policies were correct; nothing was ever
+exercising them. Fixed by adding `packages/db/sql/create-app-role.sql`
+(creates `nova_app`, `NOSUPERUSER NOBYPASSRLS`, with only the DML grants the
+app needs) and a new `APP_DATABASE_URL` env var that the running app actually
+connects through (`packages/db/src/client.ts` now throws at startup if it's
+unset, instead of falling back to the migration-owner connection).
+`DATABASE_URL` is now migrations-only. Updated `docker-compose.prod.yml`,
+`.env.example`, and `docs/DEPLOY.md` to match. See `docs/ARCHITECTURE.md` -
+"Security model" for the full writeup.
+
+**Verified this pass:** `docker compose up -d` (local Postgres/pgvector),
+`prisma migrate dev` applied cleanly, `enable-rls.sql` and
+`create-app-role.sql` both applied, full test suite now **15 passed, 0
+skipped** (previously 10 passed / 5 skipped, and those 5 were never actually
+running). This is the first entry in this changelog where "verified" means
+something ran against a real database instead of just type-checking.
+
+## 2026-11-19 - Email mini-app, meetings, more workflow actions, tests, deploy config
+
+**Built:**
+- **Email mini-app** (`apps/api/src/modules/email/`) - the first real mini-app,
+  usable standalone or from a workflow. `emailSender.ts` wraps SMTP (nodemailer)
+  behind one `sendEmail()` function so the provider can be swapped later without
+  touching callers; `{{property}}` templating via `renderTemplate()`.
+  `POST /email/send` for one-off sends. `sequencesService.ts` adds multi-step
+  email sequences (`EmailSequence`/`EmailSequenceStep`/`EmailSequenceEnrollment`/
+  `EmailSendLog` models) with per-step delay and templating. A background
+  interval in `apps/api/src/index.ts` (60s poll, single-instance, no job queue
+  yet - see Roadmap) sends due steps and advances or completes each enrollment.
+  Verified the interval fails gracefully (logs, doesn't crash the process) when
+  Postgres is unreachable, which is the only state it's been run in so far.
+- **Meetings** - needed no new infrastructure: seeded as a fourth default object
+  type (`title`, `start_time`, `end_time`, `location_url`) alongside contact/
+  company/deal, reusing the entire generic records API. External calendar sync
+  is a separate, not-yet-built mini-app.
+- **Three more workflow action types now execute** (`workflowEngine.ts`):
+  `create_record` (optionally auto-links the new record back to the trigger
+  record under an explicit label), `create_association` (fixed target record,
+  scope picks the source side), `send_email` (templated, via the email
+  mini-app). Only `update_property` executed before this; all four are real now.
+- **9 new AI tools**: `send_email`, `create_sequence`, `add_sequence_step`,
+  `activate_sequence`, `enroll_record_in_sequence`, `list_sequences`, plus the
+  three new workflow action types are reachable through the existing
+  `add_workflow_action` tool.
+- **Automated tests** (`vitest`, `npm test`): 10 pure unit tests (template
+  rendering, slug generation, hash determinism) that run and pass right now;
+  5 integration tests (property-uniqueness retrofit conflict/backfill,
+  cardinality enforcement for MANY_TO_MANY and ONE_TO_ONE, cross-tenant RLS
+  isolation) that use `describe...it.skipIf(!dbAvailable)` to skip cleanly
+  instead of failing when no Postgres is reachable - confirmed: `10 passed | 5
+  skipped`. These will start actually running the moment Docker/Postgres is up.
+- **Production deploy config**: `apps/api/Dockerfile`, `apps/web/Dockerfile` +
+  `nginx.conf` (SPA fallback, `/api/` reverse-proxied to the api container),
+  `docker-compose.prod.yml`, and `docs/DEPLOY.md` (Hostinger VPS runbook).
+  **Not build-verified** - no Docker available in this environment; written
+  correctly per standard multi-stage patterns but unproven until run once.
+
+**Verification done this pass:** typecheck/build clean across all workspaces;
+booted the compiled API and confirmed every new route returns 401 (not 500) when
+unauthenticated; let the background email-sequence interval actually fire once
+and confirmed it logs its Postgres-connection failure without taking the server
+down; ran the new test suite and got the expected pass/skip split.
+
+**Still not verified live:** same blocker as every prior entry - no Postgres in
+this environment. Nothing about email sending, sequence processing, meetings-as-
+records, or the new workflow actions has touched a real database yet.
+
+## 2026-11-17 - CRM core deepening: workflows, rollups, pipelines
+
+**Built:**
+- **Workflow automation engine** (`apps/api/src/modules/workflows/workflowEngine.ts`) -
+  no longer schema-only. Record creates/updates and association creates now emit
+  trigger events (`record_created`, `property_changed`, `association_created`)
+  inside the same transaction as the mutation. Matching active workflows run their
+  actions in order. Every action's `scopeConfig` must be `{target: "self"}` or
+  `{target: "associated", label: "..."}` - there is no "apply to all associated
+  records" code path, which is the direct fix for the HubSpot lifecycle-stage bug
+  this project is built to avoid. Cascades (a workflow's own write triggering another
+  workflow) are capped at depth 5 as a safety net, not real cycle detection. Only
+  `update_property` actually executes; `create_association`/`send_email`/
+  `create_task` are recognized but fail loud (audited, not silently skipped) until
+  implemented. REST: `/workflows`, `/workflows/:id/actions`, `/workflows/:id/active`.
+- **Rollup properties** - new `RollupDefinition` model, live-computed (not cached
+  counters) by querying associated records at request time, filterable by a simple
+  property-equality filter. `POST /object-types/:name/rollups` to define,
+  `GET /records/:type/:id/rollups` to compute on demand (not auto-merged into every
+  record read, to avoid the extra query cost on every list).
+- **Pipelines** - `pipelinesService`/`pipelinesRoutes`. Stage is just a regular
+  property (`stage_id`) on the record like any custom property, reusing all
+  existing validation/audit paths instead of adding a special CrmRecord column.
+  `PATCH /records/:type/:id/stage` validates the stage actually belongs to a
+  pipeline for that object type before delegating to the generic update path.
+- **Frontend pipeline board** (`apps/web/src/PipelineBoard.tsx`) - kanban-style
+  columns per stage, create a default pipeline, add deals, move between stages via
+  a dropdown (not drag-and-drop yet).
+- **6 new AI tools**: `create_workflow`, `add_workflow_action`, `activate_workflow`,
+  `list_workflows`, `create_pipeline`, `add_pipeline_stage`, `list_pipelines`,
+  `move_record_to_stage`, `create_rollup` - same thin-wrapper-over-service pattern
+  as every other tool, so the assistant's workflow/pipeline/rollup writes go through
+  identical validation and audit as a human action.
+
+**Verification done this pass:** typecheck/build clean across all workspaces on the
+first pass for the new modules; booted the compiled API and confirmed the new routes
+register correctly (401s on protected routes, no 500s, no crash from the
+`recordsService.ts` ↔ `workflowEngine.ts` circular import - safe here since neither
+module calls the other's export at module-evaluation time, only inside function
+bodies at call time).
+
+**Still not verified live:** same blocker as below - no Postgres available in this
+environment yet, so the workflow engine's actual trigger matching and the pipeline
+board's real data flow are type/route-correct but untested against a database.
+
+## 2026-11-17 - Initial scaffold
+
+**Stack decided:** TypeScript/Node (Fastify) + React + PostgreSQL/pgvector, modular
+monolith, npm workspaces monorepo. Full reasoning in `docs/ARCHITECTURE.md`.
+
+**Built:**
+- Monorepo structure (`apps/api`, `apps/web`, `packages/config`, `packages/db`).
+- Prisma schema: `Tenant`, `User`, generic `ObjectTypeDefinition` / `PropertyDefinition`
+  / `CrmRecord` model (contacts/companies/deals are seeded rows, not hardcoded
+  tables), `AssociationDefinition` / `Association` with cardinality, `Pipeline` /
+  `PipelineStage`, `WorkflowDefinition` / `WorkflowAction` (schema only - no executor
+  yet), `AuditLog`, `PropertyUniqueValue` (the retrofittable-uniqueness shadow table).
+- Row-level security SQL (`packages/db/sql/enable-rls.sql`) for tenant isolation at
+  the database layer.
+- Auth: signup (creates tenant + owner user + seeds default object types),
+  login, JWT sessions, bcrypt password hashing.
+- CRM services + REST routes: object types, properties (including
+  retrofittable `enable-unique`/`disable-unique`), records (create/update/list/get
+  with required-field + uniqueness validation), associations (with cardinality
+  enforcement).
+- Audit logging wired into every mutation (records, properties, associations,
+  tenant creation).
+- AI assistant: `/ai/act` endpoint using Claude (`claude-opus-5-5`) tool-calling.
+  Tools (`list_object_types`, `create_object_type`, `create_property`,
+  `enable_property_unique`, `create_record`, `update_record`, `create_association`)
+  are thin wrappers around the exact same service functions the REST routes use, so
+  the assistant has no separate write path.
+- Minimal React frontend: signup/login screen, a contacts list + create form, and an
+  "ask the assistant" box wired to `/ai/act`.
+- Docker Compose for local Postgres (`pgvector/pgvector:pg16` image).
+
+**Explicitly not built yet** (see `docs/ROADMAP.md`): email sequences, meetings,
+workflow *execution* (the schema exists; nothing runs it yet), rollup properties
+(schema not even started), any mini-app integration, pipelines in the UI, production
+Dockerfiles/Hostinger deploy config.
+
+**Known gap to close soon:** no automated tests yet. Given the AI assistant writes
+real data, the uniqueness-retrofit and cardinality-enforcement logic should get test
+coverage before more features are layered on top.
+
+**Verification done this pass:** `npm install`, `prisma generate`, and `typecheck`/
+`build` across all four workspaces succeed. Booted the compiled API directly
+(no Postgres available in this environment - see below) and smoke-tested routing,
+auth, and error handling. Caught and fixed two real bugs in the process:
+
+1. The auth `onRequest` hook was registered inside a plain plugin function, which
+   Fastify encapsulates by default - it silently never ran for routes registered by
+   sibling plugins, so every protected route 500'd instead of returning 401. Fixed
+   by wrapping the plugin with `fastify-plugin` (`apps/api/src/plugins/auth.ts`).
+2. `app.setErrorHandler(...)` was called after the route plugins were registered.
+   Fastify resolves a route's error handler from the encapsulation context that
+   existed *when that route was registered* - calling `setErrorHandler` afterward on
+   the parent doesn't retroactively apply, so Zod validation errors were falling
+   through to Fastify's default 500 response instead of a clean 400. Fixed by moving
+   the call before any `app.register(...)` for route plugins (`apps/api/src/server.ts`).
+
+**Also upgraded during verification:** `@anthropic-ai/sdk` from the initially-pinned
+`^0.68.0` to `^1.9.0` (the `output_config`/effort and current tool-runner API only
+exist on the current major version), and `zod` from `^3.24.1` to `^4.6.7` (the
+pinned 3.x range had a published high-severity DoS advisory; `@anthropic-ai/sdk`
+supports zod 4 as a peer so this was a clean upgrade, no code changes needed beyond
+the version bump).
+
+**Not yet verified live** (no Docker or local Postgres available in this
+environment): signup → tenant/object-type seeding → record creation → the AI
+assistant's tool-calling loop against a real database. Needs Docker Desktop (or a
+native Postgres install) - first thing to run once that's available:
+`docker compose up -d && npm run db:migrate && psql "$DATABASE_URL" -f packages/db/sql/enable-rls.sql`,
+then exercise signup/login/records/AI through the web UI.

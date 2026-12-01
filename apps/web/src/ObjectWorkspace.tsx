@@ -1,0 +1,705 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  api,
+  LIST_OPERATORS,
+  type AssociationDto,
+  type CrmRecordDto,
+  type ImportSummaryDto,
+  type ListDto,
+  type ListFilterCondition,
+  type ListOperator,
+  type ObjectTypeDto,
+  type PropertyDefinitionDto,
+  type TeamDto,
+  type UserDto,
+} from "./api.js";
+import { useObjectTypes } from "./objectTypesContext.js";
+
+const PAGE_SIZE = 50;
+
+function inputTypeFor(fieldType: string): string {
+  switch (fieldType) {
+    case "NUMBER":
+      return "number";
+    case "DATE":
+      return "date";
+    case "DATETIME":
+      return "datetime-local";
+    case "EMAIL":
+      return "email";
+    case "PHONE":
+      return "tel";
+    case "URL":
+      return "url";
+    default:
+      return "text";
+  }
+}
+
+/** Raw string form values -> the JS types the rest of the app expects (reports/rollups do arithmetic on NUMBER properties, so they can't stay strings). */
+function coerceProperties(properties: PropertyDefinitionDto[], values: Record<string, string>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const p of properties) {
+    const raw = values[p.name];
+    if (raw === undefined || raw === "") continue;
+    if (p.fieldType === "NUMBER") out[p.name] = Number(raw);
+    else if (p.fieldType === "BOOLEAN") out[p.name] = raw === "true";
+    else out[p.name] = raw;
+  }
+  return out;
+}
+
+function PropertyInput({
+  property,
+  value,
+  onChange,
+  users,
+}: {
+  property: PropertyDefinitionDto;
+  value: string;
+  onChange: (value: string) => void;
+  users: UserDto[];
+}) {
+  if (property.fieldType === "ENUM") {
+    const choices = property.options?.choices ?? [];
+    return (
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{property.label}</option>
+        {choices.map((choice) => (
+          <option key={choice} value={choice}>
+            {choice}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  if (property.fieldType === "USER") {
+    return (
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{property.label}</option>
+        {users.map((u) => (
+          <option key={u.id} value={u.id}>
+            {u.name}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  if (property.fieldType === "BOOLEAN") {
+    return (
+      <label className="checkbox-field">
+        <input type="checkbox" checked={value === "true"} onChange={(e) => onChange(e.target.checked ? "true" : "false")} />
+        {property.label}
+      </label>
+    );
+  }
+  return (
+    <input
+      type={inputTypeFor(property.fieldType)}
+      placeholder={property.label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+/** Only fetched when an object type actually has a USER-typed property -
+ * every other page shouldn't pay for a /users round trip it'll never use. */
+function useUsersIfNeeded(objectType: ObjectTypeDto): UserDto[] {
+  const [users, setUsers] = useState<UserDto[]>([]);
+  const needsUsers = objectType.properties.some((p) => p.fieldType === "USER");
+
+  useEffect(() => {
+    if (!needsUsers) {
+      setUsers([]);
+      return;
+    }
+    api.listUsers().then(setUsers).catch(() => setUsers([]));
+  }, [needsUsers]);
+
+  return users;
+}
+
+/** Teams are tenant-wide and cheap - fetched once per workspace view
+ * regardless of object type, since any object can be team-restricted. The
+ * picker only renders when there's at least one team to pick, so a tenant
+ * that's never created one sees no new UI at all. */
+function useTeams(): TeamDto[] {
+  const [teams, setTeams] = useState<TeamDto[]>([]);
+  useEffect(() => {
+    api.listTeams().then(setTeams).catch(() => setTeams([]));
+  }, []);
+  return teams;
+}
+
+function VisibilityPicker({
+  teams,
+  value,
+  onChange,
+}: {
+  teams: TeamDto[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  if (teams.length === 0) return null;
+  return (
+    <label className="visibility-picker">
+      <span>Visible to</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Everyone</option>
+        {teams.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name} only
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function ObjectWorkspace() {
+  const { objectTypeName, id } = useParams<{ objectTypeName: string; id?: string }>();
+  const navigate = useNavigate();
+  const { getByName, loading: typesLoading } = useObjectTypes();
+  const objectType = objectTypeName ? getByName(objectTypeName) : undefined;
+
+  if (typesLoading) return <p>Loading...</p>;
+  if (!objectType) return <p className="error">Unknown object type "{objectTypeName}".</p>;
+
+  return id ? (
+    <RecordDetail objectType={objectType} recordId={id} onBack={() => navigate(`/objects/${objectTypeName}`)} />
+  ) : (
+    <ObjectList objectType={objectType} />
+  );
+}
+
+/** A USER property stores a User.id (see FieldType.USER in schema.prisma) -
+ * this resolves it back to a display name for read-only contexts (the list
+ * table), same lookup PropertyInput uses for the editable <select>. */
+function displayValue(property: PropertyDefinitionDto, raw: unknown, users: UserDto[]): string {
+  if (property.fieldType === "USER" && raw) {
+    return users.find((u) => u.id === raw)?.name ?? String(raw);
+  }
+  return String(raw ?? "");
+}
+
+function activeFilterConfig(conditions: ListFilterCondition[]): { match: "all" | "any"; conditions: ListFilterCondition[] } | null {
+  const real = conditions.filter((c) => c.property);
+  return real.length > 0 ? { match: "all", conditions: real } : null;
+}
+
+/** HubSpot-style filter builder for the object list - property/operator/
+ * value rows, ANY added condition narrows the view. Values stay plain text
+ * inputs (matches Lists.tsx's own filter builder) rather than per-type
+ * widgets - the backend's matchesCondition already coerces for comparison,
+ * so this doesn't need to know a property's field type to be useful. */
+function FilterBar({
+  properties,
+  conditions,
+  onChange,
+  onSaveView,
+  onClear,
+}: {
+  properties: PropertyDefinitionDto[];
+  conditions: ListFilterCondition[];
+  onChange: (next: ListFilterCondition[]) => void;
+  onSaveView: () => void;
+  onClear: () => void;
+}) {
+  function update(index: number, patch: Partial<ListFilterCondition>) {
+    onChange(conditions.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+  }
+
+  const hasActiveCondition = conditions.some((c) => c.property);
+
+  return (
+    <div className="filter-bar">
+      {conditions.map((c, i) => (
+        <span key={i} className="kv-row">
+          <select value={c.property} onChange={(e) => update(i, { property: e.target.value })}>
+            <option value="">Filter by property...</option>
+            {properties.map((p) => (
+              <option key={p.id} value={p.name}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          <select value={c.operator} onChange={(e) => update(i, { operator: e.target.value as ListOperator })}>
+            {LIST_OPERATORS.map((op) => (
+              <option key={op} value={op}>
+                {op}
+              </option>
+            ))}
+          </select>
+          {c.operator !== "is_empty" && c.operator !== "is_not_empty" && (
+            <input placeholder="value" value={c.value ?? ""} onChange={(e) => update(i, { value: e.target.value })} />
+          )}
+          {conditions.length > 1 && (
+            <button type="button" onClick={() => onChange(conditions.filter((_, idx) => idx !== i))}>
+              Remove
+            </button>
+          )}
+        </span>
+      ))}
+      <button type="button" onClick={() => onChange([...conditions, { property: "", operator: "equals", value: "" }])}>
+        + Filter
+      </button>
+      {hasActiveCondition && (
+        <>
+          <button type="button" onClick={onSaveView}>
+            Save as view
+          </button>
+          <button type="button" onClick={onClear}>
+            Clear filters
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
+  const users = useUsersIfNeeded(objectType);
+  const teams = useTeams();
+  const navigate = useNavigate();
+  const [records, setRecords] = useState<CrmRecordDto[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [views, setViews] = useState<ListDto[]>([]);
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
+  const [conditions, setConditions] = useState<ListFilterCondition[]>([{ property: "", operator: "equals", value: "" }]);
+  const [sort, setSort] = useState<{ property: string; dir: "asc" | "desc" } | null>(null);
+  const [newValues, setNewValues] = useState<Record<string, string>>({});
+  const [newVisibleTeamId, setNewVisibleTeamId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [importSummary, setImportSummary] = useState<ImportSummaryDto | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  async function refreshViews() {
+    try {
+      const all = await api.listLists();
+      setViews(all.filter((l) => l.objectTypeName === objectType.name));
+    } catch {
+      setViews([]);
+    }
+  }
+
+  async function refresh(skip = 0) {
+    try {
+      const filter = activeFilterConfig(conditions);
+      const result = activeViewId
+        ? await api.getListRecords(activeViewId)
+        : await api.listRecords(objectType.name, { filter: filter ?? undefined, take: PAGE_SIZE, skip });
+      setRecords((prev) => (skip > 0 ? [...prev, ...result] : result));
+      // A saved view always returns its full membership (no pagination) -
+      // only the ad-hoc "All"/filtered path can have more pages.
+      setHasMore(!activeViewId && result.length === PAGE_SIZE);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load records");
+    }
+  }
+
+  useEffect(() => {
+    setNewValues({});
+    setImportSummary(null);
+    setActiveViewId(null);
+    setConditions([{ property: "", operator: "equals", value: "" }]);
+    setSort(null);
+    refreshViews();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [objectType.id]);
+
+  useEffect(() => {
+    refresh(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [objectType.id, activeViewId]);
+
+  async function applyFilter() {
+    await refresh(0);
+  }
+
+  async function saveView() {
+    const filter = activeFilterConfig(conditions);
+    if (!filter) return;
+    const name = window.prompt("Name this view (e.g. \"Unqualified leads\")");
+    if (!name) return;
+    try {
+      const created = await api.createList({ objectTypeName: objectType.name, name, type: "DYNAMIC", filterConfig: filter });
+      await refreshViews();
+      setActiveViewId(created.id);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save view");
+    }
+  }
+
+  async function deleteView(viewId: string) {
+    if (!window.confirm("Delete this view? This doesn't delete the records in it.")) return;
+    await api.deleteList(viewId);
+    if (activeViewId === viewId) setActiveViewId(null);
+    await refreshViews();
+  }
+
+  function clearFilter() {
+    setConditions([{ property: "", operator: "equals", value: "" }]);
+    setActiveViewId(null);
+    refresh(0);
+  }
+
+  function toggleSort(propertyName: string) {
+    setSort((prev) =>
+      prev?.property === propertyName ? { property: propertyName, dir: prev.dir === "asc" ? "desc" : "asc" } : { property: propertyName, dir: "asc" },
+    );
+  }
+
+  const sortedRecords = useMemo(() => {
+    if (!sort) return records;
+    const copy = [...records];
+    copy.sort((a, b) => {
+      const av = String(a.properties[sort.property] ?? "");
+      const bv = String(b.properties[sort.property] ?? "");
+      const cmp = av.localeCompare(bv, undefined, { numeric: true });
+      return sort.dir === "asc" ? cmp : -cmp;
+    });
+    return copy;
+  }, [records, sort]);
+
+  async function createRecord(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.createRecord(objectType.name, coerceProperties(objectType.properties, newValues), newVisibleTeamId || null);
+      setNewValues({});
+      setNewVisibleTeamId("");
+      setError(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create record");
+    }
+  }
+
+  async function exportCsv() {
+    try {
+      const csv = await api.exportRecordsCsv(objectType.name);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${objectType.name}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export");
+    }
+  }
+
+  async function importCsv(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImporting(true);
+    setImportSummary(null);
+    try {
+      const csvText = await file.text();
+      const summary = await api.importRecordsCsv(objectType.name, csvText);
+      setImportSummary(summary);
+      setError(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to import");
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  return (
+    <section>
+      <h2>{objectType.pluralLabel}</h2>
+      <div className="view-tabs">
+        <button type="button" className={activeViewId === null ? "view-tab active" : "view-tab"} onClick={() => setActiveViewId(null)}>
+          All {objectType.pluralLabel.toLowerCase()}
+        </button>
+        {views.map((v) => (
+          <span key={v.id} className={activeViewId === v.id ? "view-tab active" : "view-tab"}>
+            <button type="button" className="view-tab-label" onClick={() => setActiveViewId(v.id)}>
+              {v.name}
+            </button>
+            <button type="button" className="view-tab-remove" aria-label={`Delete view ${v.name}`} onClick={() => deleteView(v.id)}>
+              ×
+            </button>
+          </span>
+        ))}
+      </div>
+      {activeViewId === null && (
+        <FilterBar
+          properties={objectType.properties}
+          conditions={conditions}
+          onChange={(next) => setConditions(next)}
+          onSaveView={saveView}
+          onClear={clearFilter}
+        />
+      )}
+      {activeViewId === null && conditions.some((c) => c.property) && (
+        <button type="button" onClick={applyFilter}>
+          Apply filter
+        </button>
+      )}
+      <div className="import-export-bar">
+        <button type="button" onClick={exportCsv}>
+          Export CSV
+        </button>
+        <label className="button-like-label">
+          {importing ? "Importing..." : "Import CSV"}
+          <input type="file" accept=".csv,text/csv" onChange={importCsv} disabled={importing} hidden />
+        </label>
+      </div>
+      {importSummary && (
+        <div className="import-summary">
+          <p>
+            Imported {importSummary.created} {objectType.pluralLabel.toLowerCase()}
+            {importSummary.failed.length > 0 && `, ${importSummary.failed.length} row(s) failed`}.
+          </p>
+          {importSummary.failed.length > 0 && (
+            <ul className="property-list">
+              {importSummary.failed.map((f) => (
+                <li key={f.row} className="error">
+                  Row {f.row}: {f.error}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <form className="inline-form" onSubmit={createRecord}>
+        {objectType.properties.map((p) => (
+          <PropertyInput
+            key={p.id}
+            property={p}
+            value={newValues[p.name] ?? ""}
+            onChange={(v) => setNewValues((prev) => ({ ...prev, [p.name]: v }))}
+            users={users}
+          />
+        ))}
+        <VisibilityPicker teams={teams} value={newVisibleTeamId} onChange={setNewVisibleTeamId} />
+        <button type="submit">Add {objectType.label.toLowerCase()}</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+      <table>
+        <thead>
+          <tr>
+            {objectType.properties.map((p) => (
+              <th key={p.id} className="sortable-header" onClick={() => toggleSort(p.name)}>
+                {p.label}
+                {sort?.property === p.name && <span className="sort-caret">{sort.dir === "asc" ? " ▲" : " ▼"}</span>}
+              </th>
+            ))}
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sortedRecords.map((r) => (
+            <tr key={r.id} className="clickable-row" onClick={() => navigate(`/objects/${objectType.name}/${r.id}`)}>
+              {objectType.properties.map((p) => (
+                <td key={p.id}>{displayValue(p, r.properties[p.name], users)}</td>
+              ))}
+              <td>{new Date(r.createdAt).toLocaleString()}</td>
+            </tr>
+          ))}
+          {sortedRecords.length === 0 && (
+            <tr>
+              <td colSpan={objectType.properties.length + 1}>No {objectType.pluralLabel.toLowerCase()} yet.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {hasMore && (
+        <button type="button" onClick={() => refresh(records.length)}>
+          Load more
+        </button>
+      )}
+    </section>
+  );
+}
+
+function RecordDetail({
+  objectType,
+  recordId,
+  onBack,
+}: {
+  objectType: ObjectTypeDto;
+  recordId: string;
+  onBack: () => void;
+}) {
+  const { objectTypes, getById } = useObjectTypes();
+  const users = useUsersIfNeeded(objectType);
+  const teams = useTeams();
+  const [record, setRecord] = useState<CrmRecordDto | null>(null);
+  const [associations, setAssociations] = useState<AssociationDto[]>([]);
+  const [edited, setEdited] = useState<Record<string, string>>({});
+  const [visibleTeamId, setVisibleTeamId] = useState("");
+  // Separate from actionError: a load failure means there's nothing to show
+  // at all, so it replaces the whole view - a save/associate failure
+  // shouldn't blank out a record the user can already see and is actively
+  // editing.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const [assocTypeName, setAssocTypeName] = useState("");
+  const [assocOptions, setAssocOptions] = useState<CrmRecordDto[]>([]);
+  const [assocRecordId, setAssocRecordId] = useState("");
+  const [assocLabel, setAssocLabel] = useState("");
+
+  async function load() {
+    try {
+      const [rec, assoc] = await Promise.all([
+        api.getRecord(objectType.name, recordId),
+        api.listAssociations(objectType.name, recordId),
+      ]);
+      setRecord(rec);
+      setAssociations(assoc);
+      setEdited(Object.fromEntries(objectType.properties.map((p) => [p.name, String(rec.properties[p.name] ?? "")])));
+      setVisibleTeamId(rec.visibleTeamId ?? "");
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load record");
+    }
+  }
+
+  useEffect(() => {
+    load();
+    setActionError(null);
+    setAssocTypeName("");
+    setAssocOptions([]);
+    setAssocRecordId("");
+    setAssocLabel("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [objectType.id, recordId]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.updateRecord(objectType.name, recordId, coerceProperties(objectType.properties, edited), visibleTeamId || null);
+      setActionError(null);
+      await load();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to save record");
+    }
+  }
+
+  async function onPickAssocType(name: string) {
+    setAssocTypeName(name);
+    setAssocRecordId("");
+    try {
+      setAssocOptions(name ? await api.listRecords(name) : []);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to load records to associate");
+    }
+  }
+
+  async function associate(e: FormEvent) {
+    e.preventDefault();
+    if (!assocTypeName || !assocRecordId || !assocLabel) return;
+    try {
+      await api.createAssociation({
+        fromRecordId: recordId,
+        toRecordId: assocRecordId,
+        fromObjectType: objectType.name,
+        toObjectType: assocTypeName,
+        label: assocLabel,
+      });
+      setAssocLabel("");
+      setAssocRecordId("");
+      setActionError(null);
+      await load();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to create association");
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm(`Delete this ${objectType.label.toLowerCase()}? This can't be undone.`)) return;
+    try {
+      await api.deleteRecord(objectType.name, recordId);
+      onBack();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to delete record");
+    }
+  }
+
+  if (loadError) return <p className="error">{loadError}</p>;
+  if (!record) return <p>Loading...</p>;
+
+  return (
+    <section>
+      <button type="button" onClick={onBack}>
+        &larr; Back to {objectType.pluralLabel}
+      </button>
+      <h2>{record.primaryLabel ?? objectType.label}</h2>
+      {actionError && <p className="error">{actionError}</p>}
+
+      <form className="record-detail-form" onSubmit={save}>
+        {objectType.properties.map((p) => (
+          <label key={p.id} className="record-detail-field">
+            <span>{p.label}</span>
+            <PropertyInput
+              property={p}
+              value={edited[p.name] ?? ""}
+              onChange={(v) => setEdited((prev) => ({ ...prev, [p.name]: v }))}
+              users={users}
+            />
+          </label>
+        ))}
+        <VisibilityPicker teams={teams} value={visibleTeamId} onChange={setVisibleTeamId} />
+        <button type="submit">Save</button>
+        <button type="button" className="danger-button" onClick={remove}>
+          Delete
+        </button>
+      </form>
+
+      <h3>Associations</h3>
+      <ul className="association-list">
+        {associations.map((a) => {
+          const other = a.fromRecordId === recordId ? a.toRecord : a.fromRecord;
+          const otherType = getById(other.objectTypeId);
+          return (
+            <li key={a.id}>
+              <span className="association-label">{a.label}</span>
+              {otherType ? (
+                <Link to={`/objects/${otherType.name}/${other.id}`}>{other.primaryLabel ?? otherType.label}</Link>
+              ) : (
+                <span>{other.primaryLabel ?? other.id}</span>
+              )}
+            </li>
+          );
+        })}
+        {associations.length === 0 && <li>No associations yet.</li>}
+      </ul>
+
+      <form className="inline-form" onSubmit={associate}>
+        <select value={assocTypeName} onChange={(e) => onPickAssocType(e.target.value)}>
+          <option value="">Associate with...</option>
+          {objectTypes
+            .filter((t) => t.id !== objectType.id)
+            .map((t) => (
+              <option key={t.id} value={t.name}>
+                {t.label}
+              </option>
+            ))}
+        </select>
+        <select value={assocRecordId} onChange={(e) => setAssocRecordId(e.target.value)} disabled={!assocTypeName}>
+          <option value="">Select record...</option>
+          {assocOptions.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.primaryLabel ?? r.id}
+            </option>
+          ))}
+        </select>
+        <input placeholder="label (e.g. employer)" value={assocLabel} onChange={(e) => setAssocLabel(e.target.value)} />
+        <button type="submit" disabled={!assocTypeName || !assocRecordId || !assocLabel}>
+          Associate
+        </button>
+      </form>
+    </section>
+  );
+}

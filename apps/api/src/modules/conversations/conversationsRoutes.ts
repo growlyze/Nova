@@ -1,0 +1,53 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { withTenant } from "@nova/db";
+import { requireSession } from "../../plugins/auth.js";
+import { addAgentMessage, getConversation, listConversations, listMessages, updateConversation } from "./conversationsService.js";
+
+const MessageBody = z.object({ body: z.string().min(1) });
+const UpdateBody = z.object({
+  status: z.enum(["OPEN", "CLOSED"]).optional(),
+  assignedToUserId: z.string().uuid().nullable().optional(),
+});
+const MessagesQuery = z.object({ after: z.string().datetime().optional() });
+
+export async function conversationsRoutes(app: FastifyInstance) {
+  app.get("/conversations", async (req) => {
+    const session = requireSession(req);
+    return withTenant(session.tenantId, (db) => listConversations(db, session.tenantId));
+  });
+
+  app.get("/conversations/:id", async (req) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    return withTenant(session.tenantId, (db) => getConversation(db, session.tenantId, id));
+  });
+
+  app.get("/conversations/:id/messages", async (req) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    const { after } = MessagesQuery.parse(req.query);
+    return withTenant(session.tenantId, (db) =>
+      listMessages(db, { tenantId: session.tenantId, conversationId: id, after: after ? new Date(after) : undefined }),
+    );
+  });
+
+  app.post("/conversations/:id/messages", async (req, reply) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    const body = MessageBody.parse(req.body);
+    const created = await withTenant(session.tenantId, (db) =>
+      addAgentMessage(db, { tenantId: session.tenantId, conversationId: id, senderId: session.userId, body: body.body }),
+    );
+    return reply.code(201).send(created);
+  });
+
+  app.patch("/conversations/:id", async (req) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    const body = UpdateBody.parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      updateConversation(db, { tenantId: session.tenantId, conversationId: id, ...body }),
+    );
+  });
+}

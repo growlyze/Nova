@@ -1,0 +1,125 @@
+import nodemailer from "nodemailer";
+import type { TenantDb } from "@nova/db";
+import { env, brand } from "@nova/config";
+import { isSuppressed } from "./suppressionService.js";
+import { createUnsubscribeToken } from "../../lib/unsubscribeToken.js";
+
+let transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
+
+function getTransporter() {
+  if (!env.smtp.host) {
+    throw new Error("Email is not configured - set SMTP_HOST/SMTP_USER/SMTP_PASS/SMTP_FROM (see .env.example)");
+  }
+  if (!transporter) {
+    transporter = nodemailer.createTransport({
+      host: env.smtp.host,
+      port: env.smtp.port,
+      secure: env.smtp.port === 465,
+      auth: env.smtp.user ? { user: env.smtp.user, pass: env.smtp.pass } : undefined,
+      // sendEmail() always runs inside the same db transaction as whatever
+      // triggered it (withTenant wraps every call - see
+      // packages/db/src/client.ts), which has its own ~5s timeout. Same
+      // latent risk discovered live in workflowEngine.ts's call_webhook
+      // action, closed the same way here: a timeout well under Prisma's
+      // default turns "SMTP server is slow/unresponsive" into an ordinary
+      // caught send failure instead of taking the whole transaction (and
+      // whatever record write triggered it) down with it.
+      connectionTimeout: 3000,
+      socketTimeout: 3000,
+    });
+  }
+  return transporter;
+}
+
+/** Fills `{{property_name}}` placeholders from a record's properties. Unknown
+ * placeholders are left as-is rather than silently blanked, so a typo'd
+ * property name is visible in the sent email instead of hidden. */
+export function renderTemplate(template: string, properties: Record<string, unknown>): string {
+  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) => {
+    const value = properties[key];
+    return value === undefined || value === null ? match : String(value);
+  });
+}
+
+/**
+ * The mini-app's single entry point - callable standalone (a direct "send
+ * this email" request) or from the workflow engine's `send_email` action.
+ * Every send is logged (sent/failed/suppressed) to EmailSendLog,
+ * independent of the general AuditLog, so delivery history survives even
+ * if the audit log is pruned later.
+ *
+ * `category` (added 2026-12-01, default "marketing") is the deliverability/
+ * compliance gate: a "marketing" send checks EmailSuppression first (an
+ * address that clicked the unsubscribe footer this same function appends)
+ * and, if suppressed, logs `status: "suppressed"` and returns WITHOUT
+ * sending or throwing - same "log clearly, never silently vanish" posture
+ * as every other skip in this app (e.g. a workflow action's if/then
+ * condition). "transactional" sends (team invites, portal magic links)
+ * skip the suppression check entirely and get no footer - an account
+ * holder can't "unsubscribe" from their own sign-in link.
+ */
+export async function sendEmail(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    toAddress: string;
+    subject: string;
+    body: string;
+    sequenceId?: string;
+    recordId?: string;
+    category?: "transactional" | "marketing";
+  },
+): Promise<void> {
+  const category = params.category ?? "marketing";
+
+  if (category === "marketing" && (await isSuppressed(db, params.tenantId, params.toAddress))) {
+    await db.emailSendLog.create({
+      data: {
+        tenantId: params.tenantId,
+        toAddress: params.toAddress,
+        subject: params.subject,
+        status: "suppressed",
+        sequenceId: params.sequenceId,
+        recordId: params.recordId,
+      },
+    });
+    return;
+  }
+
+  const body =
+    category === "marketing"
+      ? `${params.body}\n\n---\nUnsubscribe: ${brand.url}/public/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}`
+      : params.body;
+
+  try {
+    await getTransporter().sendMail({
+      from: env.smtp.fromAddress || env.smtp.user,
+      to: params.toAddress,
+      subject: params.subject,
+      text: body,
+    });
+    await db.emailSendLog.create({
+      data: {
+        tenantId: params.tenantId,
+        toAddress: params.toAddress,
+        subject: params.subject,
+        status: "sent",
+        sequenceId: params.sequenceId,
+        recordId: params.recordId,
+      },
+    });
+  } catch (err) {
+    await db.emailSendLog.create({
+      data: {
+        tenantId: params.tenantId,
+        toAddress: params.toAddress,
+        subject: params.subject,
+        status: "failed",
+        error: err instanceof Error ? err.message : String(err),
+        sequenceId: params.sequenceId,
+        recordId: params.recordId,
+      },
+    });
+    throw err;
+  }
+}

@@ -1,0 +1,320 @@
+import { createHmac } from "node:crypto";
+import type { TenantDb } from "@nova/db";
+import type { CallStatus } from "@prisma/client";
+import { env, brand } from "@nova/config";
+import { recordAudit } from "../audit/auditService.js";
+import { decryptSecret, encryptSecret } from "../../lib/crypto.js";
+import { fetchWithTimeout } from "../../lib/fetchWithTimeout.js";
+
+export class TwilioNotConnectedError extends Error {}
+/** The calling rep hasn't set their own phone number yet - real
+ * click-to-call has to ring somewhere before it can bridge to the
+ * record's number, and there's no sane default to fall back to. */
+export class AgentPhoneNotSetError extends Error {}
+/** The platform's own master Twilio account isn't configured - distinct
+ * from TwilioNotConnectedError ("this tenant hasn't enabled calling yet"):
+ * this one means calling isn't available on this deployment AT ALL yet,
+ * for any tenant, until the operator supplies TWILIO_MASTER_ACCOUNT_SID/
+ * TWILIO_MASTER_AUTH_TOKEN. */
+export class TwilioNotConfiguredError extends Error {}
+
+function assertMasterConfigured(): void {
+  if (!env.twilio.masterAccountSid || !env.twilio.masterAuthToken) {
+    throw new TwilioNotConfiguredError(
+      "Calling isn't set up on this deployment yet - the operator needs to add TWILIO_MASTER_ACCOUNT_SID/TWILIO_MASTER_AUTH_TOKEN.",
+    );
+  }
+}
+
+function twilioBasicAuth(sid: string, token: string): string {
+  return `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
+}
+
+/** `path` is everything after `/2010-04-01/`, spelled out in full by each
+ * caller (e.g. `"Accounts.json"` for the collection itself, or
+ * `` `Accounts/${subSid}/Calls.json` `` for a subaccount's own resource) -
+ * deliberately not auto-prefixed with "Accounts/", since the one
+ * collection-level call (creating a subaccount) has no account-id segment
+ * before ".json" and a template that always inserted a slash there
+ * produced the wrong URL (`Accounts/.json` instead of `Accounts.json`). */
+async function twilioApi(
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  authSid: string,
+  authToken: string,
+  body?: Record<string, string>,
+): Promise<Record<string, unknown>> {
+  const res = await fetchWithTimeout(`https://api.twilio.com/2010-04-01/${path}`, {
+    method,
+    headers: {
+      Authorization: twilioBasicAuth(authSid, authToken),
+      ...(body ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+    },
+    body: body ? new URLSearchParams(body).toString() : undefined,
+  });
+  // A successful DELETE returns 204 with no body - .json() on an empty
+  // body would throw, so this is tolerated the same way a non-JSON error
+  // body already is below, rather than treated as a parse failure.
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(typeof json.message === "string" ? json.message : `Twilio API request failed (${res.status})`);
+  }
+  return json;
+}
+
+/**
+ * "Enable calling" - a single click, no form. The tenant never sees or
+ * provides a Twilio credential at all; this is what makes it match
+ * HubSpot's own "just click Connect" experience instead of the original
+ * "go find your Account SID/Auth Token and paste them in" design (see
+ * docs/CHANGELOG.md 2026-12-01 for why that changed). Under the hood:
+ *
+ * 1. Create a Twilio Subaccount for this tenant under the platform's own
+ *    master account - real tenant isolation and per-tenant Twilio billing
+ *    visibility, without the tenant ever touching Twilio directly.
+ * 2. Using THAT subaccount's own (freshly minted) credentials, find and
+ *    purchase an available phone number, wiring its status callback at
+ *    the real webhook this app already verifies signatures against
+ *    (publicCallingWebhookRoutes) - a step the original design left for
+ *    the tenant to configure manually and never actually told them to.
+ * 3. Store the subaccount's own sid/token/number - `placeCall` below is
+ *    unchanged, since from its perspective this still just reads a
+ *    TwilioConnection row.
+ */
+export async function connectTwilio(db: TenantDb, params: { tenantId: string; actorId: string }) {
+  assertMasterConfigured();
+  const master = { sid: env.twilio.masterAccountSid, token: env.twilio.masterAuthToken };
+
+  const subaccount = await twilioApi("POST", "Accounts.json", master.sid, master.token, { FriendlyName: `tenant:${params.tenantId}` });
+  const subSid = String(subaccount.sid);
+  const subToken = String(subaccount.auth_token);
+
+  const available = (await twilioApi(
+    "GET",
+    `Accounts/${subSid}/AvailablePhoneNumbers/US/Local.json?VoiceEnabled=true&Limit=1`,
+    subSid,
+    subToken,
+  )) as { available_phone_numbers?: { phone_number: string }[] };
+  const candidate = available.available_phone_numbers?.[0];
+  if (!candidate) {
+    throw new Error("No phone numbers are currently available to provision - try again shortly.");
+  }
+
+  const purchased = await twilioApi("POST", `Accounts/${subSid}/IncomingPhoneNumbers.json`, subSid, subToken, {
+    PhoneNumber: candidate.phone_number,
+    StatusCallback: `${brand.url}/public/calling/status/${params.tenantId}`,
+    // A real deployment needs a reachable TwiML URL to say what an
+    // inbound/answered call actually does - not built here, see
+    // docs/ROADMAP.md (same documented gap as placeCall's `Url` below).
+    VoiceUrl: "http://demo.twilio.com/docs/voice.xml",
+  });
+
+  const connection = await db.twilioConnection.upsert({
+    where: { tenantId: params.tenantId },
+    create: {
+      tenantId: params.tenantId,
+      accountSid: subSid,
+      authTokenEnc: encryptSecret(subToken),
+      fromNumber: candidate.phone_number,
+      phoneNumberSid: String(purchased.sid),
+    },
+    update: {
+      accountSid: subSid,
+      authTokenEnc: encryptSecret(subToken),
+      fromNumber: candidate.phone_number,
+      phoneNumberSid: String(purchased.sid),
+    },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: "USER",
+    actorId: params.actorId,
+    action: "twilio.connect",
+    after: { fromNumber: connection.fromNumber },
+  });
+
+  return { fromNumber: connection.fromNumber, createdAt: connection.createdAt };
+}
+
+export async function getTwilioConnection(db: TenantDb, tenantId: string) {
+  const connection = await db.twilioConnection.findUnique({ where: { tenantId } });
+  if (!connection) return { connected: false as const };
+  // No accountSid in the response either, now that it's an
+  // auto-provisioned subaccount the tenant never set up - the phone
+  // number is the only thing meaningful to show them.
+  return { connected: true as const, fromNumber: connection.fromNumber };
+}
+
+/** Best-effort releases the provisioned number and closes the Twilio
+ * subaccount (so the operator isn't billed for an orphaned number) before
+ * removing the local row - but removes the local row regardless of
+ * whether the Twilio-side cleanup succeeds, so a tenant disconnecting
+ * calling is never blocked by a flaky Twilio API call. */
+export async function disconnectTwilio(db: TenantDb, params: { tenantId: string; actorId: string }) {
+  const connection = await db.twilioConnection.findUnique({ where: { tenantId: params.tenantId } });
+  if (!connection) return { ok: true as const };
+
+  try {
+    const authToken = decryptSecret(connection.authTokenEnc);
+    await twilioApi(
+      "DELETE",
+      `Accounts/${connection.accountSid}/IncomingPhoneNumbers/${connection.phoneNumberSid}.json`,
+      connection.accountSid,
+      authToken,
+    );
+    // Closing a subaccount is done AS the parent (master) account, not the
+    // subaccount itself - Twilio doesn't let a subaccount close itself.
+    if (env.twilio.masterAccountSid && env.twilio.masterAuthToken) {
+      await twilioApi("POST", `Accounts/${connection.accountSid}.json`, env.twilio.masterAccountSid, env.twilio.masterAuthToken, {
+        Status: "closed",
+      });
+    }
+  } catch {
+    // Swallow - cleanup is best-effort, see doc comment above.
+  }
+
+  await db.twilioConnection.delete({ where: { id: connection.id } });
+  await recordAudit(db, { tenantId: params.tenantId, actorType: "USER", actorId: params.actorId, action: "twilio.disconnect" });
+  return { ok: true as const };
+}
+
+export async function getMyCallingNumber(db: TenantDb, params: { tenantId: string; userId: string }) {
+  const user = await db.user.findFirstOrThrow({ where: { id: params.userId, tenantId: params.tenantId } });
+  return { callForwardingNumber: user.callForwardingNumber };
+}
+
+export async function setMyCallingNumber(
+  db: TenantDb,
+  params: { tenantId: string; userId: string; callForwardingNumber: string | null },
+) {
+  const user = await db.user.update({
+    where: { id: params.userId },
+    data: { callForwardingNumber: params.callForwardingNumber },
+  });
+  return { callForwardingNumber: user.callForwardingNumber };
+}
+
+/** The TwiML Twilio fetches once the REP's leg (see placeCall) answers -
+ * bridges to the record's own number, with the tenant's Twilio number as
+ * caller ID so the person being called sees the business's number, not
+ * the rep's personal one. XML-escaped since a phone number is untrusted
+ * input by the time it reaches here in principle, even though in
+ * practice it's always digits/+ from this app's own stored CallActivity. */
+export function renderBridgeTwiml(toNumber: string, callerId: string): string {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Dial callerId="${esc(callerId)}">${esc(toNumber)}</Dial></Response>`;
+}
+
+/**
+ * Real click-to-call: dials the REP's own phone first (`callForwardingNumber`),
+ * and only once they pick up does Twilio fetch `Url` below to learn what
+ * to do next - which bridges to the record's number via `renderBridgeTwiml`,
+ * served by `publicCallingWebhookRoutes`'s `/public/calling/voice/...`.
+ * This is the same two-leg "ring the agent, then connect" pattern every
+ * real calling product (HubSpot included) uses for click-to-call that
+ * doesn't require a browser-based softphone SDK. Needs a real, funded
+ * Twilio (sub)account + a Twilio-verified `fromNumber` to exercise fully
+ * end to end; cleanly rejects with TwilioNotConnectedError/
+ * AgentPhoneNotSetError when either half of what it needs is missing
+ * (the boundary that IS fully testable without real credentials), and
+ * logs a CallActivity row regardless of outcome - never a silent no-op.
+ */
+export async function placeCall(
+  db: TenantDb,
+  params: { tenantId: string; toNumber: string; recordId?: string; actorId: string },
+) {
+  const connection = await db.twilioConnection.findUnique({ where: { tenantId: params.tenantId } });
+  if (!connection) {
+    throw new TwilioNotConnectedError("Twilio is not connected for this tenant - connect it from Settings first.");
+  }
+
+  const agent = await db.user.findFirstOrThrow({ where: { id: params.actorId, tenantId: params.tenantId } });
+  if (!agent.callForwardingNumber) {
+    throw new AgentPhoneNotSetError("Set your own phone number under Calling first - that's what rings before connecting you.");
+  }
+
+  const call = await db.callActivity.create({
+    data: {
+      tenantId: params.tenantId,
+      recordId: params.recordId,
+      direction: "OUTBOUND",
+      fromNumber: connection.fromNumber,
+      toNumber: params.toNumber,
+      status: "QUEUED",
+      createdBy: params.actorId,
+    },
+  });
+
+  try {
+    const authToken = decryptSecret(connection.authTokenEnc);
+    const json = await twilioApi("POST", `Accounts/${connection.accountSid}/Calls.json`, connection.accountSid, authToken, {
+      // Rings the rep's own phone first - the customer's number is never
+      // dialed directly by this request at all; it only gets dialed once
+      // the rep answers and Twilio fetches `Url` below.
+      To: agent.callForwardingNumber,
+      From: connection.fromNumber,
+      Url: `${brand.url}/public/calling/voice/${params.tenantId}/${call.id}`,
+    });
+
+    return db.callActivity.update({ where: { id: call.id }, data: { status: "RINGING", externalCallSid: String(json.sid) } });
+  } catch (err) {
+    const updated = await db.callActivity.update({ where: { id: call.id }, data: { status: "FAILED" } });
+    await recordAudit(db, {
+      tenantId: params.tenantId,
+      actorType: "USER",
+      actorId: params.actorId,
+      action: "call.failed",
+      recordId: call.id,
+      after: { error: err instanceof Error ? err.message : String(err) },
+    });
+    return updated;
+  }
+}
+
+export async function listCallActivities(db: TenantDb, tenantId: string, recordId?: string) {
+  return db.callActivity.findMany({
+    where: { tenantId, ...(recordId ? { recordId } : {}) },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+/** Twilio signs every status-callback request with X-Twilio-Signature:
+ * base64(HMAC-SHA1(authToken, url + sorted-concatenated-params)) - the
+ * real, documented algorithm, verified here with the tenant's own stored
+ * authToken rather than trusting the callback's own claimed tenant.
+ * Untestable live without a real Twilio account to receive a callback
+ * from, but correct per Twilio's own published spec. */
+export function verifyTwilioSignature(authToken: string, url: string, params: Record<string, string>, signature: string): boolean {
+  const data = Object.keys(params)
+    .sort()
+    .reduce((acc, key) => acc + key + params[key], url);
+  const expected = createHmac("sha1", authToken).update(data, "utf8").digest("base64");
+  return expected === signature;
+}
+
+export async function recordCallStatusWebhook(
+  db: TenantDb,
+  params: { tenantId: string; callSid: string; status: string; durationSeconds?: number; recordingUrl?: string },
+) {
+  const call = await db.callActivity.findFirst({ where: { tenantId: params.tenantId, externalCallSid: params.callSid } });
+  if (!call) return;
+
+  const statusMap: Record<string, CallStatus> = {
+    completed: "COMPLETED",
+    failed: "FAILED",
+    busy: "FAILED",
+    "no-answer": "NO_ANSWER",
+    ringing: "RINGING",
+    "in-progress": "IN_PROGRESS",
+  };
+
+  await db.callActivity.update({
+    where: { id: call.id },
+    data: {
+      status: statusMap[params.status] ?? "COMPLETED",
+      durationSeconds: params.durationSeconds,
+      recordingUrl: params.recordingUrl,
+    },
+  });
+}

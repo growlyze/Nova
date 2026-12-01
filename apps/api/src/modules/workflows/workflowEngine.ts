@@ -1,0 +1,371 @@
+import type { TenantDb } from "@nova/db";
+import type { ActorType, WorkflowAction as WorkflowActionRow } from "@prisma/client";
+import { recordAudit } from "../audit/auditService.js";
+import { createRecord, updateRecord } from "../records/recordsService.js";
+import { createAssociation } from "../associations/associationsService.js";
+import { renderTemplate, sendEmail } from "../email/emailSender.js";
+import { dispatchWebhookEvent, type PublicWebhookEvent } from "../webhooks/webhookDispatchService.js";
+import { matchesCondition, type FilterCondition } from "../../lib/conditionMatching.js";
+import { assertPublicHttpUrl } from "../../lib/urlSafety.js";
+import { safeFetch } from "../../lib/safeFetch.js";
+import { runSandboxedCode } from "../../lib/sandboxedCodeRunner.js";
+
+export type TriggerEvent = "record_created" | "property_changed" | "association_created";
+
+/** Bridges this engine's internal trigger names to the public webhook event
+ * names a tenant subscribes to - kept distinct so the public API surface
+ * doesn't have to change if internal trigger naming ever does. */
+const WEBHOOK_EVENT_MAP: Record<TriggerEvent, PublicWebhookEvent> = {
+  record_created: "record.created",
+  property_changed: "record.updated",
+  association_created: "association.created",
+};
+
+/** Hard ceiling on cascades (workflow A updates a record, which fires workflow
+ * B, which updates another record, ...). This is a safety net, not real cycle
+ * detection - see docs/ROADMAP.md. */
+const MAX_TRIGGER_DEPTH = 5;
+
+export interface TriggerContext {
+  tenantId: string;
+  objectTypeId: string;
+  recordId: string;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  actorType: ActorType;
+  actorId: string;
+}
+
+interface PropertyChangedTriggerConfig {
+  propertyName?: string;
+  toValue?: unknown;
+}
+
+function matchesTriggerConfig(
+  event: TriggerEvent,
+  triggerConfig: unknown,
+  ctx: TriggerContext,
+): boolean {
+  if (event !== "property_changed") return true;
+  const config = (triggerConfig ?? {}) as PropertyChangedTriggerConfig;
+  if (!config.propertyName) return true; // no filter configured -> any property change matches
+  const before = ctx.before?.[config.propertyName];
+  const after = ctx.after?.[config.propertyName];
+  if (before === after) return false; // the property this trigger cares about didn't change
+  if (config.toValue !== undefined && after !== config.toValue) return false;
+  return true;
+}
+
+interface ScopeConfig {
+  target?: "self" | "associated";
+  label?: string;
+}
+
+/**
+ * Resolves which record(s) an action applies to from its REQUIRED scopeConfig.
+ * There is no "all associated records" default - "associated" always names an
+ * explicit label, or this throws. This is the direct fix for the HubSpot
+ * lifecycle-stage bug documented in docs/ARCHITECTURE.md.
+ */
+async function resolveTargetRecordIds(
+  db: TenantDb,
+  ctx: TriggerContext,
+  scopeConfig: unknown,
+): Promise<string[]> {
+  const scope = (scopeConfig ?? {}) as ScopeConfig;
+  const target = scope.target ?? "self";
+
+  if (target === "self") return [ctx.recordId];
+
+  if (target === "associated") {
+    if (!scope.label) {
+      throw new Error('scopeConfig.target "associated" requires an explicit "label"');
+    }
+    const associations = await db.association.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        label: scope.label,
+        OR: [{ fromRecordId: ctx.recordId }, { toRecordId: ctx.recordId }],
+      },
+    });
+    return associations.map((a) => (a.fromRecordId === ctx.recordId ? a.toRecordId : a.fromRecordId));
+  }
+
+  throw new Error(`Unknown scopeConfig.target "${target}"`);
+}
+
+/**
+ * If/then gate (added 2026-11-30): an action with no `condition` runs
+ * unconditionally, exactly as before this existed. When set, it's checked
+ * against the triggering record's CURRENT properties fetched fresh from
+ * the DB - not `ctx.after`, which is only the full property set for
+ * record_created/property_changed and just `{label, toRecordId}` for
+ * association_created. Fetching fresh is correct for all three triggers
+ * and reflects anything an earlier action in the same run already wrote.
+ */
+async function actionConditionMatches(db: TenantDb, action: WorkflowActionRow, ctx: TriggerContext): Promise<boolean> {
+  if (!action.condition) return true;
+  const record = await db.crmRecord.findUnique({ where: { id: ctx.recordId } });
+  if (!record) return false;
+  return matchesCondition(record.properties as Record<string, unknown>, action.condition as unknown as FilterCondition);
+}
+
+async function runAction(
+  db: TenantDb,
+  action: WorkflowActionRow,
+  ctx: TriggerContext,
+  depth: number,
+): Promise<void> {
+  switch (action.actionType) {
+    case "update_property": {
+      const config = action.config as { propertyName?: string; value?: unknown };
+      if (!config.propertyName) throw new Error('update_property action is missing "propertyName"');
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const targetId of targetIds) {
+        await updateRecord(db, {
+          tenantId: ctx.tenantId,
+          recordId: targetId,
+          properties: { [config.propertyName]: config.value },
+          actorType: "SYSTEM",
+          actorId: `workflow-action:${action.id}`,
+          triggerChainDepth: depth + 1,
+        });
+      }
+      return;
+    }
+    case "create_record": {
+      const config = action.config as { objectTypeName?: string; properties?: Record<string, unknown> };
+      if (!config.objectTypeName || !config.properties) {
+        throw new Error('create_record action requires "objectTypeName" and "properties"');
+      }
+      const objectType = await db.objectTypeDefinition.findUniqueOrThrow({
+        where: { tenantId_name: { tenantId: ctx.tenantId, name: config.objectTypeName } },
+      });
+      const created = await createRecord(db, {
+        tenantId: ctx.tenantId,
+        objectTypeId: objectType.id,
+        properties: config.properties,
+        actorType: "SYSTEM",
+        actorId: `workflow-action:${action.id}`,
+        triggerChainDepth: depth + 1,
+      });
+
+      // scopeConfig.target "associated" also links the new record back to
+      // the triggering record under that label - "self" creates it unlinked.
+      const scope = (action.scopeConfig ?? {}) as ScopeConfig;
+      if (scope.target === "associated") {
+        if (!scope.label) throw new Error('scopeConfig.target "associated" requires an explicit "label"');
+        const triggerObjectType = await db.objectTypeDefinition.findUniqueOrThrow({ where: { id: ctx.objectTypeId } });
+        await createAssociation(db, {
+          tenantId: ctx.tenantId,
+          fromRecordId: ctx.recordId,
+          toRecordId: created.id,
+          fromObjectType: triggerObjectType.name,
+          toObjectType: config.objectTypeName,
+          label: scope.label,
+          actorType: "SYSTEM",
+          actorId: `workflow-action:${action.id}`,
+        });
+      }
+      return;
+    }
+
+    case "create_association": {
+      const config = action.config as { toRecordId?: string; toObjectType?: string; label?: string };
+      if (!config.toRecordId || !config.toObjectType || !config.label) {
+        throw new Error('create_association action requires "toRecordId", "toObjectType", and "label"');
+      }
+      const triggerObjectType = await db.objectTypeDefinition.findUniqueOrThrow({ where: { id: ctx.objectTypeId } });
+      const fromIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const fromRecordId of fromIds) {
+        await createAssociation(db, {
+          tenantId: ctx.tenantId,
+          fromRecordId,
+          toRecordId: config.toRecordId,
+          fromObjectType: triggerObjectType.name,
+          toObjectType: config.toObjectType,
+          label: config.label,
+          actorType: "SYSTEM",
+          actorId: `workflow-action:${action.id}`,
+        });
+      }
+      return;
+    }
+
+    case "send_email": {
+      const config = action.config as { subject?: string; body?: string };
+      if (!config.subject || !config.body) {
+        throw new Error('send_email action requires "subject" and "body"');
+      }
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const targetId of targetIds) {
+        const record = await db.crmRecord.findUniqueOrThrow({ where: { id: targetId } });
+        const properties = record.properties as Record<string, unknown>;
+        const toAddress = properties.email;
+        if (typeof toAddress !== "string" || !toAddress) {
+          throw new Error(`Record ${targetId} has no "email" property to send to`);
+        }
+        await sendEmail(db, {
+          tenantId: ctx.tenantId,
+          toAddress,
+          subject: renderTemplate(config.subject, properties),
+          body: renderTemplate(config.body, properties),
+          recordId: targetId,
+        });
+      }
+      return;
+    }
+
+    case "call_webhook": {
+      const config = action.config as { url?: string; extraPayload?: Record<string, unknown> };
+      if (!config.url) throw new Error('call_webhook action is missing "url"');
+      assertPublicHttpUrl(config.url);
+
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const targetId of targetIds) {
+        const record = await db.crmRecord.findUniqueOrThrow({ where: { id: targetId } });
+        const body = JSON.stringify({
+          objectType: ctx.objectTypeId,
+          recordId: record.id,
+          properties: record.properties,
+          ...config.extraPayload,
+        });
+        // safeFetch (lib/safeFetch.ts) both re-validates at the exact
+        // moment of connecting - closing assertPublicHttpUrl's documented
+        // DNS-rebinding gap - and carries its own timeout: this action
+        // runs inside the same db transaction as the record mutation that
+        // triggered it, which has its own ~5s timeout, and an
+        // unresponsive endpoint used to blow that and fail the entire
+        // transaction, not just this action, before that timeout existed.
+        const res = await safeFetch(config.url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+        });
+        if (!res.ok) {
+          throw new Error(`call_webhook to ${config.url} failed with status ${res.status}`);
+        }
+      }
+      return;
+    }
+
+    case "run_code": {
+      const config = action.config as { code?: string; timeoutMs?: number };
+      if (!config.code) throw new Error('run_code action is missing "code"');
+
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const targetId of targetIds) {
+        const record = await db.crmRecord.findUniqueOrThrow({ where: { id: targetId } });
+        const updates = await runSandboxedCode({
+          code: config.code,
+          properties: record.properties as Record<string, unknown>,
+          timeoutMs: config.timeoutMs,
+        });
+        if (Object.keys(updates).length === 0) continue;
+        await updateRecord(db, {
+          tenantId: ctx.tenantId,
+          recordId: targetId,
+          properties: updates,
+          actorType: "SYSTEM",
+          actorId: `workflow-action:${action.id}`,
+          triggerChainDepth: depth + 1,
+        });
+      }
+      return;
+    }
+
+    default:
+      throw new Error(`Unknown action type "${action.actionType}"`);
+  }
+}
+
+/**
+ * Finds every active workflow matching this event on this object type, and
+ * runs each one's actions in order. Called from inside the same transaction
+ * as the mutation that triggered it (records/associations services), so a
+ * workflow side effect can never be partially applied if the transaction
+ * rolls back.
+ */
+export async function evaluateTriggers(
+  db: TenantDb,
+  event: TriggerEvent,
+  ctx: TriggerContext,
+  depth = 0,
+): Promise<void> {
+  if (depth >= MAX_TRIGGER_DEPTH) {
+    await recordAudit(db, {
+      tenantId: ctx.tenantId,
+      actorType: "SYSTEM",
+      actorId: "workflow-engine",
+      action: "workflow.max_depth_exceeded",
+      objectType: ctx.objectTypeId,
+      recordId: ctx.recordId,
+      after: { event, depth },
+    });
+    return;
+  }
+
+  const objectType = await db.objectTypeDefinition.findUniqueOrThrow({ where: { id: ctx.objectTypeId } });
+
+  await dispatchWebhookEvent(db, {
+    tenantId: ctx.tenantId,
+    eventType: WEBHOOK_EVENT_MAP[event],
+    payload: {
+      objectType: objectType.name,
+      recordId: ctx.recordId,
+      before: ctx.before,
+      after: ctx.after,
+    },
+  });
+
+  const workflows = await db.workflowDefinition.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      triggerObjectType: objectType.name,
+      triggerEvent: event,
+      isActive: true,
+    },
+    include: { actions: { orderBy: { order: "asc" } } },
+  });
+
+  for (const workflow of workflows) {
+    if (!matchesTriggerConfig(event, workflow.triggerConfig, ctx)) continue;
+
+    for (const action of workflow.actions) {
+      try {
+        if (!(await actionConditionMatches(db, action, ctx))) {
+          await recordAudit(db, {
+            tenantId: ctx.tenantId,
+            actorType: "SYSTEM",
+            actorId: `workflow:${workflow.id}`,
+            action: "workflow.action.skipped",
+            objectType: ctx.objectTypeId,
+            recordId: ctx.recordId,
+            after: { actionType: action.actionType, condition: action.condition },
+          });
+          continue;
+        }
+        await runAction(db, action, ctx, depth);
+        await recordAudit(db, {
+          tenantId: ctx.tenantId,
+          actorType: "SYSTEM",
+          actorId: `workflow:${workflow.id}`,
+          action: `workflow.action.${action.actionType}`,
+          objectType: ctx.objectTypeId,
+          recordId: ctx.recordId,
+          after: { config: action.config, scopeConfig: action.scopeConfig },
+        });
+      } catch (err) {
+        await recordAudit(db, {
+          tenantId: ctx.tenantId,
+          actorType: "SYSTEM",
+          actorId: `workflow:${workflow.id}`,
+          action: "workflow.action.failed",
+          objectType: ctx.objectTypeId,
+          recordId: ctx.recordId,
+          after: { actionType: action.actionType, error: err instanceof Error ? err.message : String(err) },
+        });
+      }
+    }
+  }
+}

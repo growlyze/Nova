@@ -1,0 +1,242 @@
+import type { TenantDb } from "@nova/db";
+import type { ActorType } from "@prisma/client";
+import { recordAudit } from "../audit/auditService.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { updateRecord } from "../records/recordsService.js";
+
+/**
+ * Pipeline stage is just a regular property ("stage_id") on the record, like
+ * any custom property - no special CrmRecord column. Creating a pipeline for
+ * an object type seeds "pipeline_id"/"stage_id" PropertyDefinitions (if they
+ * don't already exist) so every existing validation/audit path covers stage
+ * changes for free.
+ */
+async function ensurePipelineProperties(db: TenantDb, tenantId: string, objectTypeId: string) {
+  for (const [name, label] of [
+    ["pipeline_id", "Pipeline"],
+    ["stage_id", "Stage"],
+  ] as const) {
+    const existing = await db.propertyDefinition.findUnique({
+      where: { objectTypeId_name: { objectTypeId, name } },
+    });
+    if (!existing) {
+      await db.propertyDefinition.create({
+        data: { tenantId, objectTypeId, name, label, fieldType: "TEXT" },
+      });
+    }
+  }
+}
+
+export async function createPipeline(
+  db: TenantDb,
+  params: { tenantId: string; objectTypeName: string; name: string; isDefault?: boolean; actorType: ActorType; actorId: string },
+) {
+  const objectType = await getObjectTypeByName(db, params.tenantId, params.objectTypeName);
+  await ensurePipelineProperties(db, params.tenantId, objectType.id);
+
+  const pipeline = await db.pipeline.create({
+    data: {
+      tenantId: params.tenantId,
+      objectType: params.objectTypeName,
+      name: params.name,
+      isDefault: params.isDefault ?? false,
+    },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "pipeline.create",
+    recordId: pipeline.id,
+    after: { name: params.name, objectType: params.objectTypeName },
+  });
+
+  return pipeline;
+}
+
+export async function addStage(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    pipelineId: string;
+    name: string;
+    order: number;
+    probability?: number;
+    isClosedWon?: boolean;
+    isClosedLost?: boolean;
+  },
+) {
+  return db.pipelineStage.create({
+    data: {
+      pipelineId: params.pipelineId,
+      name: params.name,
+      order: params.order,
+      probability: params.probability ?? 0,
+      isClosedWon: params.isClosedWon ?? false,
+      isClosedLost: params.isClosedLost ?? false,
+    },
+  });
+}
+
+export async function listPipelines(db: TenantDb, tenantId: string, objectTypeName?: string) {
+  return db.pipeline.findMany({
+    where: { tenantId, ...(objectTypeName ? { objectType: objectTypeName } : {}) },
+    include: { stages: { orderBy: { order: "asc" } } },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
+/**
+ * Live-computed pipeline report: per-stage record count, summed value of a
+ * numeric property (defaults to "amount"), and that sum weighted by the
+ * stage's `probability` - the field every stage has carried since pipelines
+ * shipped, but that nothing actually read until this. Computed on demand
+ * from the real records, same "never a stale cached counter" philosophy as
+ * rollups (see rollupsService.ts) - correct under concurrent writes at the
+ * cost of a query per stage, acceptable at CRM-dashboard scale.
+ */
+export async function getPipelineReport(
+  db: TenantDb,
+  params: { tenantId: string; pipelineId: string; valueProperty?: string },
+) {
+  const pipeline = await db.pipeline.findFirstOrThrow({
+    where: { id: params.pipelineId, tenantId: params.tenantId },
+    include: { stages: { orderBy: { order: "asc" } } },
+  });
+  const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
+  const valueProperty = params.valueProperty ?? "amount";
+
+  const stages = [];
+  let totalCount = 0;
+  let totalValue = 0;
+  let totalWeightedValue = 0;
+
+  for (const stage of pipeline.stages) {
+    const records = await db.crmRecord.findMany({
+      where: {
+        tenantId: params.tenantId,
+        objectTypeId: objectType.id,
+        properties: { path: ["stage_id"], equals: stage.id },
+      },
+    });
+
+    let stageValue = 0;
+    for (const record of records) {
+      const raw = (record.properties as Record<string, unknown>)[valueProperty];
+      const num = typeof raw === "number" ? raw : Number(raw);
+      if (Number.isFinite(num)) stageValue += num;
+    }
+    const weightedValue = stageValue * stage.probability;
+
+    stages.push({
+      stageId: stage.id,
+      name: stage.name,
+      count: records.length,
+      totalValue: stageValue,
+      weightedValue,
+      probability: stage.probability,
+      isClosedWon: stage.isClosedWon,
+      isClosedLost: stage.isClosedLost,
+    });
+
+    totalCount += records.length;
+    totalValue += stageValue;
+    totalWeightedValue += weightedValue;
+  }
+
+  return {
+    pipelineId: pipeline.id,
+    pipelineName: pipeline.name,
+    valueProperty,
+    stages,
+    totalCount,
+    totalValue,
+    totalWeightedValue,
+  };
+}
+
+/**
+ * Deal forecasting: the same weighted-value math getPipelineReport already
+ * does (stageValue * stage.probability), just bucketed by month-of-
+ * close_date instead of by stage - same per-stage record query, same
+ * live-computed-not-cached philosophy as every other report in this app.
+ * Closed-lost deals are excluded (they don't forecast future revenue);
+ * closed-won deals count at their full value (weight 1), not their
+ * stage's probability, which would otherwise undercount already-won
+ * revenue sitting in a 100%-probability stage.
+ */
+export async function getForecastReport(
+  db: TenantDb,
+  params: { tenantId: string; pipelineId: string; valueProperty?: string },
+) {
+  const pipeline = await db.pipeline.findFirstOrThrow({
+    where: { id: params.pipelineId, tenantId: params.tenantId },
+    include: { stages: { orderBy: { order: "asc" } } },
+  });
+  const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
+  const valueProperty = params.valueProperty ?? "amount";
+
+  const buckets = new Map<string, { month: string; totalValue: number; weightedValue: number; count: number }>();
+
+  for (const stage of pipeline.stages) {
+    if (stage.isClosedLost) continue;
+    const records = await db.crmRecord.findMany({
+      where: { tenantId: params.tenantId, objectTypeId: objectType.id, properties: { path: ["stage_id"], equals: stage.id } },
+    });
+    const weight = stage.isClosedWon ? 1 : stage.probability;
+
+    for (const record of records) {
+      const props = record.properties as Record<string, unknown>;
+      if (!props.close_date) continue;
+      const closeDate = new Date(String(props.close_date));
+      if (Number.isNaN(closeDate.getTime())) continue;
+      const month = `${closeDate.getUTCFullYear()}-${String(closeDate.getUTCMonth() + 1).padStart(2, "0")}`;
+
+      const raw = props[valueProperty];
+      const num = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(num)) continue;
+
+      const bucket = buckets.get(month) ?? { month, totalValue: 0, weightedValue: 0, count: 0 };
+      bucket.totalValue += num;
+      bucket.weightedValue += num * weight;
+      bucket.count += 1;
+      buckets.set(month, bucket);
+    }
+  }
+
+  return {
+    pipelineId: pipeline.id,
+    pipelineName: pipeline.name,
+    valueProperty,
+    months: Array.from(buckets.values()).sort((a, b) => a.month.localeCompare(b.month)),
+  };
+}
+
+/** Validates the stage actually belongs to a pipeline for this record's
+ * object type before delegating to the generic property-update path - a
+ * safety check the plain PATCH /records endpoint doesn't have. */
+export async function moveRecordToStage(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    objectTypeName: string;
+    recordId: string;
+    stageId: string;
+    actorType: ActorType;
+    actorId: string;
+  },
+) {
+  const stage = await db.pipelineStage.findFirstOrThrow({
+    where: { id: params.stageId, pipeline: { tenantId: params.tenantId, objectType: params.objectTypeName } },
+    include: { pipeline: true },
+  });
+
+  return updateRecord(db, {
+    tenantId: params.tenantId,
+    recordId: params.recordId,
+    properties: { pipeline_id: stage.pipelineId, stage_id: stage.id },
+    actorType: params.actorType,
+    actorId: params.actorId,
+  });
+}

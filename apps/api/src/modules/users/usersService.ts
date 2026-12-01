@@ -1,0 +1,152 @@
+import jwt from "jsonwebtoken";
+import type { TenantDb } from "@nova/db";
+import { env, brand } from "@nova/config";
+import { recordAudit } from "../audit/auditService.js";
+import { sendEmail } from "../email/emailSender.js";
+
+export class UserAlreadyExistsError extends Error {}
+export class InvalidInviteError extends Error {}
+export class LastOwnerError extends Error {}
+
+const INVITE_PURPOSE = "user_invite";
+interface InviteClaims {
+  tenantId: string;
+  tenantName: string;
+  email: string;
+  name: string;
+  role: string;
+  purpose: typeof INVITE_PURPOSE;
+}
+
+export async function listUsers(db: TenantDb, tenantId: string) {
+  return db.user.findMany({
+    where: { tenantId },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      role: true,
+      createdAt: true,
+      permissionSetId: true,
+      permissionSet: { select: { id: true, name: true } },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
+/**
+ * Invites carry identity the same way the Calendar OAuth callback does: a
+ * signed, purpose-tagged JWT (here 7 days, since a person may not open the
+ * email right away) rather than a persisted invite row - accept-invite just
+ * verifies the token and creates the User directly, so there is nothing to
+ * clean up if it's never accepted.
+ */
+export async function inviteUser(
+  db: TenantDb,
+  params: { tenantId: string; tenantName: string; email: string; name: string; role: string; actorId: string },
+) {
+  const existing = await db.user.findUnique({
+    where: { tenantId_email: { tenantId: params.tenantId, email: params.email } },
+  });
+  if (existing) {
+    throw new UserAlreadyExistsError(`${params.email} is already a member of this tenant`);
+  }
+
+  if (!env.jwtSecret) throw new Error("JWT_SECRET is not set");
+  const claims: InviteClaims = {
+    tenantId: params.tenantId,
+    tenantName: params.tenantName,
+    email: params.email,
+    name: params.name,
+    role: params.role,
+    purpose: INVITE_PURPOSE,
+  };
+  const token = jwt.sign(claims, env.jwtSecret, { expiresIn: "7d" });
+  const acceptUrl = `${brand.url}/accept-invite?token=${encodeURIComponent(token)}`;
+
+  await sendEmail(db, {
+    tenantId: params.tenantId,
+    toAddress: params.email,
+    subject: `You're invited to join ${params.tenantName} on ${brand.name}`,
+    body: `${params.name}, you've been invited to join ${params.tenantName} on ${brand.name} as a ${params.role}.\n\nAccept your invite: ${acceptUrl}\n\nThis link expires in 7 days.`,
+    category: "transactional",
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: "USER",
+    actorId: params.actorId,
+    action: "user.invite",
+    after: { email: params.email, role: params.role },
+  });
+
+  return { ok: true as const };
+}
+
+export function verifyInviteToken(token: string): InviteClaims {
+  if (!env.jwtSecret) throw new Error("JWT_SECRET is not set");
+  let claims: InviteClaims;
+  try {
+    claims = jwt.verify(token, env.jwtSecret) as InviteClaims;
+  } catch {
+    throw new InvalidInviteError("This invite link is invalid or has expired");
+  }
+  if (claims.purpose !== INVITE_PURPOSE) {
+    throw new InvalidInviteError("This invite link is invalid or has expired");
+  }
+  return claims;
+}
+
+/**
+ * A tenant can otherwise demote or remove its only owner via the API and
+ * lock itself out of Settings/Billing, recoverable only with direct
+ * database access (hit once during this app's own testing). Only matters
+ * when the target user currently IS the tenant's last owner - a no-op
+ * check for every other user, and never blocks an owner from changing
+ * their own non-owner-affecting settings.
+ */
+async function assertNotLastOwner(db: TenantDb, params: { tenantId: string; userId: string; currentRole: string }) {
+  if (params.currentRole !== "owner") return;
+  const ownerCount = await db.user.count({ where: { tenantId: params.tenantId, role: "owner" } });
+  if (ownerCount <= 1) {
+    throw new LastOwnerError("Cannot remove or demote the only owner of this tenant - promote another user to owner first.");
+  }
+}
+
+export async function updateUserRole(
+  db: TenantDb,
+  params: { tenantId: string; userId: string; role?: string; permissionSetId?: string | null },
+) {
+  const existing = await db.user.findFirstOrThrow({ where: { id: params.userId, tenantId: params.tenantId } });
+  if (params.role !== undefined && params.role !== "owner") {
+    await assertNotLastOwner(db, { tenantId: params.tenantId, userId: params.userId, currentRole: existing.role });
+  }
+  if (params.permissionSetId) {
+    // Defense in depth against cross-tenant assignment, on top of RLS -
+    // same pattern as every other "does this id belong to this tenant"
+    // check in the codebase.
+    await db.permissionSet.findFirstOrThrow({ where: { id: params.permissionSetId, tenantId: params.tenantId } });
+  }
+  return db.user.update({
+    where: { id: params.userId },
+    data: {
+      role: params.role,
+      permissionSetId: params.permissionSetId === undefined ? undefined : params.permissionSetId,
+    },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      role: true,
+      createdAt: true,
+      permissionSetId: true,
+      permissionSet: { select: { id: true, name: true } },
+    },
+  });
+}
+
+export async function removeUser(db: TenantDb, params: { tenantId: string; userId: string }) {
+  const existing = await db.user.findFirstOrThrow({ where: { id: params.userId, tenantId: params.tenantId } });
+  await assertNotLastOwner(db, { tenantId: params.tenantId, userId: params.userId, currentRole: existing.role });
+  await db.user.delete({ where: { id: params.userId } });
+}

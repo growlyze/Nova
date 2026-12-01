@@ -1,0 +1,1130 @@
+const TOKEN_KEY = "nova_token";
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const headers = new Headers(options.headers);
+  // Only when there's an actual body - Fastify's JSON body parser rejects
+  // an empty body under `Content-Type: application/json` (found live:
+  // a bodyless POST like connectTwilio's "Enable calling" button failed
+  // with "Body cannot be empty when content-type is set to
+  // 'application/json'" before this fix).
+  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const res = await fetch(`/api${path}`, { ...options, headers });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(body.error ?? `Request failed with ${res.status}`);
+  }
+  return body as T;
+}
+
+/** For the one pair of routes whose body/response is CSV text, not JSON -
+ * everything else in this client goes through `request()` above. */
+async function requestText(path: string, options: RequestInit = {}): Promise<string> {
+  const token = getToken();
+  const headers = new Headers(options.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const res = await fetch(`/api${path}`, { ...options, headers });
+  const text = await res.text();
+  if (!res.ok) {
+    const parsed = (() => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return null;
+      }
+    })();
+    throw new Error(parsed?.error ?? `Request failed with ${res.status}`);
+  }
+  return text;
+}
+
+/** File uploads go through here, never `request()` - a multipart body
+ * needs the browser's own auto-generated `Content-Type` (with its
+ * boundary string), which `request()` would overwrite with
+ * `application/json` since it always sets that header once any body is
+ * present. */
+async function uploadFile(file: File): Promise<{ url: string }> {
+  const token = getToken();
+  const headers = new Headers();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const formData = new FormData();
+  formData.set("file", file);
+
+  const res = await fetch("/api/uploads", { method: "POST", headers, body: formData });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(body.error ?? `Upload failed with ${res.status}`);
+  }
+  return body as { url: string };
+}
+
+export interface ImportSummaryDto {
+  created: number;
+  failed: { row: number; error: string }[];
+}
+
+export interface CrmRecordDto {
+  id: string;
+  properties: Record<string, unknown>;
+  primaryLabel: string | null;
+  visibleTeamId: string | null;
+  createdAt: string;
+}
+
+export interface PipelineStageDto {
+  id: string;
+  name: string;
+  order: number;
+  probability: number;
+  isClosedWon: boolean;
+  isClosedLost: boolean;
+}
+
+export interface PipelineDto {
+  id: string;
+  name: string;
+  objectType: string;
+  isDefault: boolean;
+  stages: PipelineStageDto[];
+}
+
+export interface PipelineReportDto {
+  pipelineId: string;
+  pipelineName: string;
+  valueProperty: string;
+  totalCount: number;
+  totalValue: number;
+  totalWeightedValue: number;
+  stages: {
+    stageId: string;
+    name: string;
+    count: number;
+    totalValue: number;
+    weightedValue: number;
+    probability: number;
+    isClosedWon: boolean;
+    isClosedLost: boolean;
+  }[];
+}
+
+export interface ForecastReportDto {
+  pipelineId: string;
+  pipelineName: string;
+  valueProperty: string;
+  months: { month: string; totalValue: number; weightedValue: number; count: number }[];
+}
+
+export interface PropertyDefinitionDto {
+  id: string;
+  name: string;
+  label: string;
+  fieldType: string;
+  isUnique?: boolean;
+  isRequired?: boolean;
+  options?: { choices?: string[] } | null;
+}
+
+export interface ObjectTypeDto {
+  id: string;
+  name: string;
+  label: string;
+  pluralLabel: string;
+  isSystem: boolean;
+  properties: PropertyDefinitionDto[];
+}
+
+export interface ReportOverviewRowDto {
+  objectTypeName: string;
+  label: string;
+  total: number;
+  createdLast7Days: number;
+  createdLast30Days: number;
+}
+
+export type PageBlockDto =
+  | { type: "heading"; text: string; level?: number }
+  | { type: "paragraph"; text: string }
+  | { type: "image"; url: string; alt?: string }
+  | { type: "button"; text: string; href: string }
+  | { type: "divider" };
+
+export interface PageAnalyticsDto {
+  pageId: string;
+  totalViews: number;
+  totalConversions: number;
+  conversionRate: number;
+  byDay: { day: string; views: number; conversions: number }[];
+}
+
+export interface AbTestDto {
+  id: string;
+  slug: string;
+  name: string;
+  variantAPageId: string;
+  variantAPage: { id: string; title: string };
+  variantBPageId: string;
+  variantBPage: { id: string; title: string };
+  trafficSplitPercentA: number;
+  ctaText: string;
+  ctaUrl: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface AbTestResultsDto {
+  testId: string;
+  variantA: { views: number; conversions: number; conversionRate: number };
+  variantB: { views: number; conversions: number; conversionRate: number };
+}
+
+export interface KnowledgeBaseArticleDto {
+  id: string;
+  slug: string;
+  title: string;
+  body: string;
+  status: "DRAFT" | "PUBLISHED";
+  publicUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PageTheme = "DEFAULT" | "DARK" | "BOLD" | "MINIMAL";
+
+export interface LandingPageDto {
+  id: string;
+  slug: string;
+  title: string;
+  metaDescription: string | null;
+  status: "DRAFT" | "PUBLISHED";
+  theme: PageTheme;
+  blocks: PageBlockDto[];
+  publicUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CalendarStatusDto = { connected: false } | { connected: true; googleEmail: string; connectedAt: string };
+
+export type AdPlatform = "GOOGLE_ADS" | "FACEBOOK_ADS" | "LINKEDIN_ADS";
+export type SocialPlatform = "FACEBOOK" | "LINKEDIN" | "TWITTER";
+
+export interface AdConnectionDto {
+  id: string;
+  platform: AdPlatform;
+  externalAccountId: string;
+  createdAt: string;
+}
+
+export interface SocialConnectionDto {
+  id: string;
+  platform: SocialPlatform;
+  externalAccountId: string;
+  createdAt: string;
+}
+
+export interface SocialPostDto {
+  id: string;
+  platform: SocialPlatform;
+  content: string;
+  scheduledAt: string;
+  status: "DRAFT" | "SCHEDULED" | "POSTED" | "FAILED";
+  externalPostId: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+export type TwilioConnectionDto = { connected: false } | { connected: true; fromNumber: string };
+
+export interface CallActivityDto {
+  id: string;
+  recordId: string | null;
+  direction: "INBOUND" | "OUTBOUND";
+  fromNumber: string;
+  toNumber: string;
+  status: "QUEUED" | "RINGING" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "NO_ANSWER";
+  durationSeconds: number | null;
+  recordingUrl: string | null;
+  createdAt: string;
+}
+
+export interface CalendarEventDto {
+  id: string;
+  summary: string;
+  start: string;
+  end: string;
+  htmlLink: string;
+}
+
+export interface PropertyBreakdownDto {
+  objectTypeName: string;
+  propertyName: string;
+  total: number;
+  breakdown: { value: string; count: number }[];
+}
+
+export interface CampaignAttributionDto {
+  campaignId: string;
+  campaignName: string;
+  byLabel: { label: string; dealCount: number; totalValue: number }[];
+  totalDeals: number;
+  totalValue: number;
+}
+
+export interface SavedReportDto {
+  id: string;
+  name: string;
+  propertyName: string;
+  objectType: { name: string; label: string };
+  createdAt: string;
+}
+
+export type DashboardTileRef = { type: "saved" | "custom"; id: string };
+
+export interface DashboardDto {
+  id: string;
+  name: string;
+  tiles: DashboardTileRef[];
+  createdAt: string;
+}
+
+export type ChartType = "BAR" | "LINE" | "PIE" | "NUMBER";
+
+export interface CustomReportBreakdownDto {
+  objectTypeName: string;
+  groupByProperty: string;
+  aggregate: "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
+  valueProperty: string | null;
+  chartType: ChartType;
+  joinObjectTypeName: string | null;
+  joinAssociationLabel: string | null;
+  breakdown: { group: string; value: number }[];
+}
+
+export interface CustomReportDto {
+  id: string;
+  name: string;
+  objectType: { name: string; label: string };
+  groupByProperty: string;
+  aggregate: "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
+  valueProperty: string | null;
+  chartType: ChartType;
+  joinObjectType: { name: string; label: string } | null;
+  joinAssociationLabel: string | null;
+  createdAt: string;
+}
+
+export type DashboardTileResultDto =
+  | (PropertyBreakdownDto & { type: "saved"; reportId: string; name: string; chartType: ChartType })
+  | (CustomReportBreakdownDto & { type: "custom"; reportId: string; name: string });
+
+export interface DashboardResultDto {
+  id: string;
+  name: string;
+  tiles: DashboardTileResultDto[];
+}
+
+export interface AttributionRowDto {
+  campaignId: string;
+  campaignName: string;
+  model: "first_touch" | "last_touch" | "linear";
+  totalValue: number;
+  dealCount: number;
+}
+
+export interface EmailSuppressionDto {
+  id: string;
+  email: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface PlaybookDto {
+  id: string;
+  title: string;
+  objectTypeName: string | null;
+  body: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SalesDocumentDto {
+  id: string;
+  title: string;
+  fileUrl: string;
+  publicUrl: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface SalesDocumentAnalyticsDto {
+  documentId: string;
+  totalViews: number;
+  views: { id: string; referrer: string | null; createdAt: string }[];
+}
+
+export interface VideoDto {
+  id: string;
+  title: string;
+  description: string | null;
+  embedUrl: string;
+  publicUrl: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface VideoAnalyticsDto {
+  videoId: string;
+  totalViews: number;
+  views: { id: string; referrer: string | null; createdAt: string }[];
+}
+
+export interface BlogPostDto {
+  id: string;
+  slug: string;
+  title: string;
+  authorName: string | null;
+  tags: string[];
+  blocks: PageBlockDto[];
+  status: "DRAFT" | "PUBLISHED";
+  publishedAt: string | null;
+  publicUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DuplicateGroupDto {
+  value: string;
+  records: { id: string; primaryLabel: string | null; properties: Record<string, unknown>; createdAt: string }[];
+}
+
+export interface ConversationMessageDto {
+  id: string;
+  conversationId: string;
+  senderType: "VISITOR" | "AGENT";
+  senderId: string | null;
+  body: string;
+  createdAt: string;
+}
+
+export interface ConversationDto {
+  id: string;
+  visitorName: string | null;
+  visitorEmail: string | null;
+  status: "OPEN" | "CLOSED";
+  assignedToUserId: string | null;
+  lastMessageAt: string;
+  createdAt: string;
+  lastMessage: ConversationMessageDto | null;
+}
+
+export type SurveyQuestionType = "text" | "rating" | "choice";
+
+export interface SurveyQuestionDto {
+  id: string;
+  text: string;
+  type: SurveyQuestionType;
+  choices?: string[];
+}
+
+export interface SurveyDto {
+  id: string;
+  name: string;
+  questions: SurveyQuestionDto[];
+  publicUrl: string;
+  createdAt: string;
+}
+
+export interface SurveyResultsDto {
+  surveyId: string;
+  totalResponses: number;
+  questions: {
+    questionId: string;
+    text: string;
+    type: SurveyQuestionType;
+    responseCount: number;
+    average?: number | null;
+    breakdown?: { value: string; count: number }[];
+    textAnswers?: string[];
+  }[];
+}
+
+export interface EmailBlastDto {
+  id: string;
+  listId: string;
+  list: { id: string; name: string };
+  name: string;
+  subject: string;
+  body: string;
+  status: "draft" | "sent";
+  sentAt: string | null;
+  recipientCount: number | null;
+  createdAt: string;
+}
+
+export interface SlaRuleDto {
+  id: string;
+  name: string;
+  conditionProperty: string;
+  conditionOperator: ListOperator;
+  conditionValue: string | null;
+  thresholdHours: number;
+  actionProperty: string;
+  actionValue: string;
+  isActive: boolean;
+}
+
+export interface ScoringRuleDto {
+  id: string;
+  propertyName: string;
+  operator: ListOperator;
+  value: string | null;
+  points: number;
+}
+
+export interface LeadScoreDto {
+  recordId: string;
+  primaryLabel: string | null;
+  score: number;
+}
+
+export interface QuoteWithLineItemsDto {
+  quote: CrmRecordDto;
+  lineItems: CrmRecordDto[];
+}
+
+export interface BookingPageDto {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  hostTimezone: string;
+  bookingUrl: string;
+  createdAt: string;
+}
+
+export interface LeadFormDto {
+  id: string;
+  name: string;
+  fieldNames: string[];
+  successMessage: string;
+  objectType: { name: string; label: string };
+  embedUrl: string;
+  createdAt: string;
+}
+
+export const LIST_OPERATORS = [
+  "equals",
+  "not_equals",
+  "contains",
+  "is_empty",
+  "is_not_empty",
+  "greater_than",
+  "less_than",
+] as const;
+export type ListOperator = (typeof LIST_OPERATORS)[number];
+
+export interface ListFilterCondition {
+  property: string;
+  operator: ListOperator;
+  value?: string;
+}
+
+export interface ListFilterConfig {
+  match: "all" | "any";
+  conditions: ListFilterCondition[];
+}
+
+export interface ListDto {
+  id: string;
+  name: string;
+  type: "STATIC" | "DYNAMIC";
+  filterConfig: ListFilterConfig | null;
+  objectTypeName: string;
+  objectTypeLabel: string;
+  createdAt: string;
+}
+
+export interface CustomTableColumn {
+  name: string;
+  label: string;
+}
+
+export interface CustomTableDto {
+  id: string;
+  name: string;
+  label: string;
+  columns: CustomTableColumn[];
+  createdAt: string;
+}
+
+export interface CustomTableRowDto {
+  id: string;
+  data: Record<string, unknown>;
+}
+
+export interface UserDto {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  createdAt: string;
+  permissionSetId: string | null;
+  permissionSet: { id: string; name: string } | null;
+}
+
+export const CAPABILITIES = ["manage_team", "manage_account", "manage_billing", "manage_integrations"] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+export interface PermissionSetDto {
+  id: string;
+  name: string;
+  capabilities: string[];
+  createdAt: string;
+}
+
+export interface ObjectPermissionRule {
+  objectTypeName: string;
+  canView: boolean;
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+}
+
+export interface ObjectPermissionDto extends ObjectPermissionRule {
+  id: string;
+  objectType: { name: string; label: string };
+}
+
+export interface FieldPermissionRule {
+  propertyName: string;
+  canView: boolean;
+  canEdit: boolean;
+}
+
+export interface FieldPermissionDto extends FieldPermissionRule {
+  id: string;
+  objectType: { name: string; label: string };
+}
+
+export interface TeamMemberDto {
+  user: { id: string; name: string; email: string };
+}
+
+export interface TeamDto {
+  id: string;
+  name: string;
+  createdAt: string;
+  members: TeamMemberDto[];
+}
+
+export const API_SCOPES = ["crm.read", "crm.write", "automation.read", "reports.read", "webhooks.manage"] as const;
+export type ApiScope = (typeof API_SCOPES)[number];
+
+export interface ApiTokenDto {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  scopes: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface CreatedApiTokenDto {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  scopes: string[];
+  createdAt: string;
+  token: string;
+}
+
+export const WEBHOOK_EVENT_TYPES = ["record.created", "record.updated", "association.created"] as const;
+export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
+
+export interface WebhookSubscriptionDto {
+  id: string;
+  url: string;
+  eventTypes: string[];
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CreatedWebhookSubscriptionDto extends WebhookSubscriptionDto {
+  secret: string;
+}
+
+export interface WebhookDeliveryDto {
+  id: string;
+  eventType: string;
+  status: string;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface IncomingWebhookDto {
+  id: string;
+  label: string;
+  isActive: boolean;
+  createdAt: string;
+  objectType: { name: string; label: string };
+}
+
+export interface CreatedIncomingWebhookDto extends IncomingWebhookDto {
+  url: string;
+}
+
+export interface MeDto {
+  userId: string;
+  email: string;
+  name: string;
+  role: string;
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+  capabilities: string[];
+  permissionSetId: string | null;
+  permissionSetName: string | null;
+  teams: { id: string; name: string }[];
+}
+
+export interface AssociationDto {
+  id: string;
+  label: string;
+  fromRecordId: string;
+  toRecordId: string;
+  fromRecord: CrmRecordDto & { objectTypeId: string };
+  toRecord: CrmRecordDto & { objectTypeId: string };
+}
+
+export type ScopeConfigDto = { target: "self" | "associated"; label?: string };
+
+export interface WorkflowActionDto {
+  id: string;
+  actionType: string;
+  order: number;
+  config: Record<string, unknown>;
+  scopeConfig: ScopeConfigDto;
+  condition: ListFilterCondition | null;
+}
+
+export interface WorkflowDto {
+  id: string;
+  name: string;
+  triggerObjectType: string;
+  triggerEvent: string;
+  triggerConfig: Record<string, unknown>;
+  isActive: boolean;
+  actions: WorkflowActionDto[];
+}
+
+export interface EmailSequenceStepDto {
+  id: string;
+  order: number;
+  subject: string;
+  body: string;
+  delayHours: number;
+}
+
+export type BillingStatusDto =
+  | { status: "none" }
+  | { status: string; priceId: string | null; currentPeriodEnd: string | null };
+
+export interface EmailSequenceDto {
+  id: string;
+  name: string;
+  objectType: string;
+  isActive: boolean;
+  steps: EmailSequenceStepDto[];
+}
+
+export const api = {
+  uploadFile,
+  signup: (data: { companyName: string; name: string; email: string; password: string }) =>
+    request<{ token: string; tenant: { id: string; name: string; slug: string } }>("/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  login: (data: { email: string; password: string }) =>
+    request<{ token: string }>("/auth/login", { method: "POST", body: JSON.stringify(data) }),
+  listObjectTypes: () => request<ObjectTypeDto[]>("/object-types"),
+  listRecords: (objectType: string, opts?: { filter?: ListFilterConfig; take?: number; skip?: number }) => {
+    const params = new URLSearchParams();
+    if (opts?.filter) params.set("filter", JSON.stringify(opts.filter));
+    if (opts?.take) params.set("take", String(opts.take));
+    if (opts?.skip) params.set("skip", String(opts.skip));
+    const qs = params.toString();
+    return request<CrmRecordDto[]>(`/records/${objectType}${qs ? `?${qs}` : ""}`);
+  },
+  createRecord: (objectType: string, properties: Record<string, unknown>, visibleTeamId?: string | null) =>
+    request<CrmRecordDto>(`/records/${objectType}`, { method: "POST", body: JSON.stringify({ properties, visibleTeamId }) }),
+  exportRecordsCsv: (objectType: string) => requestText(`/records/${objectType}/export`),
+  importRecordsCsv: (objectType: string, csvText: string) =>
+    requestText(`/records/${objectType}/import`, {
+      method: "POST",
+      headers: { "Content-Type": "text/csv" },
+      body: csvText,
+    }).then((text) => JSON.parse(text) as ImportSummaryDto),
+  findDuplicateRecords: (objectType: string, property: string) =>
+    request<DuplicateGroupDto[]>(`/records/${objectType}/duplicates?property=${encodeURIComponent(property)}`),
+  mergeRecords: (objectType: string, primaryRecordId: string, duplicateRecordId: string) =>
+    request<CrmRecordDto>(`/records/${objectType}/merge`, {
+      method: "POST",
+      body: JSON.stringify({ primaryRecordId, duplicateRecordId }),
+    }),
+  askAssistant: (message: string) =>
+    request<{ reply: string; stopReason: string }>("/ai/act", {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    }),
+  clearAssistant: () => request<{ ok: true }>("/ai/clear", { method: "POST" }),
+  listPipelines: (objectType?: string) =>
+    request<PipelineDto[]>(`/pipelines${objectType ? `?objectType=${encodeURIComponent(objectType)}` : ""}`),
+  createPipeline: (objectTypeName: string, name: string) =>
+    request<PipelineDto>("/pipelines", { method: "POST", body: JSON.stringify({ objectTypeName, name }) }),
+  addStage: (pipelineId: string, stage: { name: string; order: number; isClosedWon?: boolean; isClosedLost?: boolean }) =>
+    request<PipelineStageDto>(`/pipelines/${pipelineId}/stages`, { method: "POST", body: JSON.stringify(stage) }),
+  moveRecordToStage: (objectType: string, recordId: string, stageId: string) =>
+    request<CrmRecordDto>(`/records/${objectType}/${recordId}/stage`, {
+      method: "PATCH",
+      body: JSON.stringify({ stageId }),
+    }),
+  getPipelineReport: (pipelineId: string, valueProperty?: string) =>
+    request<PipelineReportDto>(
+      `/pipelines/${pipelineId}/report${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
+    ),
+  getForecastReport: (pipelineId: string, valueProperty?: string) =>
+    request<ForecastReportDto>(
+      `/pipelines/${pipelineId}/forecast${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
+    ),
+  getReportOverview: () => request<ReportOverviewRowDto[]>("/reports/overview"),
+  getPropertyBreakdown: (objectType: string, property: string) =>
+    request<PropertyBreakdownDto>(
+      `/reports/breakdown?objectType=${encodeURIComponent(objectType)}&property=${encodeURIComponent(property)}`,
+    ),
+  getCampaignAttribution: () => request<CampaignAttributionDto[]>("/reports/campaign-attribution"),
+  listSavedReports: () => request<SavedReportDto[]>("/saved-reports"),
+  createSavedReport: (data: { name: string; objectType: string; property: string }) =>
+    request<SavedReportDto>("/saved-reports", { method: "POST", body: JSON.stringify(data) }),
+  deleteSavedReport: (reportId: string) => request<void>(`/saved-reports/${reportId}`, { method: "DELETE" }),
+  getSavedReportResult: (reportId: string) => request<PropertyBreakdownDto>(`/saved-reports/${reportId}/result`),
+  listDashboards: () => request<DashboardDto[]>("/dashboards"),
+  createDashboard: (name: string) => request<DashboardDto>("/dashboards", { method: "POST", body: JSON.stringify({ name }) }),
+  setDashboardTiles: (dashboardId: string, tiles: DashboardTileRef[]) =>
+    request<DashboardDto>(`/dashboards/${dashboardId}/tiles`, { method: "PATCH", body: JSON.stringify({ tiles }) }),
+  getDashboardResult: (dashboardId: string) => request<DashboardResultDto>(`/dashboards/${dashboardId}/result`),
+  listCustomReports: () => request<CustomReportDto[]>("/custom-reports"),
+  createCustomReport: (data: {
+    name: string;
+    objectTypeName: string;
+    groupByProperty: string;
+    aggregate: "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
+    valueProperty?: string;
+    chartType: ChartType;
+    joinObjectTypeName?: string;
+    joinAssociationLabel?: string;
+  }) => request<CustomReportDto>("/custom-reports", { method: "POST", body: JSON.stringify(data) }),
+  getCustomReportResult: (reportId: string) => request<CustomReportBreakdownDto>(`/custom-reports/${reportId}/result`),
+  deleteCustomReport: (reportId: string) => request<void>(`/custom-reports/${reportId}`, { method: "DELETE" }),
+  getAttribution: (model: "first_touch" | "last_touch" | "linear") =>
+    request<AttributionRowDto[]>(`/reports/attribution?model=${model}`),
+  listEmailSuppressions: () => request<EmailSuppressionDto[]>("/email-suppressions"),
+  removeEmailSuppression: (id: string) => request<void>(`/email-suppressions/${id}`, { method: "DELETE" }),
+  deleteDashboard: (dashboardId: string) => request<void>(`/dashboards/${dashboardId}`, { method: "DELETE" }),
+  listPlaybooks: (objectTypeName?: string) =>
+    request<PlaybookDto[]>(`/playbooks${objectTypeName ? `?objectTypeName=${encodeURIComponent(objectTypeName)}` : ""}`),
+  createPlaybook: (data: { title: string; objectTypeName?: string; body: string }) =>
+    request<PlaybookDto>("/playbooks", { method: "POST", body: JSON.stringify(data) }),
+  updatePlaybook: (playbookId: string, data: { title?: string; objectTypeName?: string | null; body?: string }) =>
+    request<PlaybookDto>(`/playbooks/${playbookId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deletePlaybook: (playbookId: string) => request<void>(`/playbooks/${playbookId}`, { method: "DELETE" }),
+  listSalesDocuments: () => request<SalesDocumentDto[]>("/sales-documents"),
+  createSalesDocument: (data: { title: string; fileUrl: string }) =>
+    request<SalesDocumentDto>("/sales-documents", { method: "POST", body: JSON.stringify(data) }),
+  getSalesDocumentAnalytics: (documentId: string) => request<SalesDocumentAnalyticsDto>(`/sales-documents/${documentId}/analytics`),
+  deleteSalesDocument: (documentId: string) => request<void>(`/sales-documents/${documentId}`, { method: "DELETE" }),
+  listVideos: () => request<VideoDto[]>("/videos"),
+  createVideo: (data: { title: string; description?: string; embedUrl: string }) =>
+    request<VideoDto>("/videos", { method: "POST", body: JSON.stringify(data) }),
+  getVideoAnalytics: (videoId: string) => request<VideoAnalyticsDto>(`/videos/${videoId}/analytics`),
+  deleteVideo: (videoId: string) => request<void>(`/videos/${videoId}`, { method: "DELETE" }),
+  listBlogPosts: () => request<BlogPostDto[]>("/blog/posts"),
+  createBlogPost: (data: { slug: string; title: string; authorName?: string }) =>
+    request<BlogPostDto>("/blog/posts", { method: "POST", body: JSON.stringify(data) }),
+  updateBlogPostBlocks: (postId: string, blocks: PageBlockDto[]) =>
+    request<BlogPostDto>(`/blog/posts/${postId}/blocks`, { method: "PATCH", body: JSON.stringify({ blocks }) }),
+  updateBlogPostMeta: (postId: string, data: { authorName?: string | null; tags?: string[] }) =>
+    request<BlogPostDto>(`/blog/posts/${postId}/meta`, { method: "PATCH", body: JSON.stringify(data) }),
+  setBlogPostStatus: (postId: string, status: "DRAFT" | "PUBLISHED") =>
+    request<BlogPostDto>(`/blog/posts/${postId}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  deleteBlogPost: (postId: string) => request<void>(`/blog/posts/${postId}`, { method: "DELETE" }),
+  listLeadForms: () => request<LeadFormDto[]>("/lead-forms"),
+  createLeadForm: (data: { name: string; objectType: string; fieldNames: string[]; successMessage?: string }) =>
+    request<LeadFormDto>("/lead-forms", { method: "POST", body: JSON.stringify(data) }),
+  deleteLeadForm: (formId: string) => request<void>(`/lead-forms/${formId}`, { method: "DELETE" }),
+  listBookingPages: () => request<BookingPageDto[]>("/booking-pages"),
+  createBookingPage: (data: { name: string; durationMinutes?: number; hostTimezone?: string }) =>
+    request<BookingPageDto>("/booking-pages", { method: "POST", body: JSON.stringify(data) }),
+  updateBookingPageTimezone: (pageId: string, hostTimezone: string) =>
+    request<void>(`/booking-pages/${pageId}/timezone`, { method: "PATCH", body: JSON.stringify({ hostTimezone }) }),
+  deleteBookingPage: (pageId: string) => request<void>(`/booking-pages/${pageId}`, { method: "DELETE" }),
+  listConversations: () => request<ConversationDto[]>("/conversations"),
+  listConversationMessages: (conversationId: string, after?: string) =>
+    request<ConversationMessageDto[]>(`/conversations/${conversationId}/messages${after ? `?after=${encodeURIComponent(after)}` : ""}`),
+  sendConversationMessage: (conversationId: string, body: string) =>
+    request<ConversationMessageDto>(`/conversations/${conversationId}/messages`, { method: "POST", body: JSON.stringify({ body }) }),
+  updateConversation: (conversationId: string, data: { status?: "OPEN" | "CLOSED"; assignedToUserId?: string | null }) =>
+    request<ConversationDto>(`/conversations/${conversationId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  getQuote: (quoteId: string) => request<QuoteWithLineItemsDto>(`/quotes/${quoteId}`),
+  addQuoteLineItem: (quoteId: string, data: { productName: string; quantity: number; unitPrice: number }) =>
+    request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
+  removeQuoteLineItem: (quoteId: string, lineItemId: string) =>
+    request<void>(`/quotes/${quoteId}/line-items/${lineItemId}`, { method: "DELETE" }),
+  listScoringRules: (objectType: string) => request<ScoringRuleDto[]>(`/object-types/${objectType}/scoring-rules`),
+  createScoringRule: (objectType: string, data: { propertyName: string; operator: ListOperator; value?: string; points: number }) =>
+    request<ScoringRuleDto>(`/object-types/${objectType}/scoring-rules`, { method: "POST", body: JSON.stringify(data) }),
+  deleteScoringRule: (ruleId: string) => request<void>(`/scoring-rules/${ruleId}`, { method: "DELETE" }),
+  listSlaRules: (objectType: string) => request<SlaRuleDto[]>(`/object-types/${objectType}/sla-rules`),
+  createSlaRule: (
+    objectType: string,
+    data: {
+      name: string;
+      conditionProperty: string;
+      conditionOperator: ListOperator;
+      conditionValue?: string;
+      thresholdHours: number;
+      actionProperty: string;
+      actionValue: string;
+    },
+  ) => request<SlaRuleDto>(`/object-types/${objectType}/sla-rules`, { method: "POST", body: JSON.stringify(data) }),
+  setSlaRuleActive: (ruleId: string, isActive: boolean) =>
+    request<SlaRuleDto>(`/sla-rules/${ruleId}`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  deleteSlaRule: (ruleId: string) => request<void>(`/sla-rules/${ruleId}`, { method: "DELETE" }),
+  listSurveys: () => request<SurveyDto[]>("/surveys"),
+  createSurvey: (name: string) => request<SurveyDto>("/surveys", { method: "POST", body: JSON.stringify({ name }) }),
+  setSurveyQuestions: (surveyId: string, questions: SurveyQuestionDto[]) =>
+    request<SurveyDto>(`/surveys/${surveyId}/questions`, { method: "PATCH", body: JSON.stringify({ questions }) }),
+  deleteSurvey: (surveyId: string) => request<void>(`/surveys/${surveyId}`, { method: "DELETE" }),
+  getSurveyResults: (surveyId: string) => request<SurveyResultsDto>(`/surveys/${surveyId}/results`),
+  getLeadScores: (objectType: string) => request<LeadScoreDto[]>(`/object-types/${objectType}/lead-scores`),
+  listEmailBlasts: () => request<EmailBlastDto[]>("/email-blasts"),
+  createEmailBlast: (data: { listId: string; name: string; subject: string; body: string }) =>
+    request<EmailBlastDto>("/email-blasts", { method: "POST", body: JSON.stringify(data) }),
+  sendEmailBlast: (blastId: string) => request<EmailBlastDto>(`/email-blasts/${blastId}/send`, { method: "POST" }),
+  deleteEmailBlast: (blastId: string) => request<void>(`/email-blasts/${blastId}`, { method: "DELETE" }),
+  listLists: () => request<ListDto[]>("/lists"),
+  createList: (data: { objectTypeName: string; name: string; type: "STATIC" | "DYNAMIC"; filterConfig?: ListFilterConfig }) =>
+    request<ListDto>("/lists", { method: "POST", body: JSON.stringify(data) }),
+  deleteList: (listId: string) => request<void>(`/lists/${listId}`, { method: "DELETE" }),
+  listCustomTables: () => request<CustomTableDto[]>("/custom-tables"),
+  createCustomTable: (data: { label: string; columns: CustomTableColumn[] }) =>
+    request<CustomTableDto>("/custom-tables", { method: "POST", body: JSON.stringify(data) }),
+  deleteCustomTable: (tableId: string) => request<void>(`/custom-tables/${tableId}`, { method: "DELETE" }),
+  listCustomTableRows: (tableId: string) => request<CustomTableRowDto[]>(`/custom-tables/${tableId}/rows`),
+  addCustomTableRow: (tableId: string, data: Record<string, unknown>) =>
+    request<CustomTableRowDto>(`/custom-tables/${tableId}/rows`, { method: "POST", body: JSON.stringify({ data }) }),
+  updateCustomTableRow: (tableId: string, rowId: string, data: Record<string, unknown>) =>
+    request<CustomTableRowDto>(`/custom-tables/${tableId}/rows/${rowId}`, { method: "PATCH", body: JSON.stringify({ data }) }),
+  deleteCustomTableRow: (tableId: string, rowId: string) =>
+    request<void>(`/custom-tables/${tableId}/rows/${rowId}`, { method: "DELETE" }),
+  getListRecords: (listId: string) => request<CrmRecordDto[]>(`/lists/${listId}/records`),
+  addToList: (listId: string, recordId: string) => request<void>(`/lists/${listId}/members/${recordId}`, { method: "POST" }),
+  removeFromList: (listId: string, recordId: string) =>
+    request<void>(`/lists/${listId}/members/${recordId}`, { method: "DELETE" }),
+  listPages: () => request<LandingPageDto[]>("/pages"),
+  createPage: (slug: string, title: string) =>
+    request<LandingPageDto>("/pages", { method: "POST", body: JSON.stringify({ slug, title }) }),
+  updatePageBlocks: (pageId: string, blocks: PageBlockDto[]) =>
+    request<LandingPageDto>(`/pages/${pageId}/blocks`, { method: "PATCH", body: JSON.stringify({ blocks }) }),
+  setPageStatus: (pageId: string, status: "DRAFT" | "PUBLISHED") =>
+    request<LandingPageDto>(`/pages/${pageId}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  getPageAnalytics: (pageId: string) => request<PageAnalyticsDto>(`/pages/${pageId}/analytics`),
+  updatePageMeta: (pageId: string, metaDescription: string | null) =>
+    request<LandingPageDto>(`/pages/${pageId}/meta`, { method: "PATCH", body: JSON.stringify({ metaDescription }) }),
+  updatePageTheme: (pageId: string, theme: PageTheme) =>
+    request<LandingPageDto>(`/pages/${pageId}/theme`, { method: "PATCH", body: JSON.stringify({ theme }) }),
+  previewPage: (pageId: string, blocks: PageBlockDto[], theme: PageTheme, metaDescription: string | null) =>
+    request<{ html: string }>(`/pages/${pageId}/preview`, {
+      method: "POST",
+      body: JSON.stringify({ blocks, theme, metaDescription }),
+    }),
+  listAbTests: () => request<AbTestDto[]>("/ab-tests"),
+  createAbTest: (data: {
+    slug: string;
+    name: string;
+    variantAPageId: string;
+    variantBPageId: string;
+    trafficSplitPercentA?: number;
+    ctaText: string;
+    ctaUrl: string;
+  }) => request<AbTestDto>("/ab-tests", { method: "POST", body: JSON.stringify(data) }),
+  getAbTestResults: (testId: string) => request<AbTestResultsDto>(`/ab-tests/${testId}/results`),
+  setAbTestActive: (testId: string, isActive: boolean) =>
+    request<AbTestDto>(`/ab-tests/${testId}`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  deleteAbTest: (testId: string) => request<void>(`/ab-tests/${testId}`, { method: "DELETE" }),
+  listKbArticles: () => request<KnowledgeBaseArticleDto[]>("/kb-articles"),
+  createKbArticle: (slug: string, title: string) =>
+    request<KnowledgeBaseArticleDto>("/kb-articles", { method: "POST", body: JSON.stringify({ slug, title }) }),
+  updateKbArticle: (articleId: string, data: { title?: string; body?: string }) =>
+    request<KnowledgeBaseArticleDto>(`/kb-articles/${articleId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  setKbArticleStatus: (articleId: string, status: "DRAFT" | "PUBLISHED") =>
+    request<KnowledgeBaseArticleDto>(`/kb-articles/${articleId}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  getCalendarAuthUrl: () => request<{ url: string }>("/integrations/google-calendar/connect"),
+  getCalendarStatus: () => request<CalendarStatusDto>("/integrations/google-calendar/status"),
+  disconnectCalendar: () => request<{ ok: true }>("/integrations/google-calendar", { method: "DELETE" }),
+  listAdConnections: () => request<AdConnectionDto[]>("/integrations/ads/connections"),
+  getAdAuthUrl: (platform: AdPlatform) => request<{ url: string }>(`/integrations/ads/${platform}/connect`),
+  disconnectAdAccount: (platform: AdPlatform) => request<void>(`/integrations/ads/${platform}`, { method: "DELETE" }),
+  listSocialConnections: () => request<SocialConnectionDto[]>("/integrations/social/connections"),
+  getSocialAuthUrl: (platform: SocialPlatform) => request<{ url: string }>(`/integrations/social/${platform}/connect`),
+  disconnectSocialAccount: (platform: SocialPlatform) => request<void>(`/integrations/social/${platform}`, { method: "DELETE" }),
+  listSocialPosts: () => request<SocialPostDto[]>("/social-posts"),
+  createSocialPost: (platform: SocialPlatform, content: string) =>
+    request<SocialPostDto>("/social-posts", { method: "POST", body: JSON.stringify({ platform, content }) }),
+  scheduleSocialPost: (postId: string, scheduledAt: string) =>
+    request<SocialPostDto>(`/social-posts/${postId}/schedule`, { method: "PATCH", body: JSON.stringify({ scheduledAt }) }),
+  deleteSocialPost: (postId: string) => request<void>(`/social-posts/${postId}`, { method: "DELETE" }),
+  getTwilioConnection: () => request<TwilioConnectionDto>("/calling/connection"),
+  connectTwilio: () => request<{ fromNumber: string }>("/calling/connect", { method: "POST" }),
+  disconnectTwilio: () => request<void>("/calling/connect", { method: "DELETE" }),
+  placeCall: (toNumber: string, recordId?: string) =>
+    request<CallActivityDto>("/calling/calls", { method: "POST", body: JSON.stringify({ toNumber, recordId }) }),
+  listCallActivities: (recordId?: string) =>
+    request<CallActivityDto[]>(`/calling/calls${recordId ? `?recordId=${recordId}` : ""}`),
+  getMyCallingNumber: () => request<{ callForwardingNumber: string | null }>("/calling/my-number"),
+  setMyCallingNumber: (callForwardingNumber: string | null) =>
+    request<{ callForwardingNumber: string | null }>("/calling/my-number", {
+      method: "PATCH",
+      body: JSON.stringify({ callForwardingNumber }),
+    }),
+  listCalendarEvents: () => request<CalendarEventDto[]>("/integrations/google-calendar/events"),
+  createCalendarEvent: (data: { summary: string; description?: string; startISO: string; endISO: string }) =>
+    request<CalendarEventDto>("/integrations/google-calendar/events", { method: "POST", body: JSON.stringify(data) }),
+  getMe: () => request<MeDto>("/auth/me"),
+  getRecord: (objectType: string, id: string) => request<CrmRecordDto>(`/records/${objectType}/${id}`),
+  updateRecord: (objectType: string, id: string, properties: Record<string, unknown>, visibleTeamId?: string | null) =>
+    request<CrmRecordDto>(`/records/${objectType}/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(visibleTeamId === undefined ? { properties } : { properties, visibleTeamId }),
+    }),
+  deleteRecord: (objectType: string, id: string) => request<void>(`/records/${objectType}/${id}`, { method: "DELETE" }),
+  listAssociations: (objectType: string, recordId: string) =>
+    request<AssociationDto[]>(`/records/${objectType}/${recordId}/associations`),
+  createAssociation: (data: {
+    fromRecordId: string;
+    toRecordId: string;
+    fromObjectType: string;
+    toObjectType: string;
+    label: string;
+  }) => request<AssociationDto>("/associations", { method: "POST", body: JSON.stringify(data) }),
+  createObjectType: (data: { name: string; label: string; pluralLabel: string }) =>
+    request<ObjectTypeDto>("/object-types", { method: "POST", body: JSON.stringify(data) }),
+  createProperty: (
+    objectTypeName: string,
+    data: { name: string; label: string; fieldType: string; isUnique?: boolean; isRequired?: boolean; options?: unknown },
+  ) =>
+    request<PropertyDefinitionDto>(`/object-types/${objectTypeName}/properties`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  listWorkflows: () => request<WorkflowDto[]>("/workflows"),
+  createWorkflow: (data: { name: string; triggerObjectType: string; triggerEvent: string; triggerConfig?: unknown }) =>
+    request<WorkflowDto>("/workflows", { method: "POST", body: JSON.stringify(data) }),
+  addWorkflowAction: (
+    workflowId: string,
+    data: { actionType: string; config: unknown; scopeConfig: ScopeConfigDto; condition?: ListFilterCondition },
+  ) => request<WorkflowActionDto>(`/workflows/${workflowId}/actions`, { method: "POST", body: JSON.stringify(data) }),
+  removeWorkflowAction: (workflowId: string, actionId: string) =>
+    request<void>(`/workflows/${workflowId}/actions/${actionId}`, { method: "DELETE" }),
+  deleteWorkflow: (workflowId: string) => request<void>(`/workflows/${workflowId}`, { method: "DELETE" }),
+  setWorkflowActive: (workflowId: string, isActive: boolean) =>
+    request<WorkflowDto>(`/workflows/${workflowId}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  listSequences: () => request<EmailSequenceDto[]>("/sequences"),
+  createSequence: (data: { name: string; objectType: string }) =>
+    request<EmailSequenceDto>("/sequences", { method: "POST", body: JSON.stringify(data) }),
+  addSequenceStep: (sequenceId: string, data: { subject: string; body: string; delayHours?: number }) =>
+    request<EmailSequenceStepDto>(`/sequences/${sequenceId}/steps`, { method: "POST", body: JSON.stringify(data) }),
+  removeSequenceStep: (sequenceId: string, stepId: string) =>
+    request<void>(`/sequences/${sequenceId}/steps/${stepId}`, { method: "DELETE" }),
+  deleteSequence: (sequenceId: string) => request<void>(`/sequences/${sequenceId}`, { method: "DELETE" }),
+  setSequenceActive: (sequenceId: string, isActive: boolean) =>
+    request<EmailSequenceDto>(`/sequences/${sequenceId}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  enrollInSequence: (sequenceId: string, recordId: string) =>
+    request<{ id: string }>(`/sequences/${sequenceId}/enroll`, { method: "POST", body: JSON.stringify({ recordId }) }),
+  listUsers: () => request<UserDto[]>("/users"),
+  inviteUser: (data: { email: string; name: string; role: string }) =>
+    request<{ ok: true }>("/users/invite", { method: "POST", body: JSON.stringify(data) }),
+  updateUserRole: (userId: string, role: string) =>
+    request<UserDto>(`/users/${userId}`, { method: "PATCH", body: JSON.stringify({ role }) }),
+  updateUserPermissionSet: (userId: string, permissionSetId: string | null) =>
+    request<UserDto>(`/users/${userId}`, { method: "PATCH", body: JSON.stringify({ permissionSetId }) }),
+  removeUser: (userId: string) => request<void>(`/users/${userId}`, { method: "DELETE" }),
+  listPermissionSets: () => request<PermissionSetDto[]>("/permission-sets"),
+  createPermissionSet: (data: { name: string; capabilities: Capability[] }) =>
+    request<PermissionSetDto>("/permission-sets", { method: "POST", body: JSON.stringify(data) }),
+  deletePermissionSet: (permissionSetId: string) =>
+    request<void>(`/permission-sets/${permissionSetId}`, { method: "DELETE" }),
+  getObjectPermissions: (permissionSetId: string) =>
+    request<ObjectPermissionDto[]>(`/permission-sets/${permissionSetId}/object-permissions`),
+  setObjectPermissions: (permissionSetId: string, rules: ObjectPermissionRule[]) =>
+    request<ObjectPermissionDto[]>(`/permission-sets/${permissionSetId}/object-permissions`, {
+      method: "PUT",
+      body: JSON.stringify({ rules }),
+    }),
+  getFieldPermissions: (permissionSetId: string) =>
+    request<FieldPermissionDto[]>(`/permission-sets/${permissionSetId}/field-permissions`),
+  setFieldPermissions: (permissionSetId: string, objectTypeName: string, rules: FieldPermissionRule[]) =>
+    request<FieldPermissionDto[]>(`/permission-sets/${permissionSetId}/field-permissions`, {
+      method: "PUT",
+      body: JSON.stringify({ objectTypeName, rules }),
+    }),
+  listTeams: () => request<TeamDto[]>("/teams"),
+  createTeam: (name: string) => request<TeamDto>("/teams", { method: "POST", body: JSON.stringify({ name }) }),
+  deleteTeam: (teamId: string) => request<void>(`/teams/${teamId}`, { method: "DELETE" }),
+  addTeamMember: (teamId: string, userId: string) =>
+    request<void>(`/teams/${teamId}/members/${userId}`, { method: "POST" }),
+  removeTeamMember: (teamId: string, userId: string) =>
+    request<void>(`/teams/${teamId}/members/${userId}`, { method: "DELETE" }),
+  acceptInvite: (data: { token: string; password: string }) =>
+    request<{ token: string }>("/auth/accept-invite", { method: "POST", body: JSON.stringify(data) }),
+  renameTenant: (name: string) => request<{ id: string; name: string; slug: string }>("/tenant", { method: "PATCH", body: JSON.stringify({ name }) }),
+  getBillingStatus: () => request<BillingStatusDto>("/billing/status"),
+  createCheckoutSession: () => request<{ url: string }>("/billing/checkout", { method: "POST" }),
+  createPortalSession: () => request<{ url: string }>("/billing/portal", { method: "POST" }),
+  listApiTokens: () => request<ApiTokenDto[]>("/api-tokens"),
+  createApiToken: (data: { name: string; scopes: ApiScope[] }) =>
+    request<CreatedApiTokenDto>("/api-tokens", { method: "POST", body: JSON.stringify(data) }),
+  revokeApiToken: (tokenId: string) => request<void>(`/api-tokens/${tokenId}`, { method: "DELETE" }),
+  listWebhookSubscriptions: () => request<WebhookSubscriptionDto[]>("/webhook-subscriptions"),
+  createWebhookSubscription: (data: { url: string; eventTypes: WebhookEventType[] }) =>
+    request<CreatedWebhookSubscriptionDto>("/webhook-subscriptions", { method: "POST", body: JSON.stringify(data) }),
+  setWebhookSubscriptionActive: (subscriptionId: string, isActive: boolean) =>
+    request<WebhookSubscriptionDto>(`/webhook-subscriptions/${subscriptionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ isActive }),
+    }),
+  deleteWebhookSubscription: (subscriptionId: string) =>
+    request<void>(`/webhook-subscriptions/${subscriptionId}`, { method: "DELETE" }),
+  listWebhookDeliveries: (subscriptionId: string) =>
+    request<WebhookDeliveryDto[]>(`/webhook-subscriptions/${subscriptionId}/deliveries`),
+  listIncomingWebhooks: () => request<IncomingWebhookDto[]>("/inbound-webhooks"),
+  createIncomingWebhook: (data: { objectTypeName: string; label: string }) =>
+    request<CreatedIncomingWebhookDto>("/inbound-webhooks", { method: "POST", body: JSON.stringify(data) }),
+  deleteIncomingWebhook: (endpointId: string) => request<void>(`/inbound-webhooks/${endpointId}`, { method: "DELETE" }),
+};

@@ -1,0 +1,52 @@
+import { env } from "@nova/config";
+import { buildServer } from "./server.js";
+import { processAllDueEmailSequences } from "./modules/email/sequencesService.js";
+import { processPendingWebhookDeliveries } from "./modules/webhooks/webhookDelivery.js";
+import { processSlaRules } from "./modules/sla/slaService.js";
+import { processAllDueSocialPosts } from "./modules/social/socialPostsService.js";
+import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
+
+const app = await buildServer();
+
+await backfillObjectTypes().catch((err) => app.log.error({ err }, "object type backfill failed"));
+
+app
+  .listen({ port: env.apiPort, host: "0.0.0.0" })
+  .then(() => app.log.info(`API listening on :${env.apiPort}`))
+  .catch((err) => {
+    app.log.error(err);
+    process.exit(1);
+  });
+
+// No job queue yet (see docs/ROADMAP.md) - a single-instance interval is the
+// MVP-appropriate choice until email sequence volume justifies real infra.
+const SEQUENCE_POLL_INTERVAL_MS = 60_000;
+setInterval(() => {
+  processAllDueEmailSequences().catch((err) => app.log.error({ err }, "email sequence processing failed"));
+}, SEQUENCE_POLL_INTERVAL_MS);
+
+// Faster poll than email (15s vs 60s) - webhook consumers expect near-real-
+// time delivery, unlike an email send. Same single-instance interval
+// pattern, same reasoning (docs/ROADMAP.md).
+const WEBHOOK_POLL_INTERVAL_MS = 15_000;
+setInterval(() => {
+  processPendingWebhookDeliveries().catch((err) => app.log.error({ err }, "webhook delivery processing failed"));
+}, WEBHOOK_POLL_INTERVAL_MS);
+
+// Slower poll than either - SLA thresholds are measured in hours, not
+// seconds, so a 5-minute check is plenty responsive and cheaper than
+// scanning on every webhook/sequence tick. Same single-instance interval
+// pattern, same reasoning (docs/ROADMAP.md).
+const SLA_POLL_INTERVAL_MS = 300_000;
+setInterval(() => {
+  processSlaRules().catch((err) => app.log.error({ err }, "SLA rule processing failed"));
+}, SLA_POLL_INTERVAL_MS);
+
+// Same single-instance interval pattern as the pollers above, but built
+// with SKIP LOCKED multi-instance safety from the start (see
+// docs/ARCHITECTURE.md -> "Background processor concurrency safety")
+// rather than retrofitted.
+const SOCIAL_POST_POLL_INTERVAL_MS = 60_000;
+setInterval(() => {
+  processAllDueSocialPosts().catch((err) => app.log.error({ err }, "social post processing failed"));
+}, SOCIAL_POST_POLL_INTERVAL_MS);

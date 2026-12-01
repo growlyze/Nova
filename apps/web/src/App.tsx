@@ -1,0 +1,102 @@
+import { useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { getToken } from "./api.js";
+import { AuthScreen } from "./AuthScreen.js";
+import { AcceptInvite } from "./AcceptInvite.js";
+import { SessionProvider } from "./session.js";
+import { ObjectTypesProvider } from "./objectTypesContext.js";
+import { Layout } from "./Layout.js";
+import { ObjectWorkspace } from "./ObjectWorkspace.js";
+import { PipelineBoard } from "./PipelineBoard.js";
+import { Reports } from "./Reports.js";
+import { Pages } from "./Pages.js";
+import { Lists } from "./Lists.js";
+import { Marketplace } from "./Marketplace.js";
+import { Forms } from "./Forms.js";
+import { BookingPages } from "./BookingPages.js";
+import { DataQuality } from "./DataQuality.js";
+import { Conversations } from "./Conversations.js";
+import { Quotes } from "./Quotes.js";
+import { LeadScoring } from "./LeadScoring.js";
+import { KnowledgeBase } from "./KnowledgeBase.js";
+import { SlaRules } from "./SlaRules.js";
+import { Surveys } from "./Surveys.js";
+import { EmailBlasts } from "./EmailBlasts.js";
+import { AbTests } from "./AbTests.js";
+import { Calendar } from "./Calendar.js";
+import { Assistant } from "./Assistant.js";
+import { Workflows } from "./Workflows.js";
+import { Sequences } from "./Sequences.js";
+import { Settings } from "./Settings.js";
+import { Billing } from "./Billing.js";
+import { Dashboards } from "./Dashboards.js";
+import { CustomReports } from "./CustomReports.js";
+import { SocialPosts } from "./SocialPosts.js";
+import { Calling } from "./Calling.js";
+import { SalesDocuments } from "./SalesDocuments.js";
+import { Videos } from "./Videos.js";
+import { Playbooks } from "./Playbooks.js";
+import { Blog } from "./Blog.js";
+import { CustomTables } from "./CustomTables.js";
+
+export default function App() {
+  const [authed, setAuthed] = useState<boolean>(!!getToken());
+
+  // Reachable regardless of auth state - an invited person clicking the
+  // email link has no token yet (and shouldn't be forced through signup).
+  if (window.location.pathname === "/accept-invite") {
+    return <AcceptInvite onAccepted={() => setAuthed(true)} />;
+  }
+
+  if (!authed) {
+    return <AuthScreen onAuthed={() => setAuthed(true)} />;
+  }
+
+  return (
+    <SessionProvider onLoggedOut={() => setAuthed(false)}>
+      <ObjectTypesProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<Navigate to="/objects/contact" replace />} />
+              <Route path="objects/:objectTypeName" element={<ObjectWorkspace />} />
+              <Route path="objects/:objectTypeName/:id" element={<ObjectWorkspace />} />
+              <Route path="deals" element={<PipelineBoard />} />
+              <Route path="reports" element={<Reports />} />
+              <Route path="dashboards" element={<Dashboards />} />
+              <Route path="custom-reports" element={<CustomReports />} />
+              <Route path="social-posts" element={<SocialPosts />} />
+              <Route path="calling" element={<Calling />} />
+              <Route path="sales-documents" element={<SalesDocuments />} />
+              <Route path="videos" element={<Videos />} />
+              <Route path="pages" element={<Pages />} />
+              <Route path="blog" element={<Blog />} />
+              <Route path="custom-tables" element={<CustomTables />} />
+              <Route path="playbooks" element={<Playbooks />} />
+              <Route path="lists" element={<Lists />} />
+              <Route path="marketplace" element={<Marketplace />} />
+              <Route path="forms" element={<Forms />} />
+              <Route path="booking-pages" element={<BookingPages />} />
+              <Route path="data-quality" element={<DataQuality />} />
+              <Route path="conversations" element={<Conversations />} />
+              <Route path="quotes" element={<Quotes />} />
+              <Route path="lead-scoring" element={<LeadScoring />} />
+              <Route path="knowledge-base" element={<KnowledgeBase />} />
+              <Route path="sla-rules" element={<SlaRules />} />
+              <Route path="surveys" element={<Surveys />} />
+              <Route path="email-blasts" element={<EmailBlasts />} />
+              <Route path="ab-tests" element={<AbTests />} />
+              <Route path="calendar" element={<Calendar />} />
+              <Route path="assistant" element={<Assistant />} />
+              <Route path="automation/workflows" element={<Workflows />} />
+              <Route path="automation/sequences" element={<Sequences />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="billing" element={<Billing />} />
+              <Route path="*" element={<Navigate to="/objects/contact" replace />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </ObjectTypesProvider>
+    </SessionProvider>
+  );
+}

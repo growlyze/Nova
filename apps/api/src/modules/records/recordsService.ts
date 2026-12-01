@@ -1,0 +1,319 @@
+import type { TenantDb } from "@nova/db";
+import type { ActorType, PropertyDefinition } from "@prisma/client";
+import { hashPropertyValue } from "../properties/propertiesService.js";
+import { recordAudit } from "../audit/auditService.js";
+import { evaluateTriggers } from "../workflows/workflowEngine.js";
+import { matchesFilter, type FilterConfig } from "../../lib/conditionMatching.js";
+
+export class ValidationError extends Error {}
+export class UniqueConstraintError extends Error {
+  constructor(public readonly propertyName: string, public readonly value: unknown) {
+    super(`Value for "${propertyName}" is already used by another record`);
+  }
+}
+/** Thrown by getRecord instead of just omitting the row, so the route layer
+ * maps it to 404 - never 403, so a restricted record's existence isn't
+ * leaked to someone who can't see it. */
+export class RecordNotVisibleError extends Error {}
+
+/**
+ * Team-based record visibility (opt-in, default-visible-to-everyone - see
+ * CrmRecord.visibleTeamId in schema.prisma). An owner/admin always sees
+ * everything, same tier that already bypasses every other capability
+ * check in this app. Deliberately narrow scope: this filters the direct
+ * read paths (listRecords/getRecord, used by both the REST routes and the
+ * AI assistant's list_records/get_record tools) - it does NOT yet filter
+ * reportsService/rollupsService/listsService, which query CrmRecord
+ * directly and remain tenant-wide. See docs/ARCHITECTURE.md -> "Team-based
+ * record visibility" for why that's a documented boundary, not an oversight.
+ */
+export interface RecordViewer {
+  isAdminOrOwner: boolean;
+  teamIds: string[];
+}
+
+function isVisibleTo(record: { visibleTeamId: string | null }, viewer: RecordViewer): boolean {
+  if (viewer.isAdminOrOwner) return true;
+  if (record.visibleTeamId === null) return true;
+  return viewer.teamIds.includes(record.visibleTeamId);
+}
+
+function validate(properties: Record<string, unknown>, defs: PropertyDefinition[]) {
+  for (const def of defs) {
+    const value = properties[def.name];
+    if (def.isRequired && (value === undefined || value === null || value === "")) {
+      throw new ValidationError(`"${def.label}" is required`);
+    }
+  }
+}
+
+async function applyUniqueValues(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    objectTypeId: string;
+    recordId: string;
+    properties: Record<string, unknown>;
+    uniqueDefs: PropertyDefinition[];
+  },
+) {
+  for (const def of params.uniqueDefs) {
+    const value = params.properties[def.name];
+    if (value === undefined || value === null || value === "") continue;
+    const valueHash = hashPropertyValue(value);
+
+    const existing = await db.propertyUniqueValue.findUnique({
+      where: {
+        objectTypeId_propertyName_valueHash: {
+          objectTypeId: params.objectTypeId,
+          propertyName: def.name,
+          valueHash,
+        },
+      },
+    });
+    if (existing && existing.recordId !== params.recordId) {
+      throw new UniqueConstraintError(def.name, value);
+    }
+
+    await db.propertyUniqueValue.deleteMany({
+      where: { objectTypeId: params.objectTypeId, propertyName: def.name, recordId: params.recordId },
+    });
+    await db.propertyUniqueValue.create({
+      data: {
+        tenantId: params.tenantId,
+        objectTypeId: params.objectTypeId,
+        propertyName: def.name,
+        valueHash,
+        recordId: params.recordId,
+      },
+    });
+  }
+}
+
+export async function createRecord(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    objectTypeId: string;
+    properties: Record<string, unknown>;
+    primaryLabel?: string;
+    /** Team-based visibility (opt-in) - see RecordViewer above. */
+    visibleTeamId?: string | null;
+    actorType: ActorType;
+    actorId: string;
+    /** Internal: set by the workflow engine when this write is itself the
+     * side effect of another trigger, so cascades can be depth-limited. */
+    triggerChainDepth?: number;
+  },
+) {
+  const defs = await db.propertyDefinition.findMany({ where: { objectTypeId: params.objectTypeId } });
+  validate(params.properties, defs);
+
+  if (params.visibleTeamId) {
+    // RLS already scopes this to the caller's tenant - a bad or
+    // cross-tenant id throws P2025, mapped globally to a clean 404 rather
+    // than a raw FK constraint error.
+    await db.team.findFirstOrThrow({ where: { id: params.visibleTeamId, tenantId: params.tenantId } });
+  }
+
+  const record = await db.crmRecord.create({
+    data: {
+      tenantId: params.tenantId,
+      objectTypeId: params.objectTypeId,
+      properties: params.properties as object,
+      primaryLabel: params.primaryLabel,
+      visibleTeamId: params.visibleTeamId,
+      createdBy: params.actorId,
+      updatedBy: params.actorId,
+    },
+  });
+
+  await applyUniqueValues(db, {
+    tenantId: params.tenantId,
+    objectTypeId: params.objectTypeId,
+    recordId: record.id,
+    properties: params.properties,
+    uniqueDefs: defs.filter((d) => d.isUnique),
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "record.create",
+    objectType: params.objectTypeId,
+    recordId: record.id,
+    after: params.properties,
+  });
+
+  await evaluateTriggers(
+    db,
+    "record_created",
+    {
+      tenantId: params.tenantId,
+      objectTypeId: params.objectTypeId,
+      recordId: record.id,
+      after: params.properties,
+      actorType: params.actorType,
+      actorId: params.actorId,
+    },
+    params.triggerChainDepth ?? 0,
+  );
+
+  // Re-fetch rather than returning `record`: a triggered workflow with
+  // scopeConfig {target: "self"} may have just updated this same row (e.g.
+  // update_property), and the in-memory `record` captured above predates
+  // that write.
+  return db.crmRecord.findUniqueOrThrow({ where: { id: record.id } });
+}
+
+export async function updateRecord(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    recordId: string;
+    properties: Record<string, unknown>;
+    /** Team-based visibility (opt-in) - undefined leaves it unchanged, null
+     * clears it back to visible-to-everyone, a team id restricts it. */
+    visibleTeamId?: string | null;
+    actorType: ActorType;
+    actorId: string;
+    triggerChainDepth?: number;
+  },
+) {
+  const existing = await db.crmRecord.findFirstOrThrow({
+    where: { id: params.recordId, tenantId: params.tenantId },
+  });
+
+  const defs = await db.propertyDefinition.findMany({ where: { objectTypeId: existing.objectTypeId } });
+  const merged = { ...(existing.properties as Record<string, unknown>), ...params.properties };
+  validate(merged, defs);
+
+  if (params.visibleTeamId) {
+    await db.team.findFirstOrThrow({ where: { id: params.visibleTeamId, tenantId: params.tenantId } });
+  }
+
+  const updated = await db.crmRecord.update({
+    where: { id: params.recordId },
+    data: {
+      properties: merged as object,
+      updatedBy: params.actorId,
+      ...(params.visibleTeamId !== undefined ? { visibleTeamId: params.visibleTeamId } : {}),
+    },
+  });
+
+  await applyUniqueValues(db, {
+    tenantId: params.tenantId,
+    objectTypeId: existing.objectTypeId,
+    recordId: existing.id,
+    properties: merged,
+    uniqueDefs: defs.filter((d) => d.isUnique && d.name in params.properties),
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "record.update",
+    objectType: existing.objectTypeId,
+    recordId: existing.id,
+    before: existing.properties,
+    after: merged,
+  });
+
+  await evaluateTriggers(
+    db,
+    "property_changed",
+    {
+      tenantId: params.tenantId,
+      objectTypeId: existing.objectTypeId,
+      recordId: existing.id,
+      before: existing.properties as Record<string, unknown>,
+      after: merged,
+      actorType: params.actorType,
+      actorId: params.actorId,
+    },
+    params.triggerChainDepth ?? 0,
+  );
+
+  // Same reasoning as createRecord: a triggered workflow may have updated
+  // this row again after `updated` was captured.
+  return db.crmRecord.findUniqueOrThrow({ where: { id: updated.id } });
+}
+
+export async function listRecords(
+  db: TenantDb,
+  params: { tenantId: string; objectTypeId: string; viewer: RecordViewer; take?: number; skip?: number; filter?: FilterConfig },
+) {
+  const where = {
+    tenantId: params.tenantId,
+    objectTypeId: params.objectTypeId,
+    ...(params.viewer.isAdminOrOwner ? {} : { OR: [{ visibleTeamId: null }, { visibleTeamId: { in: params.viewer.teamIds } }] }),
+  };
+
+  // An ad-hoc filter (the object workspace's filter bar) can't be expressed
+  // as a Prisma `where` clause - `properties` is a JSON blob, and
+  // matchesFilter's operators (contains/greater_than/...) are evaluated in
+  // application code, same "fetch and filter in app code" approach
+  // listsService.ts's DYNAMIC lists already use. That means take/skip have
+  // to apply AFTER filtering, not before, unlike the unfiltered path below
+  // (DB-level pagination, cheaper and still correct since nothing is
+  // dropped before the caller sees it).
+  if (params.filter) {
+    const all = await db.crmRecord.findMany({ where, orderBy: { createdAt: "desc" } });
+    const filtered = all.filter((r) => matchesFilter(r.properties as Record<string, unknown>, params.filter!));
+    const skip = params.skip ?? 0;
+    const take = params.take ?? 50;
+    return filtered.slice(skip, skip + take);
+  }
+
+  // The visibility condition lives in the `where` clause itself, not an
+  // app-level post-filter - take/skip are DB-level pagination, and
+  // filtering after the fact would silently return fewer than `take` rows
+  // without the caller knowing more exist on the next page.
+  return db.crmRecord.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    take: params.take ?? 50,
+    skip: params.skip ?? 0,
+  });
+}
+
+export async function getRecord(db: TenantDb, tenantId: string, recordId: string, viewer: RecordViewer) {
+  const record = await db.crmRecord.findFirstOrThrow({ where: { id: recordId, tenantId } });
+  // Checked after the fetch (not folded into the `where`) so a restricted
+  // record still 404s distinctly from a truly nonexistent id in behavior -
+  // both return 404 either way, but this keeps the check legible as "found,
+  // then visibility-gated" rather than relying on a where-clause miss.
+  if (!isVisibleTo(record, viewer)) {
+    throw new RecordNotVisibleError(`Record "${recordId}" is not visible to this viewer`);
+  }
+  return record;
+}
+
+/**
+ * The one generic delete path - there was no way to delete a CrmRecord at
+ * all before this (confirmed: no route, no service function, anywhere in
+ * the app). Associations referencing this record cascade-delete with it
+ * (ON DELETE CASCADE on Association.fromRecord/toRecord - see
+ * schema.prisma), same as dedupService.ts's merge relies on. No workflow
+ * trigger fires on delete - there is no "record_deleted" trigger type
+ * (only record_created/property_changed), out of scope for this change.
+ */
+export async function deleteRecord(
+  db: TenantDb,
+  params: { tenantId: string; recordId: string; actorType: ActorType; actorId: string },
+) {
+  const existing = await db.crmRecord.findFirstOrThrow({ where: { id: params.recordId, tenantId: params.tenantId } });
+  await db.crmRecord.delete({ where: { id: existing.id } });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "record.delete",
+    objectType: existing.objectTypeId,
+    recordId: existing.id,
+    before: existing.properties,
+  });
+}

@@ -1,0 +1,1410 @@
+// Core data model. See docs/ARCHITECTURE.md for the reasoning behind the
+// generic object/property model instead of hardcoded Contact/Company/Deal tables.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ActorType {
+  USER
+  AI
+  SYSTEM
+}
+
+enum FieldType {
+  TEXT
+  NUMBER
+  BOOLEAN
+  DATE
+  DATETIME
+  ENUM
+  EMAIL
+  PHONE
+  URL
+  /// Stores a User.id (plain string FK, same convention as CrmRecord.createdBy/
+  /// AuditLog.actorId - no dedicated relation, since a property value lives in
+  /// CrmRecord.properties' JSON blob, not a real column). The frontend renders
+  /// it as a <select> of the tenant's users instead of a free-text box.
+  USER
+}
+
+enum AssociationCardinality {
+  ONE_TO_ONE
+  ONE_TO_MANY
+  MANY_TO_MANY
+}
+
+enum RollupAggregate {
+  COUNT
+  SUM
+  AVG
+  MIN
+  MAX
+}
+
+enum ChartType {
+  BAR
+  LINE
+  PIE
+  NUMBER
+}
+
+enum EmailEnrollmentStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+enum LandingPageStatus {
+  DRAFT
+  PUBLISHED
+}
+
+/// A small, fixed set of CSS presets applied in pageRenderer.ts - not a
+/// theming engine with uploadable CSS/templates. See docs/ARCHITECTURE.md
+/// -> "Public pages / CMS".
+enum PageTheme {
+  DEFAULT
+  DARK
+  BOLD
+  MINIMAL
+}
+
+enum CalendarProvider {
+  GOOGLE
+}
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  users               User[]
+  objectTypes         ObjectTypeDefinition[]
+  properties          PropertyDefinition[]
+  records             CrmRecord[]
+  associations        Association[]
+  associationDefs     AssociationDefinition[]
+  pipelines           Pipeline[]
+  propertyUniqueVals  PropertyUniqueValue[]
+  auditLogs           AuditLog[]
+  workflows           WorkflowDefinition[]
+  rollupDefs          RollupDefinition[]
+  emailSequences      EmailSequence[]
+  emailEnrollments    EmailSequenceEnrollment[]
+  emailSendLogs       EmailSendLog[]
+  assistantMessages   AssistantMessage[]
+  landingPages        LandingPage[]
+  calendarConnections CalendarConnection[]
+  subscription        Subscription?
+  apiTokens              ApiToken[]
+  webhookSubscriptions   WebhookSubscription[]
+  webhookDeliveryLogs    WebhookDeliveryLog[]
+  incomingWebhookEndpoints IncomingWebhookEndpoint[]
+  permissionSets         PermissionSet[]
+  teams                  Team[]
+  teamMemberships        TeamMembership[]
+  lists                  List[]
+  listMemberships        ListMembership[]
+  savedReports           SavedReport[]
+  leadForms              LeadForm[]
+  bookingPages           BookingPage[]
+  objectPermissions      ObjectPermission[]
+  conversations          Conversation[]
+  conversationMessages   ConversationMessage[]
+  scoringRules           ScoringRule[]
+  knowledgeBaseArticles  KnowledgeBaseArticle[]
+  slaRules               SlaRule[]
+  surveys                Survey[]
+  surveyResponses        SurveyResponse[]
+  emailBlasts            EmailBlast[]
+  pageViews              PageView[]
+  pageAbTests            PageAbTest[]
+  dashboards             Dashboard[]
+  playbooks              Playbook[]
+  blogPosts              BlogPost[]
+  fieldPermissions       FieldPermission[]
+  emailSuppressions      EmailSuppression[]
+  customReports          CustomReport[]
+  adAccountConnections   AdAccountConnection[]
+  socialAccountConnections SocialAccountConnection[]
+  socialPosts            SocialPost[]
+  callActivities         CallActivity[]
+  twilioConnection       TwilioConnection?
+  salesDocuments         SalesDocument[]
+  documentViews          DocumentView[]
+  videos                 Video[]
+  videoViews             VideoView[]
+  customTables           CustomTable[]
+  customTableRows        CustomTableRow[]
+}
+
+/// A tenant-defined, named checklist of capabilities - the customizable
+/// alternative to the fixed owner/admin/member role. A user with no
+/// permissionSetId assigned falls back to the exact role-based check that
+/// existed before this model did (see requireCapability in
+/// apps/api/src/lib/roles.ts) - zero behavior change for any tenant that
+/// never creates one. See docs/ARCHITECTURE.md -> "Permissions & teams".
+model PermissionSet {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name         String
+  capabilities String[] // subset of: manage_team | manage_account | manage_billing | manage_integrations
+  createdAt    DateTime @default(now())
+
+  users User[]
+  objectPermissions ObjectPermission[]
+  fieldPermissions  FieldPermission[]
+}
+
+/// A second, finer layer under ObjectPermission - WHICH PROPERTIES of an
+/// object type a permission set may view/edit, not just whether the whole
+/// object type is viewable/editable. Same "row absence = unrestricted"
+/// philosophy: a property with no row here is fully visible/editable, so
+/// no existing tenant/permission set is affected unless a restriction is
+/// explicitly configured. Enforced in lib/roles.ts, applied as a
+/// redaction (view) / rejection (edit) layer around recordsService.ts's
+/// existing calls - recordsService.ts itself is unchanged. See
+/// docs/ARCHITECTURE.md -> "Field-level permissions".
+model FieldPermission {
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  permissionSetId String
+  permissionSet   PermissionSet @relation(fields: [permissionSetId], references: [id], onDelete: Cascade)
+  objectTypeId    String
+  objectType      ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  propertyName    String
+  canView         Boolean  @default(true)
+  canEdit         Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  @@unique([permissionSetId, objectTypeId, propertyName])
+}
+
+/// Finer-grained, per-object-type permission matrix - a second, orthogonal
+/// axis from PermissionSet.capabilities (account-level admin actions) and
+/// from CrmRecord.visibleTeamId (WHICH records a person sees). This is
+/// about WHAT ACTIONS a person with this permission set may take on a
+/// given object type. A row's ABSENCE for a (permissionSet, objectType)
+/// pair means unrestricted - same "opt-in restriction, default allow"
+/// philosophy as visibility, and the same backward-compatibility
+/// requirement: a user with no permission set at all (the common case,
+/// unchanged by this feature) keeps exactly today's behavior, full access
+/// to every object type. See docs/ARCHITECTURE.md -> "Finer permission
+/// matrix". canDelete is enforced by DELETE /records/:type/:id (added
+/// 2026-11-30 alongside the first generic record-delete capability).
+model ObjectPermission {
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  permissionSetId String
+  permissionSet   PermissionSet @relation(fields: [permissionSetId], references: [id], onDelete: Cascade)
+  objectTypeId    String
+  objectType      ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  canView         Boolean  @default(true)
+  canCreate       Boolean  @default(true)
+  canEdit         Boolean  @default(true)
+  canDelete       Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  @@unique([permissionSetId, objectTypeId])
+}
+
+/// Organizational grouping only (HubSpot's own team-based record-visibility
+/// rules are a separate, deeper feature - not built here). See
+/// docs/ARCHITECTURE.md -> "Permissions & teams".
+model Team {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  createdAt DateTime @default(now())
+
+  members TeamMembership[]
+  restrictedRecords CrmRecord[]
+}
+
+model TeamMembership {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([teamId, userId])
+}
+
+model User {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  email     String
+  name      String
+  role      String   @default("member") // owner | admin | member
+  passwordHash String
+  createdAt DateTime @default(now())
+  permissionSetId String?
+  permissionSet   PermissionSet? @relation(fields: [permissionSetId], references: [id], onDelete: SetNull)
+  teamMemberships TeamMembership[]
+  /// This rep's own phone - real click-to-call dials THIS number first,
+  /// then bridges to the record's number once the rep answers (see
+  /// callingService.ts's placeCall). Self-service, not an admin-only
+  /// field - every rep sets their own, not gated behind manage_team.
+  callForwardingNumber String?
+
+  @@unique([tenantId, email])
+}
+
+/// A CRM "object" (Contact, Company, Deal, or any custom object a tenant defines).
+/// Mirrors how HubSpot models custom objects, but unlike HubSpot, nothing here
+/// is special-cased per built-in type - contacts/companies/deals are just rows
+/// seeded as non-deletable ObjectTypeDefinitions.
+model ObjectTypeDefinition {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String   // machine name, e.g. "contact", "deal", "project"
+  label      String   // display name, e.g. "Contact"
+  pluralLabel String
+  isSystem   Boolean  @default(false) // true for contact/company/deal - cannot be deleted
+  createdAt  DateTime @default(now())
+
+  properties   PropertyDefinition[]
+  records      CrmRecord[]
+  rollupDefs   RollupDefinition[]
+  incomingWebhookEndpoints IncomingWebhookEndpoint[]
+  lists        List[]
+  savedReports SavedReport[]
+  leadForms    LeadForm[]
+  objectPermissions ObjectPermission[]
+  fieldPermissions FieldPermission[]
+  scoringRules ScoringRule[]
+  slaRules SlaRule[]
+  customReports CustomReport[] @relation("CustomReportBaseObjectType")
+  customReportJoins CustomReport[] @relation("CustomReportJoinObjectType")
+
+  @@unique([tenantId, name])
+}
+
+/// Defines one custom property on an object type. `isUnique` can be toggled
+/// on an EXISTING property at any time (unlike HubSpot) - see
+/// docs/ARCHITECTURE.md -> "Retrofittable uniqueness".
+model PropertyDefinition {
+  id         String    @id @default(uuid())
+  tenantId   String
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String
+  objectType ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  name       String    // machine name, stored as a key inside CrmRecord.properties
+  label      String
+  fieldType  FieldType
+  isUnique   Boolean   @default(false)
+  isRequired Boolean   @default(false)
+  options    Json?     // enum choices, min/max, regex, etc.
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([objectTypeId, name])
+}
+
+/// A single record of any object type. Common fields are denormalized for
+/// indexing/search; everything else (custom properties) lives in `properties`.
+model CrmRecord {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String
+  objectType   ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  primaryLabel String?  // denormalized display name (contact full name, deal name, ...)
+  properties   Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  createdBy    String?  // userId or "ai"
+  updatedBy    String?
+  /// Team-based record visibility (opt-in): null (the default, and every
+  /// existing record) means visible to everyone, same as today - a tenant
+  /// has to explicitly restrict a record to a team for anything to change.
+  /// onDelete: SetNull so deleting a team un-restricts its records instead
+  /// of deleting them. A record's owner/admin always sees it regardless -
+  /// see recordsService.ts's isRecordVisible. See docs/ARCHITECTURE.md ->
+  /// "Team-based record visibility" for what this does and does NOT cover
+  /// (reports/rollups/dynamic lists still read tenant-wide).
+  visibleTeamId String?
+  visibleTeam   Team?    @relation(fields: [visibleTeamId], references: [id], onDelete: SetNull)
+
+  associationsFrom Association[] @relation("AssociationFrom")
+  associationsTo   Association[] @relation("AssociationTo")
+  listMemberships  ListMembership[]
+
+  @@index([tenantId, objectTypeId])
+}
+
+/// Governs which associations are allowed between two object types and their
+/// cardinality, enforced in the association service - never implicit.
+model AssociationDefinition {
+  id             String   @id @default(uuid())
+  tenantId       String
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fromObjectType String   // ObjectTypeDefinition.name
+  toObjectType   String
+  label          String   // e.g. "primary_contact", "decision_maker"
+  cardinality    AssociationCardinality @default(MANY_TO_MANY)
+  createdAt      DateTime @default(now())
+
+  @@unique([tenantId, fromObjectType, toObjectType, label])
+}
+
+model Association {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  label        String
+  fromRecordId String
+  fromRecord   CrmRecord @relation("AssociationFrom", fields: [fromRecordId], references: [id], onDelete: Cascade)
+  toRecordId   String
+  toRecord     CrmRecord @relation("AssociationTo", fields: [toRecordId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  createdBy    String?
+
+  @@unique([fromRecordId, toRecordId, label])
+  @@index([tenantId])
+}
+
+/// Shadow table enforcing property-level uniqueness via a real DB unique index,
+/// independent of the JSONB `properties` blob. Turning `isUnique` on for an
+/// existing property backfills this table instead of requiring the property
+/// to have been created as unique - see docs/ARCHITECTURE.md.
+model PropertyUniqueValue {
+  id         String  @id @default(uuid())
+  tenantId   String
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String
+  propertyName String
+  valueHash  String  // sha256 of the normalized value
+  recordId   String
+
+  @@unique([objectTypeId, propertyName, valueHash])
+  @@index([tenantId])
+}
+
+/// A virtual, read-only property computed live by querying associated
+/// records at request time - never a stored counter that can drift out of
+/// sync under concurrent writes, edits, or deletes. See
+/// apps/api/src/modules/rollups/rollupsService.ts.
+model RollupDefinition {
+  id               String          @id @default(uuid())
+  tenantId         String
+  tenant           Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId     String          // the object type this rollup property appears ON
+  objectType       ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  name             String          // virtual property machine name, e.g. "open_deal_count"
+  label            String
+  associationLabel String          // which association label to traverse from this record
+  targetObjectType String          // name of the associated object type being aggregated
+  aggregate        RollupAggregate
+  sourcePropertyName String?       // required for SUM/AVG/MIN/MAX, ignored for COUNT
+  filterPropertyName String?       // optional: only include associated records where...
+  filterValue      Json?           // ...this property equals this value
+  createdAt        DateTime        @default(now())
+
+  @@unique([objectTypeId, name])
+}
+
+model Pipeline {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectType String   // usually "deal", but any object type can have a pipeline
+  name       String
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  stages PipelineStage[]
+}
+
+model PipelineStage {
+  id           String   @id @default(uuid())
+  pipelineId   String
+  pipeline     Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  name         String
+  order        Int
+  probability  Float    @default(0) // 0..1, used for weighted pipeline value
+  isClosedWon  Boolean  @default(false)
+  isClosedLost Boolean  @default(false)
+
+  @@unique([pipelineId, order])
+}
+
+/// Workflow automation. Every action carries an explicit `scope` (which
+/// association label / record it applies to) instead of an implicit
+/// "all associated records" default - this is the direct fix for the
+/// HubSpot lifecycle-stage bug documented in docs/ARCHITECTURE.md.
+model WorkflowDefinition {
+  id               String   @id @default(uuid())
+  tenantId         String
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name             String
+  triggerObjectType String
+  triggerEvent     String   // record_created | property_changed | association_created
+  triggerConfig    Json     @default("{}")
+  isActive         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  actions WorkflowAction[]
+}
+
+model WorkflowAction {
+  id          String   @id @default(uuid())
+  workflowId  String
+  workflow    WorkflowDefinition @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  order       Int
+  actionType  String   // update_property | create_record | create_association | send_email
+  config      Json     @default("{}")
+  scopeConfig Json     @default("{}") // required: which association label / record(s) this targets
+  /// Optional if/then gate (added 2026-11-30): {property, operator, value?},
+  /// same shape lib/conditionMatching.ts already uses for Lists/scoring/SLA.
+  /// null/omitted runs unconditionally (today's behavior, unchanged). See
+  /// docs/ARCHITECTURE.md -> "Workflow conditional actions".
+  condition   Json?
+
+  @@unique([workflowId, order])
+}
+
+/// Every mutation - human or AI-initiated - is recorded here. This is the
+/// backbone of "secure and transparent by default" (see docs/ARCHITECTURE.md).
+model AuditLog {
+  id         String    @id @default(uuid())
+  tenantId   String
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actorType  ActorType
+  actorId    String    // userId, "ai:<assistant-run-id>", or "system"
+  action     String    // record.create | record.update | property.create | workflow.create ...
+  objectType String?
+  recordId   String?
+  before     Json?
+  after      Json?
+  createdAt  DateTime  @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, recordId])
+}
+
+/// Email sequences - the first "mini-app": usable standalone (any record can
+/// be enrolled and emailed outside of a workflow) and from inside a workflow
+/// action (`send_email`). Sending itself lives behind
+/// apps/api/src/modules/email/emailSender.ts so the provider (SMTP today) can
+/// be swapped without touching this model. See docs/ARCHITECTURE.md.
+model EmailSequence {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String
+  objectType String   // which object type this sequence enrolls, usually "contact"
+  isActive   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  steps       EmailSequenceStep[]
+  enrollments EmailSequenceEnrollment[]
+}
+
+model EmailSequenceStep {
+  id         String        @id @default(uuid())
+  sequenceId String
+  sequence   EmailSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  order      Int
+  subject    String        // supports {{property_name}} placeholders
+  body       String        // supports {{property_name}} placeholders
+  delayHours Int           @default(0) // hours after the previous step (or enrollment) before sending
+
+  @@unique([sequenceId, order])
+}
+
+model EmailSequenceEnrollment {
+  id               String                @id @default(uuid())
+  tenantId         String
+  tenant           Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sequenceId       String
+  sequence         EmailSequence         @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  recordId         String
+  currentStepIndex Int                   @default(0)
+  retryCount       Int                   @default(0) // failed attempts at the CURRENT step; resets on success or on giving up and advancing
+  status           EmailEnrollmentStatus @default(ACTIVE)
+  nextSendAt       DateTime              @default(now())
+  createdAt        DateTime              @default(now())
+
+  @@unique([sequenceId, recordId])
+  @@index([tenantId, status, nextSendAt])
+}
+
+model EmailSendLog {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  toAddress  String
+  subject    String
+  status     String   // sent | failed | suppressed
+  error      String?
+  sequenceId String?
+  recordId   String?
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+}
+
+/// Deliverability/compliance: an address that opted out of MARKETING email
+/// via the unsubscribe link emailSender.ts appends to every
+/// category:"marketing" send. Transactional sends (invites, portal magic
+/// links) never check this - see emailSender.ts's `category` param. A
+/// suppressed send still writes an EmailSendLog row (status "suppressed"),
+/// never silently vanishes.
+model EmailSuppression {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  email     String
+  reason    String   @default("unsubscribed")
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, email])
+}
+
+/// One ongoing chat thread per user, giving the AI assistant real multi-turn
+/// memory across separate /ai/act requests instead of treating every message
+/// as a fresh, context-free call. Only the user's message and the assistant's
+/// final text summary are kept - not the intermediate tool_use/tool_result
+/// blocks from that turn's tool-calling loop, since those aren't needed to
+/// continue the conversation and would otherwise grow unbounded. See
+/// apps/api/src/ai/assistantRoutes.ts.
+model AssistantMessage {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String
+  role      String   // "user" | "assistant"
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, userId, createdAt])
+}
+
+/// A marketing/landing page - the MVP version of what's a whole separate
+/// product (CMS Hub) on HubSpot's side: their own templating language
+/// (HubL), a module/theme system, CDN hosting, custom-domain support via
+/// reverse proxy. This is deliberately not that: a page is an ordered list
+/// of simple typed blocks (heading, paragraph, image, button, divider)
+/// rendered to plain HTML and served publicly at
+/// /public/pages/:tenantSlug/:pageSlug - no page builder UI framework, no
+/// themes, no custom domains yet. See apps/api/src/modules/pages/.
+model LandingPage {
+  id        String            @id @default(uuid())
+  tenantId  String
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  slug      String            // URL path segment, unique per tenant
+  title     String
+  metaDescription String?     // <meta name="description"> - SEO basics, see pageRenderer.ts
+  status    LandingPageStatus @default(DRAFT)
+  theme     PageTheme         @default(DEFAULT)
+  blocks    Json              @default("[]") // ordered array of {type, ...props}
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  pageViews       PageView[]
+  abTestVariantA  PageAbTest[] @relation("AbTestVariantA")
+  abTestVariantB  PageAbTest[] @relation("AbTestVariantB")
+
+  @@unique([tenantId, slug])
+}
+
+/// On-page analytics - one row per page view (and separately, per
+/// conversion click), live-aggregated on read same as every other report
+/// in this app, not a rolling counter column on LandingPage (which could
+/// drift under concurrent writes the way a cached counter always risks -
+/// see rollupsService.ts's reasoning for the same choice). Written from
+/// both the plain publicPagesRoutes.ts page view AND the A/B test's
+/// variant-specific impression/conversion logging below, so "analytics"
+/// covers a page whether or not it's part of a running test.
+model PageView {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  pageId       String
+  page         LandingPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  isConversion Boolean  @default(false)
+  /// Traffic-source attribution (added 2026-11-30) - captured once at view
+  /// time from the request's query string/Referer header, never updated.
+  /// See pagesService.ts -> getPageAnalytics's bySource breakdown.
+  referrer     String?
+  utmSource    String?
+  utmMedium    String?
+  utmCampaign  String?
+  createdAt    DateTime @default(now())
+
+  @@index([tenantId, pageId])
+}
+
+/// A/B test between two existing LandingPage rows (each is a full,
+/// independently-edited variant) sharing one public slug
+/// (/public/ab/:tenantSlug/:slug). A visit is randomly assigned to A or B
+/// (weighted by trafficSplitPercentA) and logged as a PageView impression
+/// for whichever page was shown; the rendered page gets one automatically
+/// appended call-to-action button (ctaText/ctaUrl) whose click is logged
+/// as a conversion for that same variant, then redirects to ctaUrl. The
+/// `variant` query param on the convert link is visitor-supplied, not a
+/// signed/verified server session - an honest visitor clicking the
+/// button they were actually shown reports correctly, and the stakes
+/// (marketing attribution, not access control or money) don't justify a
+/// real session mechanism for this first pass. See
+/// docs/ARCHITECTURE.md -> "A/B testing".
+model PageAbTest {
+  id                   String   @id @default(uuid())
+  tenantId             String
+  tenant               Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  slug                 String
+  name                 String
+  variantAPageId       String
+  variantAPage         LandingPage @relation("AbTestVariantA", fields: [variantAPageId], references: [id], onDelete: Cascade)
+  variantBPageId       String
+  variantBPage         LandingPage @relation("AbTestVariantB", fields: [variantBPageId], references: [id], onDelete: Cascade)
+  trafficSplitPercentA Int      @default(50)
+  ctaText              String   @default("Learn more")
+  ctaUrl               String
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+
+  @@unique([tenantId, slug])
+}
+
+/// Knowledge base article - deliberately simple plain-text body (rendered
+/// as paragraphs, blank-line-separated), same "no WYSIWYG yet" stance as
+/// LandingPage's typed blocks, and reuses LandingPageStatus rather than
+/// defining an identical DRAFT/PUBLISHED enum a second time. Public,
+/// searchable article list + individual article view at
+/// /public/kb/:tenantSlug[/:slug] - same pattern as LandingPage.
+model KnowledgeBaseArticle {
+  id        String            @id @default(uuid())
+  tenantId  String
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  slug      String
+  title     String
+  body      String
+  status    LandingPageStatus @default(DRAFT)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@unique([tenantId, slug])
+}
+
+/// The calendar mini-app's connection record: one per (tenant, user), since
+/// a calendar connects to a specific human's Google account, not the tenant
+/// as a whole - each user who wants scheduling must connect their own.
+/// Tokens are encrypted at rest (apps/api/src/lib/crypto.ts, keyed by
+/// ENCRYPTION_KEY) since a leaked refresh token grants standing access to
+/// someone's real calendar. See apps/api/src/modules/calendar/ and
+/// docs/ARCHITECTURE.md -> "Calendar mini-app".
+model CalendarConnection {
+  id               String           @id @default(uuid())
+  tenantId         String
+  tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId           String
+  provider         CalendarProvider @default(GOOGLE)
+  googleEmail      String           // the connected Google account, for display only
+  accessTokenEnc   String
+  refreshTokenEnc  String
+  expiresAt        DateTime         // accessTokenEnc's expiry; refreshed on demand when within 60s of this
+  scope            String
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@unique([tenantId, userId, provider])
+}
+
+/// Scaffolded to the credential boundary (2026-12-01) - structurally
+/// complete (OAuth connect/callback, encrypted token storage mirroring
+/// CalendarConnection exactly, campaign spend/ROI sync routes) but not
+/// live-click-through-verifiable in this dev environment: each platform
+/// needs a real registered ad-platform developer app (CLIENT_ID/SECRET)
+/// this project doesn't have. Same documented boundary as the original
+/// Google Calendar OAuth before it was clicked through - see
+/// docs/ARCHITECTURE.md -> "Ad platform integrations (scaffolded)".
+enum AdPlatform {
+  GOOGLE_ADS
+  FACEBOOK_ADS
+  LINKEDIN_ADS
+}
+
+model AdAccountConnection {
+  id                String     @id @default(uuid())
+  tenantId          String
+  tenant            Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId            String
+  platform          AdPlatform
+  externalAccountId String     // the connected ad account id, display only
+  accessTokenEnc    String
+  refreshTokenEnc   String?
+  expiresAt         DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  @@unique([tenantId, platform])
+}
+
+/// Same credential-boundary scaffold as AdAccountConnection above, for
+/// social post scheduling/monitoring. See docs/ARCHITECTURE.md -> "Social
+/// media scheduling (scaffolded)".
+enum SocialPlatform {
+  FACEBOOK
+  LINKEDIN
+  TWITTER
+}
+
+model SocialAccountConnection {
+  id                String   @id @default(uuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId            String
+  platform          SocialPlatform
+  externalAccountId String
+  accessTokenEnc    String
+  refreshTokenEnc   String?
+  expiresAt         DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([tenantId, platform])
+}
+
+enum SocialPostStatus {
+  DRAFT
+  SCHEDULED
+  POSTED
+  FAILED
+}
+
+model SocialPost {
+  id             String   @id @default(uuid())
+  tenantId       String
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  platform       SocialPlatform
+  content        String
+  scheduledAt    DateTime
+  status         SocialPostStatus @default(SCHEDULED)
+  externalPostId String?
+  error          String?
+  createdBy      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+/// Same credential-boundary scaffold, for calling - needs a real Twilio
+/// (or similar) account. Follows HubSpot's own Calling Extensions SDK
+/// shape (provider renders inside the CRM shell, CRM owns the activity
+/// log) per docs/ARCHITECTURE.md -> "Calling mini-app (scaffolded)".
+/// `accountSid`/`authTokenEnc` are a TWILIO SUBACCOUNT this tenant never sees
+/// or provides - auto-created under the platform's own master Twilio account
+/// when the tenant clicks "Enable calling" (see callingService.ts's
+/// connectTwilio). `phoneNumberSid` is the provisioned number's own Twilio
+/// sid, kept so disconnecting can release it back to Twilio instead of
+/// leaving it (and its monthly charge) orphaned.
+model TwilioConnection {
+  id             String   @id @default(uuid())
+  tenantId       String   @unique
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  accountSid     String
+  authTokenEnc   String
+  fromNumber     String
+  phoneNumberSid String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum CallStatus {
+  QUEUED
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  NO_ANSWER
+}
+
+model CallActivity {
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recordId        String?  // the contact/deal this call relates to, optional
+  direction       CallDirection
+  fromNumber      String
+  toNumber        String
+  status          CallStatus @default(QUEUED)
+  durationSeconds Int?
+  recordingUrl    String?
+  externalCallSid String?
+  createdBy       String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+/// Sales Hub "Documents" (added 2026-12-01) - upload a deck/PDF
+/// elsewhere (Google Drive, Dropbox, S3, ...) and share Nova's own
+/// trackable link instead of the raw file URL, so every open is logged.
+/// Deliberately NOT a file-upload/storage feature - this app has no
+/// object-storage infra, and bolting one on for this alone would be a
+/// much bigger, separate feature; `fileUrl` is just wherever the tenant
+/// already hosts the file. Same "track views, don't host media" boundary
+/// as the Video model below.
+model SalesDocument {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title     String
+  fileUrl   String
+  createdBy String
+  createdAt DateTime @default(now())
+
+  views DocumentView[]
+}
+
+/// One row per view of a SalesDocument's shareable link - same
+/// live-aggregated, never-a-rolling-counter philosophy as PageView.
+model DocumentView {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  documentId String
+  document   SalesDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  referrer   String?
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, documentId])
+}
+
+/// "Video hosting" (added 2026-12-01), scoped honestly: this is an
+/// embed + view-tracking feature, not real hosting - there's no object
+/// storage or transcoding pipeline in this app, and standing one up
+/// needs real cloud storage/CDN credentials (the same credential-boundary
+/// class as Stripe/Twilio, see docs/ARCHITECTURE.md). `embedUrl` points
+/// at wherever the video is actually hosted (YouTube/Vimeo/Wistia/a
+/// direct file URL); Nova tracks who views it and renders the embed.
+model Video {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  embedUrl    String
+  createdBy   String
+  createdAt   DateTime @default(now())
+
+  views VideoView[]
+}
+
+model VideoView {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  videoId   String
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  referrer  String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, videoId])
+}
+
+/// A HubDB-equivalent: tenant-defined structured data (a pricing table, an
+/// FAQ list, a team directory, a product catalog) that lives outside the
+/// generic CRM object model - no associations, no pipelines, no
+/// workflows, just rows of columns a tenant defines once and can pull
+/// into a page or an external site via the public read API
+/// (publicCustomTablesRoutes.ts). `columns` is `{name, label}[]` - display
+/// metadata only; a row's actual values live in CustomTableRow.data and
+/// aren't validated against the column list (same "trust what's there,
+/// don't over-engineer a schema-enforcement layer for an admin-only
+/// feature" calculus as CrmRecord.properties).
+model CustomTable {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String // slug-like, used in the public API path - unique per tenant
+  label     String
+  columns   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rows CustomTableRow[]
+
+  @@unique([tenantId, name])
+}
+
+model CustomTableRow {
+  id        String      @id @default(uuid())
+  tenantId  String
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tableId   String
+  table     CustomTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  data      Json
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([tenantId, tableId])
+}
+
+/// Real SaaS billing - Growlyze charges tenants, one Stripe subscription per
+/// tenant (not per user). `stripeCustomerId`/`stripeSubscriptionId` carry
+/// `tenantId` in their own Stripe-side metadata too (set at checkout-session
+/// creation) so the webhook handler can resolve which tenant an incoming
+/// event belongs to without an RLS-bypassing lookup - see
+/// apps/api/src/modules/billing/ and docs/ARCHITECTURE.md -> "Billing".
+model Subscription {
+  id                   String    @id @default(uuid())
+  tenantId             String    @unique
+  tenant               Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  stripeCustomerId     String
+  stripeSubscriptionId String?
+  priceId              String?
+  status               String // Stripe subscription status: trialing | active | past_due | canceled | ...
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+}
+
+/// HubSpot-style "private app" credential: a tenant-issued, scoped token an
+/// external tool (Zapier, Make, a script) authenticates with instead of a
+/// human session. Only `tokenHash` (SHA-256 - high-entropy random tokens
+/// need no slow hash, unlike a human password) is stored; the plaintext
+/// token is shown exactly once, at creation, in the API response. Scopes are
+/// capability-level (crm.read/crm.write/automation.read/reports.read/
+/// webhooks.manage) and enforced by a centralized, fail-closed allowlist in
+/// apps/api/src/plugins/auth.ts - not threaded through every route. See
+/// docs/ARCHITECTURE.md -> "Integration platform".
+model ApiToken {
+  id          String    @id @default(uuid())
+  tenantId    String
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  tokenPrefix String // e.g. "nova_pat_a1b2" - safe to display, never enough to forge the token
+  tokenHash   String    @unique
+  scopes      String[]
+  createdBy   String // userId of the human who created it
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+}
+
+/// A tenant-registered URL that receives signed POSTs when matching events
+/// happen (see workflowEngine.ts's evaluateTriggers, which dispatches into
+/// this after running workflows - no separate instrumentation). Never
+/// deletes a subscription's delivery history; `isActive: false` instead.
+model WebhookSubscription {
+  id          String                @id @default(uuid())
+  tenantId    String
+  tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  url         String
+  eventTypes  String[] // public names: "record.created" | "record.updated" | "association.created"
+  secret      String // HMAC-SHA256 key for the X-Nova-Signature header
+  isActive    Boolean               @default(true)
+  createdAt   DateTime              @default(now())
+  deliveries  WebhookDeliveryLog[]
+}
+
+/// One row per dispatch attempt chain, so a tenant can see "did it actually
+/// fire" (HubSpot's own webhook settings page shows exactly this) instead of
+/// fire-and-forget. Processed by webhookDelivery.ts on the same
+/// setInterval-polling pattern as the email sequence processor
+/// (sequencesService.ts) - see docs/ROADMAP.md on why that's MVP-appropriate.
+model WebhookDeliveryLog {
+  id            String              @id @default(uuid())
+  tenantId      String
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscriptionId String
+  subscription  WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  eventType     String
+  payload       Json
+  status        String              @default("pending") // pending | sent | failed
+  attempts      Int                 @default(0)
+  nextAttemptAt DateTime            @default(now())
+  lastError     String?
+  createdAt     DateTime            @default(now())
+}
+
+/// The other integration direction: a per-source, unguessable URL
+/// (`${APP_URL}/inbound/:token`) that needs no Authorization header at all,
+/// for senders that can only POST to a plain URL. Pre-bound to exactly one
+/// object type at creation - writes through the same createRecord() every
+/// other path uses, no parallel write logic. The route is an unauthenticated
+/// prefix in plugins/auth.ts (same pattern as /public/), so it must never do
+/// anything beyond that one scoped create.
+model IncomingWebhookEndpoint {
+  id           String               @id @default(uuid())
+  tenantId     String
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String
+  objectType   ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  token        String               @unique
+  label        String
+  isActive     Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+}
+
+/// HubSpot's segmentation primitive. STATIC lists are a manually-curated
+/// set (ListMembership rows); DYNAMIC lists store only a filter
+/// (filterConfig) and their membership is computed live at read time -
+/// same "live-computed, not cached" philosophy as rollups and the
+/// reporting dashboard (see docs/ARCHITECTURE.md), so a dynamic list never
+/// needs re-indexing as records change.
+model List {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String
+  objectType   ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  name         String
+  type         String   // STATIC | DYNAMIC
+  filterConfig Json?    // DYNAMIC only: { match: "all"|"any", conditions: [{property, operator, value?}] }
+  createdAt    DateTime @default(now())
+
+  memberships ListMembership[]
+  emailBlasts EmailBlast[]
+}
+
+model ListMembership {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  listId    String
+  list      List     @relation(fields: [listId], references: [id], onDelete: Cascade)
+  recordId  String
+  record    CrmRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([listId, recordId])
+}
+
+/// A named, saved property-breakdown report (see reportsService.ts's
+/// getPropertyBreakdown) - "report builder" here means letting a tenant
+/// save and revisit a specific object-type+property combination under a
+/// name, not a general-purpose query/chart builder. The result is still
+/// computed live on every read, same "never cached" philosophy as
+/// rollups/lists - only the report's DEFINITION is persisted.
+model SavedReport {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String
+  objectType   ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  propertyName String
+  name         String
+  createdBy    String
+  createdAt    DateTime @default(now())
+}
+
+/// A dashboard pins existing reports into one named, ordered view - not a
+/// third report-definition mechanism of its own. `tiles` is an ordered
+/// array of `{type: "saved"|"custom", id}` (added 2026-12-01 - was a bare
+/// SavedReport-id array before CustomReport existed); each tile is
+/// recomputed live from its own report's definition on every read, same
+/// "never cached" philosophy as every other report in this app. A tile
+/// whose report no longer resolves (deleted) is skipped, not an error -
+/// see dashboardsService.ts.
+model Dashboard {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  tiles     Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// The flexible report type SavedReport isn't: group one object type's
+/// records by `groupByProperty`, aggregate with any RollupAggregate
+/// (COUNT needs no `valueProperty`; SUM/AVG/MIN/MAX do), rendered as
+/// `chartType`. Still live-computed, never cached/materialized - same
+/// philosophy as every other report in this app. See
+/// docs/ARCHITECTURE.md -> "Custom report builder".
+/// Cross-object join support (added 2026-12-01): when `joinObjectTypeId`
+/// is set, `groupByProperty` is read from the JOINED record's properties
+/// instead of the base record's (e.g. "deals grouped by the associated
+/// company's industry") - found by traversing `joinAssociationLabel`
+/// from each base record, same traversal rollupsService.ts already does.
+/// `aggregate`/`valueProperty` always read from the BASE record - the
+/// common real pattern is "aggregate what I have many of, grouped by an
+/// attribute of what it's related to," not the reverse. A base record
+/// associated with more than one joined record under that label
+/// contributes to each of their groups (same "every touch counts"
+/// choice as getMultiTouchAttribution's linear model), not just the
+/// first found.
+model CustomReport {
+  id                   String      @id @default(uuid())
+  tenantId             String
+  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name                 String
+  objectTypeId         String
+  objectType           ObjectTypeDefinition @relation("CustomReportBaseObjectType", fields: [objectTypeId], references: [id], onDelete: Cascade)
+  groupByProperty      String
+  aggregate            RollupAggregate @default(COUNT)
+  valueProperty        String?
+  chartType            ChartType   @default(BAR)
+  joinObjectTypeId     String?
+  joinObjectType        ObjectTypeDefinition? @relation("CustomReportJoinObjectType", fields: [joinObjectTypeId], references: [id], onDelete: Cascade)
+  joinAssociationLabel String?
+  createdBy            String
+  createdAt            DateTime    @default(now())
+}
+
+/// Sales/Service Hub "Playbooks" - a content library of scripts/call
+/// guides reps reference on a record, not a second document type. Plain
+/// text body, same "split into paragraphs at render time" convention as
+/// KnowledgeBaseArticle - internal-only, no public route.
+model Playbook {
+  id             String   @id @default(uuid())
+  tenantId       String
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title          String
+  objectTypeName String?  // optional: which object type this playbook targets (e.g. "deal"); null = general
+  body           String
+  createdBy      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+/// CMS Hub blog - distinct from LandingPage because HubSpot (and most
+/// CMSes) treat a blog as a chronological, listable, syndicated content
+/// type (author, tags, RSS), not a one-off page. Reuses LandingPageStatus
+/// and the exact PageBlock shape/renderer rather than inventing either a
+/// second status enum or a second block-rendering path - see
+/// blogRenderer.ts's reuse of pageRenderer.ts's renderBlock.
+model BlogPost {
+  id          String            @id @default(uuid())
+  tenantId    String
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  slug        String
+  title       String
+  authorName  String?
+  tags        String[]          @default([])
+  blocks      Json              @default("[]")
+  status      LandingPageStatus @default(DRAFT)
+  publishedAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@unique([tenantId, slug])
+}
+
+/// Embeddable lead-capture form - a public, unauthenticated page
+/// (/public/forms/:tenantSlug/:id) that writes through the exact same
+/// createRecord() every other path uses (same convention as
+/// IncomingWebhookEndpoint), rendered as plain server-side HTML so it can
+/// be dropped into any site via an <iframe>. fieldNames selects which of
+/// the target object type's properties to show, in order.
+model LeadForm {
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId    String
+  objectType      ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  name            String
+  fieldNames      Json     // string[] of PropertyDefinition.name, in display order
+  successMessage  String   @default("Thanks - we'll be in touch soon.")
+  createdBy       String
+  createdAt       DateTime @default(now())
+}
+
+/// Public meeting-booking page (/public/book/:tenantSlug/:id) - checks one
+/// Nova user's connected Google Calendar (via CalendarConnection, same
+/// calendarService.ts used by the authenticated Calendar page/AI tools) for
+/// free/busy, offers slots, and books by creating a Contact (found-or-
+/// created by email) + Meeting record (associated to each other through the
+/// same createAssociation()/createRecord() every other path uses) plus a
+/// real Google Calendar event with the visitor invited as an attendee.
+/// `userId` is a plain string (same convention as CalendarConnection.userId/
+/// CrmRecord.createdBy - no dedicated relation column).
+model BookingPage {
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId          String
+  name            String
+  durationMinutes Int      @default(30)
+  // IANA zone the host's own 9:00-17:00 business-hours window is anchored
+  // to (see bookingPagesService.ts -> getAvailableSlots). Defaults to UTC
+  // for pages created before this field existed.
+  hostTimezone    String   @default("UTC")
+  createdAt       DateTime @default(now())
+}
+
+enum ConversationSenderType {
+  VISITOR
+  AGENT
+}
+
+enum ConversationStatus {
+  OPEN
+  CLOSED
+}
+
+/// A live-chat conversation, embeddable the same way as a lead form/
+/// booking page (/public/chat/:tenantSlug/widget, an <iframe>) - the one
+/// public-facing feature in this app that genuinely needs client-side
+/// JavaScript (polling for new messages), unlike the no-JS <form> pattern
+/// used for lead forms/booking pages, where live updates aren't the point.
+/// `visitorToken` is a random id the widget generates and keeps in its own
+/// localStorage (same-origin as the iframe, since the embed URL is this
+/// app's own /public/ prefix) so the same visitor's conversation persists
+/// across page loads without requiring a login.
+model Conversation {
+  id              String   @id @default(uuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  visitorToken    String
+  visitorName     String?
+  visitorEmail    String?
+  status          ConversationStatus @default(OPEN)
+  assignedToUserId String?
+  lastMessageAt   DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  messages ConversationMessage[]
+
+  @@unique([tenantId, visitorToken])
+  @@index([tenantId, status])
+}
+
+model ConversationMessage {
+  id             String   @id @default(uuid())
+  tenantId       String
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderType     ConversationSenderType
+  senderId       String?  // userId when senderType is AGENT, null for VISITOR
+  body           String
+  createdAt      DateTime @default(now())
+
+  @@index([tenantId, conversationId, createdAt])
+}
+
+/// Lead scoring: a point-based rule ("property X matches condition Y" ->
+/// +/-N points), same condition-matching operators as Lists' dynamic
+/// filters (lib/conditionMatching.ts). Deliberately NOT a stored/cached
+/// score on the record - same "live-computed, never cached" philosophy as
+/// rollups and reports elsewhere in this app (see scoringService.ts). That
+/// means a lead score can't be filtered/sorted on at the database level
+/// the way a real HubSpot lead-score property can; a documented scope
+/// boundary, not an oversight - see docs/ARCHITECTURE.md.
+model ScoringRule {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String
+  objectType   ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  propertyName String
+  operator     String   // same operator vocabulary as List.filterConfig - see lib/conditionMatching.ts
+  value        String?
+  points       Int
+  createdAt    DateTime @default(now())
+}
+
+/// SLA automation - the thing the existing workflow engine genuinely
+/// cannot do: every WorkflowAction trigger is event-driven
+/// (record_created/property_changed/association_created, all fired
+/// synchronously from inside the mutation that caused them). An SLA rule
+/// fires on the PASSAGE OF TIME instead ("this ticket has been open
+/// longer than N hours"), so it needs its own periodic poller
+/// (slaService.ts's processSlaRules, same setInterval pattern as the
+/// email sequence processor/webhook delivery poller - see index.ts).
+/// conditionProperty/Operator/Value reuse the same operator vocabulary as
+/// Lists/lead scoring (lib/conditionMatching.ts). actionProperty/Value is
+/// also the idempotency check - a rule only fires once per record (skips
+/// a record that already has actionProperty set to actionValue), so the
+/// poller can safely re-scan everything on every run without re-applying
+/// an already-applied breach action.
+model SlaRule {
+  id                String   @id @default(uuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId      String
+  objectType        ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  name              String
+  conditionProperty String
+  conditionOperator String
+  conditionValue    String?
+  thresholdHours    Int
+  actionProperty    String
+  actionValue       String
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+}
+
+/// Surveys - same embeddable, no-JS <form> pattern as lead forms/booking
+/// pages (/public/surveys/:tenantSlug/:id). `questions` is an ordered
+/// array of {id, text, type: "text"|"rating"|"choice", choices?: string[]}
+/// - loosely typed on purpose, validated per-type at render/submit time,
+/// same tradeoff CrmRecord.properties' JSONB and LandingPage.blocks make
+/// elsewhere in this codebase. Not tied to the generic object model the
+/// way Tasks/Quotes are, because a response isn't really "a record of an
+/// object type" - it's a single flat answer set naturally keyed to one
+/// question list, so a dedicated pair of tables is the better fit here.
+model Survey {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  questions Json     @default("[]")
+  createdAt DateTime @default(now())
+
+  responses SurveyResponse[]
+}
+
+model SurveyResponse {
+  id            String   @id @default(uuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  surveyId      String
+  survey        Survey   @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  answers       Json     // { [questionId]: string | number }
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId, surveyId])
+}
+
+/// Bulk marketing email ("send this one email to this whole list"),
+/// distinct from EmailSequence (multi-step, per-recipient individual
+/// enrollment - this is a one-time blast). Deliberately reuses List for
+/// audience selection rather than reinventing it - a List is already
+/// STATIC or DYNAMIC and getListRecords() already knows how to resolve
+/// either kind live; a blast's audience is just "whichever List this
+/// points at, resolved at send time." subject/body support the same
+/// {{property_name}} template placeholders as EmailSequence via the
+/// existing renderTemplate(). Each individual send still goes through the
+/// same sendEmail() (and therefore the same EmailSendLog) as every other
+/// email path in this app - no parallel send/log mechanism.
+model EmailBlast {
+  id             String    @id @default(uuid())
+  tenantId       String
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  listId         String
+  list           List      @relation(fields: [listId], references: [id], onDelete: Cascade)
+  name           String
+  subject        String
+  body           String
+  status         String    @default("draft") // draft | sent
+  sentAt         DateTime?
+  recipientCount Int?
+  createdAt      DateTime  @default(now())
+}

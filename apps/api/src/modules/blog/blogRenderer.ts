@@ -32,11 +32,11 @@ interface BlogPostLike {
   publishedAt: Date | null;
 }
 
-export function renderBlogPostHtml(post: BlogPostLike): string {
+export function renderBlogPostHtml(post: BlogPostLike, tenantSlug: string): string {
   const metaBits = [post.authorName, post.publishedAt ? post.publishedAt.toISOString().slice(0, 10) : null].filter(Boolean);
   const meta = metaBits.length > 0 ? `<p class="blog-meta">${escapeHtml(metaBits.join(" · "))}</p>` : "";
   const tags = post.tags.length > 0 ? `<p class="blog-tags">${post.tags.map((t) => `<span>${escapeHtml(t)}</span>`).join("")}</p>` : "";
-  const body = renderBlocksToHtml(post.blocks);
+  const body = renderBlocksToHtml(post.blocks, tenantSlug);
 
   return basePage(post.title, `<h1>${escapeHtml(post.title)}</h1>${meta}${tags}${body}`);
 }

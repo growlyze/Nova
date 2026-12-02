@@ -2136,6 +2136,52 @@ database - and because the original loop had no per-tenant error boundary:
 one tenant's row failing would have silently aborted the backfill for every
 tenant after it in query order).
 
+## CMS page builder depth
+
+Added 2026-12-02 - the original Pages editor had five flat block types
+(heading/paragraph/image/button/divider), reordered only via up/down
+buttons, one block deep. This is the real upgrade, not a cosmetic one:
+
+- **Five new block types** (`pagesService.ts`'s `BLOCK_TYPES`): `spacer`
+  (adjustable vertical gap), `html` (raw custom HTML - the one deliberate
+  exception to `pageRenderer.ts`'s "everything is escaped" rule, same trust
+  boundary as every other block since it's still tenant-authored, same
+  thing HubSpot's own "Custom HTML module" does for paying customers),
+  `columns` (the one layout block - 2 or 3 columns, each an ordinary
+  ordered list of the other, simpler block types), `form` and `video`
+  (embed an existing LeadForm/Video inline via an iframe to its own public
+  page - reuses that page's own view tracking rather than inventing a
+  second one).
+- **`columns` cannot nest another `columns`** - enforced server-side
+  (`validateBlocks`'s `depth` guard throws `ValidationError` past depth 1)
+  and client-side (`BlockList.tsx`'s `allowColumns` prop hides "columns"
+  from the add-block picker one level down) - unbounded nesting would
+  meaningfully complicate both the editor and the renderer for no real
+  benefit a flat columns-of-simple-blocks shape doesn't already cover.
+- **Real drag-and-drop** (`BlockList.tsx`) - native HTML5 `draggable`/
+  `ondragstart`/`ondragover`/`ondrop`, no new dependency - replacing
+  up/down-arrow-only reordering (kept alongside drag, not removed: drag
+  alone is awkward on touch/keyboard, and losing keyboard reorder here
+  would be a real regression). `BlockList` is recursive - a `columns`
+  block's own columns each get their own nested `BlockList` instance,
+  which is what makes reordering/adding/removing blocks WITHIN a column
+  work via the exact same component, not a second copy of the logic.
+- `pageRenderer.ts`'s `renderBlocksToHtml`/`renderPageHtml` gained a
+  required `tenantSlug` parameter (previously none) - needed to build the
+  `form`/`video` blocks' embed URLs. Threaded through every call site:
+  `publicPagesRoutes.ts`, `publicAbTestRoutes.ts`, `pagesRoutes.ts`'s
+  preview endpoint (fetches the tenant's own slug fresh, since preview
+  only had `session.tenantId`), and `blogRenderer.ts`/`publicBlogRoutes.ts`
+  (BlogPost shares the exact same `PageBlock` shape and rendering path, so
+  it gets every new block type for free - also upgraded to the same
+  `BlockList` component, replacing its own duplicate copy of the old
+  fixed-block-list UI).
+- Live-verified end-to-end: built a page with all five new block types
+  through the real UI (not just the API), saved, published, and confirmed
+  the live page's actual rendered HTML and computed CSS grid
+  (`grid-template-columns: 344px 344px` for a 2-column block) - not just
+  that the editor accepted the blocks.
+
 ## Per-recipient document/video tracking
 
 Added 2026-12-02, closing the one gap left as "would need a redesign, not

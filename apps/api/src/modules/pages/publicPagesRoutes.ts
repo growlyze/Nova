@@ -36,7 +36,7 @@ export async function publicPagesRoutes(app: FastifyInstance) {
     ).catch((err) => app.log.error({ err }, "page view recording failed"));
 
     reply.type("text/html");
-    return renderPageHtml(page);
+    return renderPageHtml(page, tenantSlug);
   });
 
   // Basic SEO: one sitemap/robots.txt per tenant, listing only its own

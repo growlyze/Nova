@@ -1,4 +1,5 @@
 import type { PageTheme } from "@prisma/client";
+import { brand } from "@nova/config";
 import type { PageBlock } from "./pagesService.js";
 import { escapeHtml, safeUrl } from "../../lib/html.js";
 
@@ -25,13 +26,26 @@ const THEME_VARS: Record<PageTheme, string> = {
 
 /** Exported so other content types sharing the exact same PageBlock shape
  * (BlogPost) reuse this one escaping/rendering path rather than a second
- * copy - see blogRenderer.ts. */
-export function renderBlocksToHtml(blocks: unknown): string {
+ * copy - see blogRenderer.ts. `tenantSlug` is only used by "form"/"video"
+ * blocks (added 2026-12-02), which embed a public Nova form/video page by
+ * URL - every other block type ignores it, so callers that never use
+ * those two block types (none currently do) could in principle pass "". */
+export function renderBlocksToHtml(blocks: unknown, tenantSlug: string): string {
   const list = Array.isArray(blocks) ? (blocks as PageBlock[]) : [];
-  return list.map(renderBlock).join("\n");
+  return list.map((b) => renderBlock(b, tenantSlug)).join("\n");
 }
 
-function renderBlock(block: PageBlock): string {
+/**
+ * "columns" (added 2026-12-02) is the one layout block - a CSS grid row of
+ * 2-3 columns, each an ordinary ordered list of the other, simpler block
+ * types (never another "columns" block - see pagesService.ts's
+ * validateBlocks). "html" is the one deliberate exception to this file's
+ * "everything is escaped" rule (see the file-level doc comment): it's
+ * still tenant-authored, same trust boundary as every other block, just
+ * rendered as markup instead of text content - the same thing HubSpot's
+ * own "Custom HTML module" does for its paying customers.
+ */
+function renderBlock(block: PageBlock, tenantSlug: string): string {
   switch (block.type) {
     case "heading": {
       const level = [1, 2, 3, 4].includes(Number(block.level)) ? Number(block.level) : 2;
@@ -45,6 +59,27 @@ function renderBlock(block: PageBlock): string {
       return `<p><a class="nova-page-button" href="${safeUrl(block.href)}">${escapeHtml(block.text)}</a></p>`;
     case "divider":
       return "<hr />";
+    case "spacer": {
+      const height = typeof block.height === "number" ? block.height : 40;
+      return `<div style="height:${height}px" aria-hidden="true"></div>`;
+    }
+    case "html":
+      return typeof block.html === "string" ? block.html : "";
+    case "columns": {
+      const columns = Array.isArray(block.columns) ? (block.columns as PageBlock[][]) : [];
+      const cols = columns
+        .map((col) => `<div class="nova-column">${col.map((b) => renderBlock(b, tenantSlug)).join("\n")}</div>`)
+        .join("\n");
+      return `<div class="nova-columns" style="--nova-column-count:${columns.length}">${cols}</div>`;
+    }
+    case "form":
+      return typeof block.formId === "string" && block.formId
+        ? `<iframe src="${brand.url}/public/forms/${encodeURIComponent(tenantSlug)}/${encodeURIComponent(block.formId)}" class="nova-embed nova-embed-form" frameborder="0"></iframe>`
+        : "";
+    case "video":
+      return typeof block.videoId === "string" && block.videoId
+        ? `<iframe src="${brand.url}/public/videos/${encodeURIComponent(tenantSlug)}/${encodeURIComponent(block.videoId)}" class="nova-embed nova-embed-video" frameborder="0" allowfullscreen></iframe>`
+        : "";
     default:
       return "";
   }
@@ -52,9 +87,10 @@ function renderBlock(block: PageBlock): string {
 
 export function renderPageHtml(
   page: { title: string; blocks: unknown; metaDescription?: string | null; theme?: PageTheme },
+  tenantSlug: string,
   extraCta?: { text: string; href: string },
 ): string {
-  const body = renderBlocksToHtml(page.blocks);
+  const body = renderBlocksToHtml(page.blocks, tenantSlug);
   // A/B test variants get one automatically appended call-to-action
   // (abTestsService.ts) - not part of the tenant's own block content, so
   // it's rendered separately rather than injected into `blocks`.
@@ -78,6 +114,11 @@ export function renderPageHtml(
   img { border-radius: 8px; }
   .nova-page-button { display: inline-block; background: var(--nova-accent); color: var(--nova-accent-fg); padding: 0.6rem 1.2rem; border-radius: 6px; text-decoration: none; }
   hr { border: none; border-top: 1px solid color-mix(in srgb, var(--nova-fg) 20%, transparent); margin: 2rem 0; }
+  .nova-columns { display: grid; grid-template-columns: repeat(var(--nova-column-count, 2), 1fr); gap: 2rem; align-items: start; }
+  @media (max-width: 600px) { .nova-columns { grid-template-columns: 1fr; } }
+  .nova-embed { display: block; width: 100%; border: none; }
+  .nova-embed-form { height: 480px; }
+  .nova-embed-video { height: 400px; aspect-ratio: 16 / 9; }
 </style>
 </head>
 <body>

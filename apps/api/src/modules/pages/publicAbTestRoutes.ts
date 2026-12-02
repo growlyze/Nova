@@ -21,7 +21,7 @@ export async function publicAbTestRoutes(app: FastifyInstance) {
     const page = variant === "a" ? result.test.variantAPage : result.test.variantBPage;
 
     reply.type("text/html");
-    return renderPageHtml(page, {
+    return renderPageHtml(page, tenantSlug, {
       text: result.test.ctaText,
       // Absolute URL, not a relative path - renderPageHtml passes this
       // through safeUrl() (lib/html.ts), which only recognizes fully-

@@ -2,6 +2,27 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-02 - Real drag-drop CMS page builder, five new block types
+
+Asked directly to deepen the CMS, the single most visible gap in an
+honest HubSpot comparison: Pages had five flat block types and up/down-
+arrow-only reordering - a form to fill in, not a page to design.
+
+- Five new block types: `spacer`, `html` (raw custom HTML - a deliberate,
+  documented trust exception), `columns` (2-3 column layout, the one
+  layout primitive - cannot nest another columns block), `form` and
+  `video` (embed an existing lead form/video inline).
+- Real native HTML5 drag-and-drop reordering (`BlockList.tsx`, no new
+  dependency), kept alongside the original up/down buttons rather than
+  replacing them - recursive, so a columns block's own columns get full
+  add/remove/reorder too, not just the top-level list.
+- Blog posts (same block shape as Pages) got the exact same upgrade for
+  free, replacing their own duplicate copy of the old editor.
+- Live-verified end-to-end through the real UI: built a page with every
+  new block type, saved, published, and confirmed the live page's actual
+  rendered HTML and computed CSS grid - not just that the editor accepted
+  the blocks.
+
 ## 2026-12-02 - Per-recipient document/video tracking
 
 Closed the one gap flagged as "needs a real redesign, not blocked on you"

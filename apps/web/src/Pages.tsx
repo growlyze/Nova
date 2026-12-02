@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, type LandingPageDto, type PageAnalyticsDto, type PageBlockDto, type PageTheme } from "./api.js";
+import { api, type LandingPageDto, type LeadFormDto, type PageAnalyticsDto, type PageBlockDto, type PageTheme, type VideoDto } from "./api.js";
 import { useSession } from "./session.js";
+import { BlockList } from "./BlockList.js";
 
-const BLOCK_TYPES: PageBlockDto["type"][] = ["heading", "paragraph", "image", "button", "divider"];
 const PAGE_THEMES: PageTheme[] = ["DEFAULT", "DARK", "BOLD", "MINIMAL"];
 
 function PagePreview({
@@ -84,21 +84,6 @@ function PageAnalytics({ pageId }: { pageId: string }) {
   );
 }
 
-function emptyBlock(type: PageBlockDto["type"]): PageBlockDto {
-  switch (type) {
-    case "heading":
-      return { type, text: "", level: 2 };
-    case "paragraph":
-      return { type, text: "" };
-    case "image":
-      return { type, url: "", alt: "" };
-    case "button":
-      return { type, text: "", href: "" };
-    case "divider":
-      return { type };
-  }
-}
-
 export function Pages() {
   const { me } = useSession();
   const [pages, setPages] = useState<LandingPageDto[]>([]);
@@ -107,10 +92,11 @@ export function Pages() {
   const [newTitle, setNewTitle] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [blocks, setBlocks] = useState<PageBlockDto[]>([]);
-  const [newBlockType, setNewBlockType] = useState<PageBlockDto["type"]>("heading");
   const [metaDescription, setMetaDescription] = useState("");
   const [theme, setTheme] = useState<PageTheme>("DEFAULT");
   const [busy, setBusy] = useState(false);
+  const [forms, setForms] = useState<LeadFormDto[]>([]);
+  const [videos, setVideos] = useState<VideoDto[]>([]);
 
   async function refresh() {
     try {
@@ -124,6 +110,11 @@ export function Pages() {
 
   useEffect(() => {
     refresh();
+    // "form"/"video" blocks (BlockList.tsx) pick from these - fetched once
+    // here rather than per-block, same reasoning as ShareWithContact.tsx's
+    // contact list.
+    api.listLeadForms().then(setForms).catch(() => setForms([]));
+    api.listVideos().then(setVideos).catch(() => setVideos([]));
   }, []);
 
   const selected = pages.find((p) => p.id === selectedId) ?? null;
@@ -169,24 +160,6 @@ export function Pages() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create page");
     }
-  }
-
-  function updateBlock(index: number, next: PageBlockDto) {
-    setBlocks((current) => current.map((b, i) => (i === index ? next : b)));
-  }
-
-  function removeBlock(index: number) {
-    setBlocks((current) => current.filter((_, i) => i !== index));
-  }
-
-  function moveBlock(index: number, direction: -1 | 1) {
-    setBlocks((current) => {
-      const next = [...current];
-      const target = index + direction;
-      if (target < 0 || target >= next.length) return current;
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
   }
 
   async function saveBlocks() {
@@ -299,51 +272,9 @@ export function Pages() {
 
           <div className="page-editor-columns">
             <div className="page-block-list">
-              {blocks.map((block, index) => (
-            <div className="page-block-editor" key={index}>
-              <strong>{block.type}</strong>
-              {(block.type === "heading" || block.type === "paragraph") && (
-                <input
-                  placeholder="Text"
-                  value={block.text}
-                  onChange={(e) => updateBlock(index, { ...block, text: e.target.value })}
-                />
-              )}
-              {block.type === "image" && (
-                <>
-                  <input placeholder="Image URL" value={block.url} onChange={(e) => updateBlock(index, { ...block, url: e.target.value })} />
-                  <input placeholder="Alt text" value={block.alt ?? ""} onChange={(e) => updateBlock(index, { ...block, alt: e.target.value })} />
-                </>
-              )}
-              {block.type === "button" && (
-                <>
-                  <input placeholder="Button text" value={block.text} onChange={(e) => updateBlock(index, { ...block, text: e.target.value })} />
-                  <input placeholder="Link URL" value={block.href} onChange={(e) => updateBlock(index, { ...block, href: e.target.value })} />
-                </>
-              )}
-              <button type="button" onClick={() => moveBlock(index, -1)}>
-                ↑
-              </button>
-              <button type="button" onClick={() => moveBlock(index, 1)}>
-                ↓
-              </button>
-              <button type="button" onClick={() => removeBlock(index)}>
-                Remove
-              </button>
-            </div>
-              ))}
+              <BlockList blocks={blocks} onChange={setBlocks} allowColumns forms={forms} videos={videos} />
 
               <div className="inline-form">
-                <select value={newBlockType} onChange={(e) => setNewBlockType(e.target.value as PageBlockDto["type"])}>
-                  {BLOCK_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                <button type="button" onClick={() => setBlocks((current) => [...current, emptyBlock(newBlockType)])}>
-                  Add block
-                </button>
                 <button type="button" onClick={saveBlocks} disabled={busy}>
                   Save content
                 </button>

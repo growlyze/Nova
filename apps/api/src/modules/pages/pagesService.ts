@@ -15,7 +15,11 @@ async function withPublicUrl<T extends { slug: string }>(db: TenantDb, tenantId:
   return { ...page, publicUrl: `${brand.url}/public/pages/${tenant.slug}/${page.slug}` };
 }
 
-const BLOCK_TYPES = ["heading", "paragraph", "image", "button", "divider"] as const;
+// "columns" added 2026-12-02 alongside the real drag-drop canvas
+// (apps/web/src/BlockList.tsx) - the one true "layout" block, everything
+// else is still a single flat flow. "html"/"spacer"/"form"/"video" added
+// the same day - see docs/ARCHITECTURE.md -> "CMS page builder depth".
+const BLOCK_TYPES = ["heading", "paragraph", "image", "button", "divider", "spacer", "html", "columns", "form", "video"] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
 export interface PageBlock {
@@ -26,9 +30,16 @@ export interface PageBlock {
   [key: string]: unknown;
 }
 
+const MAX_SPACER_HEIGHT = 400;
+
 /** Exported so BlogPost (same PageBlock shape) reuses this validation
- * instead of a second copy - see blogService.ts. */
-export function validateBlocks(blocks: unknown): PageBlock[] {
+ * instead of a second copy - see blogService.ts. `depth` guards against
+ * a "columns" block nesting another "columns" block inside itself -
+ * unbounded nesting buys nothing a flat columns-of-simple-blocks shape
+ * doesn't already cover, and makes both the editor and the renderer
+ * meaningfully more complex for no real benefit, so it's rejected
+ * outright rather than silently allowed. */
+export function validateBlocks(blocks: unknown, depth = 0): PageBlock[] {
   if (!Array.isArray(blocks)) {
     throw new ValidationError("blocks must be an array");
   }
@@ -39,6 +50,24 @@ export function validateBlocks(blocks: unknown): PageBlock[] {
     const type = (block as { type: unknown }).type;
     if (typeof type !== "string" || !BLOCK_TYPES.includes(type as BlockType)) {
       throw new ValidationError(`unknown block type "${String(type)}" - valid types: ${BLOCK_TYPES.join(", ")}`);
+    }
+    if (type === "columns") {
+      if (depth > 0) {
+        throw new ValidationError("a columns block cannot contain another columns block");
+      }
+      const columns = (block as { columns: unknown }).columns;
+      if (!Array.isArray(columns) || columns.length < 2 || columns.length > 3) {
+        throw new ValidationError("a columns block must have 2 or 3 columns");
+      }
+      for (const column of columns) {
+        validateBlocks(column, depth + 1);
+      }
+    }
+    if (type === "spacer") {
+      const height = (block as { height?: unknown }).height;
+      if (height !== undefined && (typeof height !== "number" || height < 0 || height > MAX_SPACER_HEIGHT)) {
+        throw new ValidationError(`spacer height must be between 0 and ${MAX_SPACER_HEIGHT}`);
+      }
     }
   }
   return blocks as PageBlock[];

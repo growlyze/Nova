@@ -161,7 +161,12 @@ export type PageBlockDto =
   | { type: "paragraph"; text: string }
   | { type: "image"; url: string; alt?: string }
   | { type: "button"; text: string; href: string }
-  | { type: "divider" };
+  | { type: "divider" }
+  | { type: "spacer"; height?: number }
+  | { type: "html"; html: string }
+  | { type: "columns"; columns: PageBlockDto[][] }
+  | { type: "form"; formId: string }
+  | { type: "video"; videoId: string };
 
 export interface PageAnalyticsDto {
   pageId: string;

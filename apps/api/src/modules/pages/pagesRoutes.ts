@@ -90,13 +90,20 @@ export async function pagesRoutes(app: FastifyInstance) {
     const body = z
       .object({ blocks: z.unknown(), theme: z.enum(PAGE_THEMES), metaDescription: z.string().nullable().optional() })
       .parse(req.body);
-    const page = await withTenant(session.tenantId, (db) => getPage(db, session.tenantId, pageId));
-    const html = renderPageHtml({
-      title: page.title,
-      blocks: body.blocks,
-      metaDescription: body.metaDescription ?? page.metaDescription,
-      theme: body.theme,
+    const { page, tenantSlug } = await withTenant(session.tenantId, async (db) => {
+      const page = await getPage(db, session.tenantId, pageId);
+      const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
+      return { page, tenantSlug: tenant.slug };
     });
+    const html = renderPageHtml(
+      {
+        title: page.title,
+        blocks: body.blocks,
+        metaDescription: body.metaDescription ?? page.metaDescription,
+        theme: body.theme,
+      },
+      tenantSlug,
+    );
     return { html };
   });
 }

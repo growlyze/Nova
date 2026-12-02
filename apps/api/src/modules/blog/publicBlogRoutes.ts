@@ -41,6 +41,6 @@ export async function publicBlogRoutes(app: FastifyInstance) {
     if (!post) return reply.code(404).send("Not found");
 
     reply.type("text/html");
-    return renderBlogPostHtml(post);
+    return renderBlogPostHtml(post, tenantSlug);
   });
 }

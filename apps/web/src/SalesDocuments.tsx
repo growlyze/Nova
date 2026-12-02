@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type SalesDocumentAnalyticsDto, type SalesDocumentDto } from "./api.js";
+import { ShareWithContact } from "./ShareWithContact.js";
 
 export function SalesDocuments() {
   const [docs, setDocs] = useState<SalesDocumentDto[]>([]);
@@ -120,17 +121,20 @@ export function SalesDocuments() {
         </tbody>
       </table>
 
-      {analytics && (
-        <div className="object-type-card">
-          <strong>{analytics.totalViews} total views</strong>
-          <ul>
-            {analytics.views.map((v) => (
-              <li key={v.id}>
-                {new Date(v.createdAt).toLocaleString()} {v.referrer ? `(from ${v.referrer})` : ""}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {analytics && expandedId && (
+        <>
+          <div className="object-type-card">
+            <strong>{analytics.totalViews} total views</strong>
+            <ul>
+              {analytics.views.map((v) => (
+                <li key={v.id}>
+                  {new Date(v.createdAt).toLocaleString()} {v.referrer ? `(from ${v.referrer})` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <ShareWithContact itemId={expandedId} listShares={api.listDocumentShares} createShare={api.createDocumentShare} />
+        </>
       )}
     </section>
   );

@@ -177,7 +177,7 @@ export interface TrackingSnippetDto {
 
 export interface TimelineEntryDto {
   id: string;
-  kind: "page_view" | "identify" | "email" | "call" | "audit";
+  kind: "page_view" | "identify" | "email" | "call" | "audit" | "document_view" | "video_view";
   createdAt: string;
   summary: string;
   details?: Record<string, unknown>;
@@ -390,6 +390,15 @@ export interface SalesDocumentAnalyticsDto {
   views: { id: string; referrer: string | null; createdAt: string }[];
 }
 
+export interface DocumentShareDto {
+  id: string;
+  recordId: string;
+  createdAt: string;
+  viewCount: number;
+  lastViewedAt: string | null;
+  shareUrl: string;
+}
+
 export interface VideoDto {
   id: string;
   title: string;
@@ -404,6 +413,15 @@ export interface VideoAnalyticsDto {
   videoId: string;
   totalViews: number;
   views: { id: string; referrer: string | null; createdAt: string }[];
+}
+
+export interface VideoShareDto {
+  id: string;
+  recordId: string;
+  createdAt: string;
+  viewCount: number;
+  lastViewedAt: string | null;
+  shareUrl: string;
 }
 
 export interface BlogPostDto {
@@ -879,11 +897,17 @@ export const api = {
     request<SalesDocumentDto>("/sales-documents", { method: "POST", body: JSON.stringify(data) }),
   getSalesDocumentAnalytics: (documentId: string) => request<SalesDocumentAnalyticsDto>(`/sales-documents/${documentId}/analytics`),
   deleteSalesDocument: (documentId: string) => request<void>(`/sales-documents/${documentId}`, { method: "DELETE" }),
+  listDocumentShares: (documentId: string) => request<DocumentShareDto[]>(`/sales-documents/${documentId}/shares`),
+  createDocumentShare: (documentId: string, recordId: string) =>
+    request<DocumentShareDto>(`/sales-documents/${documentId}/shares`, { method: "POST", body: JSON.stringify({ recordId }) }),
   listVideos: () => request<VideoDto[]>("/videos"),
   createVideo: (data: { title: string; description?: string; embedUrl: string }) =>
     request<VideoDto>("/videos", { method: "POST", body: JSON.stringify(data) }),
   getVideoAnalytics: (videoId: string) => request<VideoAnalyticsDto>(`/videos/${videoId}/analytics`),
   deleteVideo: (videoId: string) => request<void>(`/videos/${videoId}`, { method: "DELETE" }),
+  listVideoShares: (videoId: string) => request<VideoShareDto[]>(`/videos/${videoId}/shares`),
+  createVideoShare: (videoId: string, recordId: string) =>
+    request<VideoShareDto>(`/videos/${videoId}/shares`, { method: "POST", body: JSON.stringify({ recordId }) }),
   listBlogPosts: () => request<BlogPostDto[]>("/blog/posts"),
   createBlogPost: (data: { slug: string; title: string; authorName?: string }) =>
     request<BlogPostDto>("/blog/posts", { method: "POST", body: JSON.stringify(data) }),

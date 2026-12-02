@@ -139,8 +139,10 @@ model Tenant {
   twilioConnection       TwilioConnection?
   salesDocuments         SalesDocument[]
   documentViews          DocumentView[]
+  documentShares         DocumentShare[]
   videos                 Video[]
   videoViews             VideoView[]
+  videoShares            VideoShare[]
   customTables           CustomTable[]
   customTableRows        CustomTableRow[]
   trackingVisitors       TrackingVisitor[]
@@ -890,17 +892,47 @@ model SalesDocument {
   createdBy String
   createdAt DateTime @default(now())
 
+  views  DocumentView[]
+  shares DocumentShare[]
+}
+
+/// A per-recipient trackable link to a SalesDocument (added 2026-12-02 -
+/// see docs/ARCHITECTURE.md -> "Per-recipient document/video tracking").
+/// The original single `fileUrl`-style shareable link (still served at
+/// /public/documents/:tenantSlug/:documentId) has no way to know WHO
+/// opened it - every view is anonymous by construction, since it's one URL
+/// handed to anyone. A share is the same document, a different token
+/// (/public/documents/:tenantSlug/share/:token), bound to exactly one
+/// Contact at creation time - every view through THAT token is
+/// unambiguously theirs.
+model DocumentShare {
+  id         String        @id @default(uuid())
+  tenantId   String
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  documentId String
+  document   SalesDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  recordId   String
+  token      String        @unique @default(uuid())
+  createdBy  String
+  createdAt  DateTime      @default(now())
+
   views DocumentView[]
+
+  @@index([tenantId, recordId])
 }
 
 /// One row per view of a SalesDocument's shareable link - same
 /// live-aggregated, never-a-rolling-counter philosophy as PageView.
+/// `shareId` is null for a view through the original anonymous link,
+/// set for a view through a DocumentShare's own per-recipient link.
 model DocumentView {
   id         String   @id @default(uuid())
   tenantId   String
   tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   documentId String
   document   SalesDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  shareId    String?
+  share      DocumentShare? @relation(fields: [shareId], references: [id], onDelete: Cascade)
   referrer   String?
   createdAt  DateTime @default(now())
 
@@ -924,7 +956,25 @@ model Video {
   createdBy   String
   createdAt   DateTime @default(now())
 
+  views  VideoView[]
+  shares VideoShare[]
+}
+
+/// Same per-recipient tracking as DocumentShare above, for Video.
+model VideoShare {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  videoId   String
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  recordId  String
+  token     String   @unique @default(uuid())
+  createdBy String
+  createdAt DateTime @default(now())
+
   views VideoView[]
+
+  @@index([tenantId, recordId])
 }
 
 model VideoView {
@@ -933,6 +983,8 @@ model VideoView {
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   videoId   String
   video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  shareId   String?
+  share     VideoShare? @relation(fields: [shareId], references: [id], onDelete: Cascade)
   referrer  String?
   createdAt DateTime @default(now())
 

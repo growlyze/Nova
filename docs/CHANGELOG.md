@@ -2,6 +2,28 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-02 - Per-recipient document/video tracking
+
+Closed the one gap flagged as "needs a real redesign, not blocked on you"
+from the earlier tracking pass: Document/Video views had no way to name
+WHO viewed them - one public link, handed to anyone, structurally
+anonymous.
+
+- New `DocumentShare`/`VideoShare` models - the same document/video behind
+  a separate, unguessable token bound to exactly one Contact at creation
+  time, served at a new path (`/public/documents/:tenantSlug/share/:token`)
+  that coexists with the original generic link rather than replacing it.
+- The activity timeline (`getRecordTimeline`) gained `document_view`/
+  `video_view` entries - only for a view through a per-recipient share,
+  never the generic link, which stays anonymous exactly as before.
+- New "Share with a contact" UI on the Sales Documents and Videos pages -
+  one shared component (`ShareWithContact.tsx`) for both, since the two
+  features are structurally identical: pick a contact, get a trackable
+  link, see view count and last-viewed time per recipient.
+- Live-verified end-to-end: a view through a real share link showed up on
+  exactly that contact's timeline and nobody else's, and incremented
+  exactly that share's own view count.
+
 ## 2026-12-02 - Fixed a real email-tracking bug, built inbound call tracking
 
 Asked to specifically verify email tracking and calling tracking (built

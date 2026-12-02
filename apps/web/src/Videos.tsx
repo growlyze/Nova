@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type VideoAnalyticsDto, type VideoDto } from "./api.js";
+import { ShareWithContact } from "./ShareWithContact.js";
 
 export function Videos() {
   const [videos, setVideos] = useState<VideoDto[]>([]);
@@ -123,17 +124,20 @@ export function Videos() {
         </tbody>
       </table>
 
-      {analytics && (
-        <div className="object-type-card">
-          <strong>{analytics.totalViews} total views</strong>
-          <ul>
-            {analytics.views.map((v) => (
-              <li key={v.id}>
-                {new Date(v.createdAt).toLocaleString()} {v.referrer ? `(from ${v.referrer})` : ""}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {analytics && expandedId && (
+        <>
+          <div className="object-type-card">
+            <strong>{analytics.totalViews} total views</strong>
+            <ul>
+              {analytics.views.map((v) => (
+                <li key={v.id}>
+                  {new Date(v.createdAt).toLocaleString()} {v.referrer ? `(from ${v.referrer})` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <ShareWithContact itemId={expandedId} listShares={api.listVideoShares} createShare={api.createVideoShare} />
+        </>
       )}
     </section>
   );

@@ -2136,6 +2136,39 @@ database - and because the original loop had no per-tenant error boundary:
 one tenant's row failing would have silently aborted the backfill for every
 tenant after it in query order).
 
+## Per-recipient document/video tracking
+
+Added 2026-12-02, closing the one gap left as "would need a redesign, not
+blocked on you" from the earlier tracking work: `SalesDocument`/`Video`
+each had exactly one public link (`publicUrl`), handed to anyone -
+structurally anonymous, since a single shared URL has no way to say WHO
+opened it. `DocumentView`/`VideoView` had `referrer` but no `recordId`.
+
+A `DocumentShare`/`VideoShare` is the same document/video behind a
+SEPARATE, unguessable token, bound to exactly one Contact at creation time
+(`createDocumentShare`/`createVideoShare` - `apps/web/src/ShareWithContact.tsx`
+is the one UI component both SalesDocuments.tsx and Videos.tsx use, since
+the two features are structurally identical). Served at a THIRD path
+segment - `/public/documents/:tenantSlug/share/:token` - which never
+collides with the existing two-segment `:tenantSlug/:documentId` route
+(Fastify's router matches by segment shape, not prefix), so the original
+generic link keeps working exactly as before, side by side with
+per-recipient ones. A view through a share sets `DocumentView.shareId`/
+`VideoView.shareId`; a view through the original generic link leaves it
+null, staying anonymous exactly like it always has.
+
+`trackingService.ts`'s `getRecordTimeline` gained two more sources -
+`document_view`/`video_view` - queried via the relation filter
+`share: { recordId }` (same `findMany({ where: { ..., relation: {
+recordId } } })` shape `TrackingEvent`'s `visitor: { recordId }` filter
+already established), so only a view through a per-recipient share ever
+appears on a Contact's activity feed, never a generic-link view. Live-
+verified end-to-end: creating a share, resolving it by token, recording a
+view through it, and confirming it appears on exactly that Contact's
+timeline (and nobody else's) and increments exactly that share's own view
+count in `listDocumentShares`/`listVideoShares` (used to render the
+"Share with a contact" table - contact name/view count/last-viewed time).
+
 ## Marketing depth: Lists & campaign attribution
 
 Two independent pieces, both following the codebase's established

@@ -28,7 +28,8 @@ BEGIN
       'TwilioConnection', 'CallActivity',
       'SalesDocument', 'DocumentView', 'Video', 'VideoView',
       'CustomTable', 'CustomTableRow',
-      'TrackingVisitor', 'TrackingEvent', 'LeadFormView'
+      'TrackingVisitor', 'TrackingEvent', 'LeadFormView',
+      'DocumentShare', 'VideoShare'
     ])
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

@@ -7,6 +7,8 @@ const KIND_ICON: Record<TimelineEntryDto["kind"], string> = {
   email: "✉️", // envelope
   call: "☎️", // phone
   audit: "\u{1F4DD}", // memo
+  document_view: "\u{1F4C4}", // page facing up
+  video_view: "\u{1F3A5}", // movie camera
 };
 
 /**

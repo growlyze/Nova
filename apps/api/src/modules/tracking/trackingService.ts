@@ -170,7 +170,7 @@ export function getTrackingSnippet(tenantSlug: string): string {
 
 export interface TimelineEntry {
   id: string;
-  kind: "page_view" | "identify" | "email" | "call" | "audit";
+  kind: "page_view" | "identify" | "email" | "call" | "audit" | "document_view" | "video_view";
   createdAt: Date;
   summary: string;
   details?: Record<string, unknown>;
@@ -190,7 +190,7 @@ export interface TimelineEntry {
  * getPageAnalytics).
  */
 export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId: string, take = 100): Promise<TimelineEntry[]> {
-  const [trackingEvents, emails, calls, auditEntries] = await Promise.all([
+  const [trackingEvents, emails, calls, auditEntries, documentViews, videoViews] = await Promise.all([
     db.trackingEvent.findMany({
       where: { tenantId, visitor: { recordId } },
       orderBy: { createdAt: "desc" },
@@ -199,6 +199,21 @@ export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId
     db.emailSendLog.findMany({ where: { tenantId, recordId }, orderBy: { createdAt: "desc" }, take }),
     db.callActivity.findMany({ where: { tenantId, recordId }, orderBy: { createdAt: "desc" }, take }),
     db.auditLog.findMany({ where: { tenantId, recordId }, orderBy: { createdAt: "desc" }, take }),
+    // Only a view through a per-recipient DocumentShare link names a
+    // record at all (salesDocumentsService.ts's createDocumentShare) - the
+    // original generic shareable link's views stay anonymous, by design.
+    db.documentView.findMany({
+      where: { tenantId, share: { recordId } },
+      include: { document: { select: { title: true } } },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
+    db.videoView.findMany({
+      where: { tenantId, share: { recordId } },
+      include: { video: { select: { title: true } } },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
   ]);
 
   const entries: TimelineEntry[] = [
@@ -231,6 +246,20 @@ export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId
         createdAt: a.createdAt,
         summary: a.action.replace(/[._]/g, " "),
       })),
+    ...documentViews.map((v): TimelineEntry => ({
+      id: v.id,
+      kind: "document_view",
+      createdAt: v.createdAt,
+      summary: `Viewed document "${v.document.title}"`,
+      details: { referrer: v.referrer },
+    })),
+    ...videoViews.map((v): TimelineEntry => ({
+      id: v.id,
+      kind: "video_view",
+      createdAt: v.createdAt,
+      summary: `Watched video "${v.video.title}"`,
+      details: { referrer: v.referrer },
+    })),
   ];
 
   entries.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());

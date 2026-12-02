@@ -5,6 +5,7 @@ import { env, brand } from "@nova/config";
 import { recordAudit } from "../audit/auditService.js";
 import { decryptSecret, encryptSecret } from "../../lib/crypto.js";
 import { fetchWithTimeout } from "../../lib/fetchWithTimeout.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 
 export class TwilioNotConnectedError extends Error {}
 /** The calling rep hasn't set their own phone number yet - real
@@ -103,10 +104,13 @@ export async function connectTwilio(db: TenantDb, params: { tenantId: string; ac
   const purchased = await twilioApi("POST", `Accounts/${subSid}/IncomingPhoneNumbers.json`, subSid, subToken, {
     PhoneNumber: candidate.phone_number,
     StatusCallback: `${brand.url}/public/calling/status/${params.tenantId}`,
-    // A real deployment needs a reachable TwiML URL to say what an
-    // inbound/answered call actually does - not built here, see
-    // docs/ROADMAP.md (same documented gap as placeCall's `Url` below).
-    VoiceUrl: "http://demo.twilio.com/docs/voice.xml",
+    // Inbound calls - someone dialing this number directly, not the
+    // click-to-call bridge above - land here (added 2026-12-02; this used
+    // to point at Twilio's own demo page, meaning a real inbound call was
+    // never logged anywhere at all. Caught live-checking calling tracking,
+    // not during the original build - see docs/ARCHITECTURE.md -> "Inbound
+    // call tracking").
+    VoiceUrl: `${brand.url}/public/calling/inbound/${params.tenantId}`,
   });
 
   const connection = await db.twilioConnection.upsert({
@@ -315,6 +319,94 @@ export async function recordCallStatusWebhook(
       status: statusMap[params.status] ?? "COMPLETED",
       durationSeconds: params.durationSeconds,
       recordingUrl: params.recordingUrl,
+    },
+  });
+}
+
+function normalizePhone(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const digits = value.replace(/\D/g, "");
+  return digits.length > 0 ? digits : null;
+}
+
+/**
+ * "phone" is NOT a unique PropertyDefinition (seedDefaults.ts) - unlike
+ * email, there's no PropertyUniqueValue index to look it up by, and
+ * forcing uniqueness on it automatically here would risk throwing
+ * PropertyConflictError for any tenant with existing null/duplicate phone
+ * values (see PropertyDefinition.isUnique's "retrofittable uniqueness"
+ * doc comment - that's an explicit, tenant-initiated action, never
+ * something this code should silently do). Falls back to an in-application
+ * scan instead, normalizing both sides to digits-only before comparing
+ * (so "+1 (555) 123-4567" and "5551234567" match) - fine at this app's
+ * current contact-list scale, same "fetch and filter in code" tradeoff
+ * dynamic Lists already make (listsService.ts).
+ */
+async function findContactByPhone(db: TenantDb, tenantId: string, phoneNumber: string): Promise<string | null> {
+  const target = normalizePhone(phoneNumber);
+  if (!target) return null;
+
+  const contactType = await getObjectTypeByName(db, tenantId, "contact");
+  const contacts = await db.crmRecord.findMany({
+    where: { tenantId, objectTypeId: contactType.id },
+    select: { id: true, properties: true },
+  });
+  const match = contacts.find((c) => normalizePhone((c.properties as Record<string, unknown>).phone) === target);
+  return match?.id ?? null;
+}
+
+/** The first user with their own forwarding number set (owner, then admin,
+ * then anyone) - a reasonable default "ring someone" target for an inbound
+ * call with no per-tenant "team phone tree" concept to pick from instead.
+ * Null means nobody has set one yet - the inbound call still gets logged,
+ * it just can't ring anyone (see renderInboundTwiml). */
+export async function findDefaultForwardingNumber(db: TenantDb, tenantId: string): Promise<string | null> {
+  for (const role of ["owner", "admin"]) {
+    const user = await db.user.findFirst({ where: { tenantId, role, callForwardingNumber: { not: null } } });
+    if (user?.callForwardingNumber) return user.callForwardingNumber;
+  }
+  const anyUser = await db.user.findFirst({ where: { tenantId, callForwardingNumber: { not: null } } });
+  return anyUser?.callForwardingNumber ?? null;
+}
+
+/** The TwiML Twilio fetches for an inbound call to the tenant's own
+ * number - greets the caller with the tenant's brand name, then either
+ * bridges to whoever's set up to receive calls (findDefaultForwardingNumber)
+ * or, if nobody has, says so and ends the call cleanly rather than ringing
+ * into nothing. XML-escaped for the same reason renderBridgeTwiml is -
+ * untrusted input (the tenant's own brand name) in principle. */
+export function renderInboundTwiml(params: { brandName: string; forwardToNumber: string | null; fromNumber: string }): string {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const greeting = `Thanks for calling ${esc(params.brandName)}.`;
+  if (!params.forwardToNumber) {
+    return `<?xml version="1.0" encoding="UTF-8"?><Response><Say>${greeting} No one is available to take your call right now. Please try again later.</Say></Response>`;
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say>${greeting} Please hold while we connect you.</Say><Dial callerId="${esc(params.fromNumber)}">${esc(params.forwardToNumber)}</Dial></Response>`;
+}
+
+/**
+ * Logs an inbound call the moment Twilio's VoiceUrl webhook fires (added
+ * 2026-12-02 - there was no inbound call tracking of any kind before this;
+ * see docs/ARCHITECTURE.md -> "Inbound call tracking"). Tries to attribute
+ * it to a Contact by phone number (best-effort, see findContactByPhone's
+ * known limitations); `recordId` stays null for an unrecognized caller,
+ * same as a CallActivity row from placeCall's optional param.
+ */
+export async function recordInboundCall(
+  db: TenantDb,
+  params: { tenantId: string; fromNumber: string; toNumber: string; callSid: string },
+) {
+  const recordId = await findContactByPhone(db, params.tenantId, params.fromNumber).catch(() => null);
+  return db.callActivity.create({
+    data: {
+      tenantId: params.tenantId,
+      recordId: recordId ?? undefined,
+      direction: "INBOUND",
+      fromNumber: params.fromNumber,
+      toNumber: params.toNumber,
+      status: "IN_PROGRESS",
+      externalCallSid: params.callSid,
+      createdBy: "system:inbound_call",
     },
   });
 }

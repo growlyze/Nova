@@ -1,9 +1,31 @@
 import { randomUUID } from "node:crypto";
 import nodemailer from "nodemailer";
 import type { TenantDb } from "@nova/db";
+import { prisma } from "@nova/db";
 import { env, brand } from "@nova/config";
 import { isSuppressed } from "./suppressionService.js";
 import { createUnsubscribeToken } from "../../lib/unsubscribeToken.js";
+
+/**
+ * Resolves which tenant an EmailSendLog row belongs to, BEFORE a tenant
+ * context exists - same chicken-and-egg problem as
+ * apiTokensService.ts's findActiveTokenByPlaintext, same fix: the
+ * SECURITY DEFINER `lookup_email_send_log` Postgres function
+ * (packages/db/sql/bearer-lookup-functions.sql), which executes with its
+ * owner's privileges internally but is only ever invoked here with an
+ * exact id the caller already possesses. Used by
+ * publicEmailTrackingRoutes.ts - the open/click tracking endpoints only
+ * ever have this id in the URL, never a tenant slug. Found live-testing
+ * (not during planning): an earlier version of those routes queried
+ * EmailSendLog through the plain `prisma` client directly, with no tenant
+ * context set - RLS silently matched zero rows on every update, so the
+ * pixel/redirect both still appeared to work while openedAt/
+ * firstClickedAt/clickCount were quietly never actually written.
+ */
+export async function resolveEmailSendLogTenant(logId: string): Promise<string | null> {
+  const rows = await prisma.$queryRaw<{ id: string; tenant_id: string }[]>`SELECT * FROM lookup_email_send_log(${logId})`;
+  return rows[0]?.tenant_id ?? null;
+}
 
 let transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
 

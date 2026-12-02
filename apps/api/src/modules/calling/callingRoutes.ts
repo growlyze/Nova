@@ -1,17 +1,21 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTenant, prisma } from "@nova/db";
+import { brand } from "@nova/config";
 import { requireSession } from "../../plugins/auth.js";
 import { decryptSecret } from "../../lib/crypto.js";
 import {
   connectTwilio,
   disconnectTwilio,
+  findDefaultForwardingNumber,
   getMyCallingNumber,
   getTwilioConnection,
   listCallActivities,
   placeCall,
   recordCallStatusWebhook,
+  recordInboundCall,
   renderBridgeTwiml,
+  renderInboundTwiml,
   setMyCallingNumber,
   verifyTwilioSignature,
 } from "./callingService.js";
@@ -120,6 +124,41 @@ export async function publicCallingWebhookRoutes(app: FastifyInstance) {
 
       reply.type("text/xml");
       return renderBridgeTwiml(call.toNumber, call.fromNumber);
+    });
+  });
+
+  /**
+   * Fetched by Twilio the moment anyone dials the tenant's provisioned
+   * number directly - the inbound counterpart to the click-to-call bridge
+   * above (added 2026-12-02; this number's VoiceUrl used to point at
+   * Twilio's own demo page, so nothing here ever existed before - see
+   * callingService.ts's connectTwilio and docs/ARCHITECTURE.md -> "Inbound
+   * call tracking"). Same signature-verification posture as every other
+   * webhook in this file.
+   */
+  app.post("/public/calling/inbound/:tenantId", async (req, reply) => {
+    const { tenantId } = req.params as { tenantId: string };
+    const body = (req.body ?? {}) as Record<string, string>;
+    const signature = req.headers["x-twilio-signature"];
+
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) return reply.code(404).send();
+
+    return withTenant(tenantId, async (db) => {
+      const connection = await db.twilioConnection.findUnique({ where: { tenantId } });
+      if (!connection || typeof signature !== "string") return reply.code(403).send();
+
+      const url = `${req.protocol}://${req.hostname}${req.url}`;
+      const authToken = decryptSecret(connection.authTokenEnc);
+      if (!verifyTwilioSignature(authToken, url, body, signature)) {
+        return reply.code(403).send();
+      }
+
+      await recordInboundCall(db, { tenantId, fromNumber: body.From, toNumber: body.To, callSid: body.CallSid });
+      const forwardToNumber = await findDefaultForwardingNumber(db, tenantId);
+
+      reply.type("text/xml");
+      return renderInboundTwiml({ brandName: brand.name, forwardToNumber, fromNumber: connection.fromNumber });
     });
   });
 

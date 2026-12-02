@@ -1985,6 +1985,75 @@ it's one of THIS email's own links - same open-redirect shape every
 commercial ESP's click-tracking wrapper has by necessity (a valid `logId` is
 a high-entropy uuid, not practically guessable at scale).
 
+## Email open/click tracking - the RLS bug found live-testing it
+
+Added 2026-12-02, same day as the feature itself: verifying the pixel/
+click endpoints actually worked (not just that they returned the right
+HTTP status) surfaced a real bug. Both routes originally queried
+`EmailSendLog` through the plain, no-tenant-context `prisma` client
+directly - with row-level security FORCEd on that table (see "Security
+model"), a query with no `app.tenant_id` set matches **zero rows**, not an
+error. The pixel still rendered, the click still redirected (neither
+depends on the write succeeding), so the bug was invisible from the HTTP
+response alone - `openedAt`/`firstClickedAt`/`clickCount` were just quietly
+never written, for every single open/click, the entire time the feature
+existed. Caught only by checking the database row state directly after
+hitting the endpoints.
+
+Fixed the same way `apiTokensService.ts`'s `findActiveTokenByPlaintext` and
+`incomingWebhooksService.ts`'s `findActiveIncomingWebhookByToken` already
+solve the identical chicken-and-egg problem (an unguessable public token in
+the URL, no tenant slug, no session - RLS can't be set before the tenant is
+known, and the tenant can't be looked up without RLS already set): a third
+SECURITY DEFINER function, `lookup_email_send_log`
+(`packages/db/sql/bearer-lookup-functions.sql`), resolves the tenant first;
+`emailSender.ts`'s new `resolveEmailSendLogTenant` wraps it, and both tracking
+routes now do every actual write inside `withTenant(tenantId, ...)`.
+
+## Inbound call tracking
+
+Added 2026-12-02, found checking calling tracking specifically (not part of
+the original calling build): outbound click-to-call (`placeCall`) was real
+and already logged a `CallActivity` row per call, but **an inbound call -
+someone dialing the tenant's own provisioned Twilio number directly -
+created nothing at all**. `connectTwilio`'s purchased number had its
+`VoiceUrl` pointed at `http://demo.twilio.com/docs/voice.xml` - Twilio's own
+demo response - never at this app, so a real inbound call would have played
+Twilio's canned demo message and vanished with zero record anywhere.
+
+Fixed by:
+- Pointing `VoiceUrl` at a new `POST /public/calling/inbound/:tenantId`
+  webhook instead (`callingRoutes.ts`), verified with the same
+  `X-Twilio-Signature` scheme (`verifyTwilioSignature`) every other calling
+  webhook in this app already uses.
+- `recordInboundCall` (`callingService.ts`) logs a `CallActivity` with
+  `direction: "INBOUND"` the moment the call comes in, and tries to
+  attribute it to a Contact via `findContactByPhone` - a plain in-
+  application scan over that tenant's contacts, normalizing both sides to
+  digits-only before comparing. Deliberately NOT a `PropertyUniqueValue`
+  lookup like email's `findOrCreateContactByEmail`: `phone` isn't a unique
+  property (`seedDefaults.ts`), and forcibly marking it unique here could
+  throw `PropertyConflictError` for any tenant with existing duplicate/null
+  phone values - that's an explicit, tenant-initiated action
+  (`PropertyDefinition.isUnique`'s "retrofittable uniqueness"), never
+  something this code should do silently on a tenant's behalf. Fine at
+  this app's current contact-list scale, same "fetch and filter in
+  application code" tradeoff `listsService.ts`'s dynamic Lists already make.
+- `renderInboundTwiml` greets the caller with the tenant's brand name, then
+  bridges to `findDefaultForwardingNumber`'s pick (the first owner's, else
+  admin's, else anyone's `callForwardingNumber` - there's no per-tenant
+  "team phone tree" concept to choose from instead) or, if nobody has set
+  one, says so and ends the call cleanly rather than ringing into nothing.
+- Live-verified end-to-end with a real HMAC-SHA1 signature computed the
+  same way Twilio's own webhook signing works: a correctly-signed request
+  to the new route created an `INBOUND` `CallActivity` row, correctly
+  attributed to a Contact by phone number, and returned valid TwiML.
+
+**Known limitation, not fixed**: `findDefaultForwardingNumber` always picks
+the SAME person tenant-wide (no ring-group, no round-robin, no business-
+hours routing) - a real "team phone tree" is a meaningfully bigger feature,
+out of scope for closing this specific tracking gap.
+
 ## Form view/conversion tracking
 
 Added 2026-12-02 alongside UTM/source attribution below - lead forms had

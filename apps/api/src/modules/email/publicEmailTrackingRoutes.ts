@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import { prisma } from "@nova/db";
+import { withTenant } from "@nova/db";
+import { resolveEmailSendLogTenant } from "./emailSender.js";
 
 // A single transparent 1x1 GIF, reused for every open - this is the actual
 // payload of the tracking pixel emailSender.ts embeds in every HTML email.
@@ -16,11 +17,15 @@ const TRANSPARENT_PIXEL = Buffer.from(
  * never a cross-origin fetch() call from a browser page, so none of that
  * module's wide-open CORS registration applies or is needed here.
  *
- * No tenant-slug scoping like every other public* route - the EmailSendLog
- * row's own id is the only input, and it's a high-entropy uuid that already
- * uniquely identifies both the tenant and the send, same trust model as
- * every other unguessable-token public endpoint in this app (e.g.
- * /inbound/:token).
+ * No tenant-slug in the URL like every other public* route - the
+ * EmailSendLog row's own id is the only input. Its tenant is resolved via
+ * emailSender.ts's resolveEmailSendLogTenant (a SECURITY DEFINER lookup,
+ * same reasoning as an API token or incoming webhook token) and every
+ * write goes through withTenant from there - NOT the plain, no-tenant-
+ * context `prisma` client an earlier version of this file used directly,
+ * which RLS silently reduced to a zero-row no-op on every single call (see
+ * emailSender.ts's doc comment on resolveEmailSendLogTenant, and
+ * docs/ARCHITECTURE.md -> "Email open/click tracking").
  */
 export async function publicEmailTrackingRoutes(app: FastifyInstance) {
   app.get(
@@ -28,14 +33,17 @@ export async function publicEmailTrackingRoutes(app: FastifyInstance) {
     { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } },
     async (req, reply) => {
       const { logId } = req.params as { logId: string };
-      // updateMany + openedAt: null guard, not update() - keeps this "time
-      // of FIRST open" (see schema.prisma's EmailSendLog comment) without a
-      // read-then-write race, and never throws if logId doesn't exist (an
-      // email client prefetching/caching the pixel after the row somehow
-      // isn't there yet must never surface an error image).
-      await prisma.emailSendLog
-        .updateMany({ where: { id: logId, openedAt: null }, data: { openedAt: new Date() } })
-        .catch((err) => app.log.error({ err }, "email open recording failed"));
+      const tenantId = await resolveEmailSendLogTenant(logId);
+      if (tenantId) {
+        // updateMany + openedAt: null guard, not update() - keeps this
+        // "time of FIRST open" (see schema.prisma's EmailSendLog comment)
+        // without a read-then-write race, and never throws if the row
+        // somehow isn't there (an email client prefetching/caching the
+        // pixel must never surface an error image).
+        await withTenant(tenantId, (db) => db.emailSendLog.updateMany({ where: { id: logId, openedAt: null }, data: { openedAt: new Date() } })).catch(
+          (err) => app.log.error({ err }, "email open recording failed"),
+        );
+      }
 
       reply.type("image/gif");
       reply.header("Cache-Control", "no-store");
@@ -63,16 +71,19 @@ export async function publicEmailTrackingRoutes(app: FastifyInstance) {
         return reply.code(400).send("Invalid redirect URL");
       }
 
-      await prisma.emailSendLog
-        .update({ where: { id: logId }, data: { clickCount: { increment: 1 } } })
-        .catch((err) => app.log.error({ err }, "email click recording failed"));
-      // Separate best-effort call for the "first click only" timestamp -
-      // same updateMany-with-null-guard shape as the open handler above,
-      // kept apart from the unconditional clickCount increment so one
-      // update's failure (e.g. a stale logId) doesn't lose the other.
-      await prisma.emailSendLog
-        .updateMany({ where: { id: logId, firstClickedAt: null }, data: { firstClickedAt: new Date() } })
-        .catch(() => {});
+      const tenantId = await resolveEmailSendLogTenant(logId);
+      if (tenantId) {
+        await withTenant(tenantId, (db) => db.emailSendLog.update({ where: { id: logId }, data: { clickCount: { increment: 1 } } })).catch(
+          (err) => app.log.error({ err }, "email click recording failed"),
+        );
+        // Separate best-effort call for the "first click only" timestamp -
+        // same updateMany-with-null-guard shape as the open handler above,
+        // kept apart from the unconditional clickCount increment so one
+        // update's failure doesn't lose the other.
+        await withTenant(tenantId, (db) => db.emailSendLog.updateMany({ where: { id: logId, firstClickedAt: null }, data: { firstClickedAt: new Date() } })).catch(
+          () => {},
+        );
+      }
 
       return reply.redirect(target.toString());
     },

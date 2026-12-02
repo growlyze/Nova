@@ -39,3 +39,25 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION lookup_incoming_webhook(text) TO nova_app;
+
+-- Added 2026-12-02, same chicken-and-egg reasoning as the two functions
+-- above: the email open/click tracking routes (publicEmailTrackingRoutes.ts)
+-- only ever have an EmailSendLog id in the URL, not a tenant slug - there is
+-- no tenant context to set before this lookup, same as an API token or an
+-- incoming webhook token. (Found live-testing: an earlier version of those
+-- routes queried EmailSendLog through the plain, no-tenant-context `prisma`
+-- client directly - RLS silently matched zero rows for every open/click,
+-- so the pixel/redirect both still "worked" from the sender's perspective
+-- while the actual openedAt/firstClickedAt/clickCount updates were quietly
+-- no-ops the entire time. See docs/ARCHITECTURE.md -> "Email open/click
+-- tracking".)
+CREATE OR REPLACE FUNCTION lookup_email_send_log(p_log_id text)
+RETURNS TABLE(id text, tenant_id text)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT id, "tenantId" FROM "EmailSendLog" WHERE id = p_log_id;
+$$;
+
+GRANT EXECUTE ON FUNCTION lookup_email_send_log(text) TO nova_app;

@@ -2,6 +2,36 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-02 - Fixed a real email-tracking bug, built inbound call tracking
+
+Asked to specifically verify email tracking and calling tracking (built
+earlier the same day) actually work, not just that they exist. Both had
+real issues, neither visible from the HTTP responses alone - caught only
+by checking the database directly after exercising the endpoints.
+
+- **Email open/click tracking was silently a no-op the entire time it
+  existed.** Both routes queried `EmailSendLog` through the plain
+  no-tenant-context `prisma` client; with row-level security FORCEd on
+  that table, the writes matched zero rows - no error, the pixel/redirect
+  both still worked from the sender's perspective. Fixed with a third
+  SECURITY DEFINER lookup function (`lookup_email_send_log`), same pattern
+  already used for API tokens and incoming webhooks.
+- **Inbound calls created zero tracking of any kind.** The provisioned
+  Twilio number's `VoiceUrl` pointed at Twilio's own demo page, not this
+  app - a real inbound call played Twilio's canned message and vanished.
+  Built a real inbound webhook: logs a `CallActivity` (direction INBOUND),
+  attributes it to a Contact by phone number when possible, greets the
+  caller and bridges to whoever's set up to receive calls.
+- Live-verified both end-to-end (a real computed Twilio HMAC signature for
+  the calling fix) rather than trusting the earlier "it's built" claim.
+- Full honest status check of all other tracking surfaces: email and form
+  tracking cover every send/submission path with no bypass; Document/Video
+  views and SocialPost engagement remain anonymous aggregate counters only
+  (would need a bigger redesign - per-recipient share tokens - not a quick
+  fix); ad platform spend/ROI sync remains pure OAuth scaffolding, blocked
+  on real per-platform developer credentials, matching docs/ROADMAP.md's
+  own stated status.
+
 ## 2026-12-02 - Form view/conversion tracking, UTM/source attribution on Contacts
 
 Closed two more gaps from the same honest comparison pass as the tracking

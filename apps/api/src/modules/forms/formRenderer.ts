@@ -47,12 +47,28 @@ function renderField(prop: PropertyLike): string {
   return `<label>${escapeHtml(prop.label)}<input type="${inputTypeFor(prop.fieldType)}" name="${escapeHtml(prop.name)}" ${required} /></label>`;
 }
 
-export function renderLeadFormHtml(params: { formName: string; actionUrl: string; properties: PropertyLike[] }): string {
+export function renderLeadFormHtml(params: {
+  formName: string;
+  actionUrl: string;
+  properties: PropertyLike[];
+  /** Round-trips the website-tracking visitor id (if the embedding page's
+   * tracking script stamped one onto this form's iframe src - see
+   * lib/trackingScript.ts) through to the POST submission as a hidden
+   * field, so submitLeadForm can de-anonymize this visitor - see
+   * trackingService.ts's identifyVisitor. Absent for a form loaded without
+   * the tracking script on the same page; that's a normal, unidentified
+   * submission, not an error. */
+  visitorToken?: string;
+}): string {
   const fields = params.properties.map(renderField).join("\n");
+  const visitorField = params.visitorToken
+    ? `<input type="hidden" name="visitorToken" value="${escapeHtml(params.visitorToken)}" />`
+    : "";
 
   return baseHtmlPage(
     params.formName,
     `<form method="POST" action="${escapeHtml(params.actionUrl)}">
+${visitorField}
 ${fields}
 <button type="submit">Submit</button>
 </form>`,

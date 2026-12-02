@@ -143,6 +143,8 @@ model Tenant {
   videoViews             VideoView[]
   customTables           CustomTable[]
   customTableRows        CustomTableRow[]
+  trackingVisitors       TrackingVisitor[]
+  trackingEvents         TrackingEvent[]
 }
 
 /// A tenant-defined, named checklist of capabilities - the customizable
@@ -558,6 +560,16 @@ model EmailSendLog {
   error      String?
   sequenceId String?
   recordId   String?
+  /// Open/click tracking (added 2026-12-02): set the first time the 1x1
+  /// pixel this row's id is embedded in (emailSender.ts) is fetched, or a
+  /// rewritten link in the body is clicked - never updated again after the
+  /// first hit, so this is "time of first open/click", not a rolling
+  /// counter. clickCount DOES keep incrementing on every click (unlike the
+  /// timestamps) since "did they engage again" is useful, "when did they
+  /// first engage" is not something later clicks should overwrite.
+  openedAt        DateTime?
+  firstClickedAt  DateTime?
+  clickCount      Int       @default(0)
   createdAt  DateTime @default(now())
 
   @@index([tenantId, createdAt])
@@ -962,6 +974,58 @@ model CustomTableRow {
   updatedAt DateTime    @updatedAt
 
   @@index([tenantId, tableId])
+}
+
+enum TrackingEventType {
+  PAGE_VIEW
+  FORM_SUBMIT
+  IDENTIFY
+}
+
+/// Real cross-session visitor tracking on a tenant's OWN external website -
+/// distinct from PageView above, which only covers views of Nova's own
+/// hosted LandingPages. `token` is generated client-side by the embeddable
+/// tracking script (lib/trackingScript.ts) and persisted in that visitor's
+/// browser localStorage (scoped to the TENANT'S site, so it survives across
+/// pages/sessions there) - sent back on every event so this same row keeps
+/// accumulating history instead of a new one being created per page view.
+/// `recordId` stays null until identifyVisitor() runs (trackingService.ts) -
+/// a form submission or tracked email click supplying a matching email -
+/// at which point every PRIOR event this visitor ever generated becomes
+/// attributable to that Contact's activity timeline (ObjectWorkspace.tsx's
+/// RecordTimeline), the actual HubSpot-defining mechanic this app had
+/// nothing resembling before 2026-12-02 - see docs/ARCHITECTURE.md ->
+/// "Website visitor tracking".
+model TrackingVisitor {
+  id           String    @id @default(uuid())
+  tenantId     String
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  token        String    @unique @default(uuid())
+  recordId     String?
+  identifiedAt DateTime?
+  firstSeenAt  DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+
+  events TrackingEvent[]
+
+  @@index([tenantId, recordId])
+}
+
+model TrackingEvent {
+  id          String            @id @default(uuid())
+  tenantId    String
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  visitorId   String
+  visitor     TrackingVisitor   @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  type        TrackingEventType @default(PAGE_VIEW)
+  url         String
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  createdAt   DateTime          @default(now())
+
+  @@index([tenantId, visitorId, createdAt])
 }
 
 /// Real SaaS billing - Growlyze charges tenants, one Stripe subscription per

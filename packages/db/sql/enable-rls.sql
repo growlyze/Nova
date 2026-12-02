@@ -27,7 +27,8 @@ BEGIN
       'AdAccountConnection', 'SocialAccountConnection', 'SocialPost',
       'TwilioConnection', 'CallActivity',
       'SalesDocument', 'DocumentView', 'Video', 'VideoView',
-      'CustomTable', 'CustomTableRow'
+      'CustomTable', 'CustomTableRow',
+      'TrackingVisitor', 'TrackingEvent'
     ])
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

@@ -2,6 +2,7 @@ import type { TenantDb } from "@nova/db";
 import { prisma, withTenant } from "@nova/db";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord } from "../records/recordsService.js";
+import { identifyVisitor } from "../tracking/trackingService.js";
 
 export async function listLeadForms(db: TenantDb, tenantId: string) {
   return db.leadForm.findMany({
@@ -64,7 +65,17 @@ export async function getPublicLeadForm(tenantSlug: string, formId: string) {
   });
 }
 
-export async function submitLeadForm(params: { tenantId: string; formId: string; values: Record<string, string> }) {
+export async function submitLeadForm(params: {
+  tenantId: string;
+  formId: string;
+  values: Record<string, string>;
+  /** Present when the embedding page's tracking script stamped a visitor
+   * id onto this form's iframe src (lib/trackingScript.ts) and
+   * formRenderer.ts round-tripped it as a hidden field. De-anonymizes that
+   * visitor onto whatever record this submission creates/updates - see
+   * trackingService.ts's identifyVisitor. */
+  visitorToken?: string;
+}) {
   return withTenant(params.tenantId, async (db) => {
     const form = await db.leadForm.findFirstOrThrow({ where: { id: params.formId, tenantId: params.tenantId } });
     const fieldNames = form.fieldNames as string[];
@@ -75,12 +86,22 @@ export async function submitLeadForm(params: { tenantId: string; formId: string;
       if (raw !== undefined && raw !== "") properties[name] = raw;
     }
 
-    return createRecord(db, {
+    const record = await createRecord(db, {
       tenantId: params.tenantId,
       objectTypeId: form.objectTypeId,
       properties,
       actorType: "SYSTEM",
       actorId: `lead_form:${form.id}`,
     });
+
+    if (params.visitorToken) {
+      // Best-effort, same posture as every other analytics write in this
+      // app - a tracking hiccup must never fail the form submission itself.
+      await identifyVisitor(db, { tenantId: params.tenantId, visitorToken: params.visitorToken, recordId: record.id }).catch(
+        () => {},
+      );
+    }
+
+    return record;
   });
 }

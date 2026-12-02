@@ -171,6 +171,18 @@ export interface PageAnalyticsDto {
   byDay: { day: string; views: number; conversions: number }[];
 }
 
+export interface TrackingSnippetDto {
+  snippet: string;
+}
+
+export interface TimelineEntryDto {
+  id: string;
+  kind: "page_view" | "identify" | "email" | "call" | "audit";
+  createdAt: string;
+  summary: string;
+  details?: Record<string, unknown>;
+}
+
 export interface AbTestDto {
   id: string;
   slug: string;
@@ -1026,6 +1038,9 @@ export const api = {
   deleteRecord: (objectType: string, id: string) => request<void>(`/records/${objectType}/${id}`, { method: "DELETE" }),
   listAssociations: (objectType: string, recordId: string) =>
     request<AssociationDto[]>(`/records/${objectType}/${recordId}/associations`),
+  getRecordTimeline: (objectType: string, recordId: string) =>
+    request<TimelineEntryDto[]>(`/records/${objectType}/${recordId}/timeline`),
+  getTrackingSnippet: () => request<TrackingSnippetDto>("/tracking/snippet"),
   createAssociation: (data: {
     fromRecordId: string;
     toRecordId: string;

@@ -30,6 +30,11 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
     const result = await getPublicLeadForm(tenantSlug, formId);
     if (!result) return reply.code(404).send("Not found");
 
+    // Present when the tracking script on the embedding page stamped it
+    // onto this iframe's src (lib/trackingScript.ts) - see
+    // formRenderer.ts's hidden-field round-trip.
+    const { visitorToken } = req.query as { visitorToken?: string };
+
     reply.type("text/html");
     return renderLeadFormHtml({
       formName: result.form.name,
@@ -37,6 +42,7 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
       properties: (result.form.fieldNames as string[])
         .map((name) => result.form.objectType.properties.find((p) => p.name === name))
         .filter((p): p is NonNullable<typeof p> => !!p),
+      visitorToken,
     });
   });
 
@@ -49,10 +55,11 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
       if (!result) return reply.code(404).send("Not found");
 
       const values = (req.body ?? {}) as Record<string, string>;
+      const { visitorToken, ...fieldValues } = values;
       reply.type("text/html");
 
       try {
-        await submitLeadForm({ tenantId: result.tenantId, formId, values });
+        await submitLeadForm({ tenantId: result.tenantId, formId, values: fieldValues, visitorToken });
         return renderLeadFormResultHtml({ formName: result.form.name, message: result.form.successMessage, isError: false });
       } catch (err) {
         const message = err instanceof ValidationError ? err.message : "Something went wrong submitting this form. Please try again.";

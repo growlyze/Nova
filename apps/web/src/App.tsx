@@ -38,6 +38,7 @@ import { Videos } from "./Videos.js";
 import { Playbooks } from "./Playbooks.js";
 import { Blog } from "./Blog.js";
 import { CustomTables } from "./CustomTables.js";
+import { TrackingSettings } from "./TrackingSettings.js";
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean>(!!getToken());
@@ -72,6 +73,7 @@ export default function App() {
               <Route path="pages" element={<Pages />} />
               <Route path="blog" element={<Blog />} />
               <Route path="custom-tables" element={<CustomTables />} />
+              <Route path="tracking" element={<TrackingSettings />} />
               <Route path="playbooks" element={<Playbooks />} />
               <Route path="lists" element={<Lists />} />
               <Route path="marketplace" element={<Marketplace />} />

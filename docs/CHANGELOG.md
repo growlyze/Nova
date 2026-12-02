@@ -2,6 +2,50 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-02 - Real website visitor tracking, de-anonymization, and a unified activity timeline
+
+Closed the biggest honest gap from a HubSpot comparison: this app had
+never had anything resembling cross-session tracking of a visitor on a
+TENANT'S OWN external website, or the de-anonymization that merges that
+history onto a real Contact once identified - the actual mechanic
+HubSpot's own product is built around. Full reasoning in
+`docs/ARCHITECTURE.md` -> "Website visitor tracking".
+
+- New embeddable `<script>` (`GET /public/tracking/:tenantSlug/t.js`) a
+  tenant pastes onto their own site - first-party localStorage visitor id
+  (no third-party cookies), page views with referrer/UTM posted to a new
+  public ingest endpoint.
+- De-anonymization: identifying a visitor (an embedded lead form
+  submission, or the tenant's own JS calling `nova.identify(email)`)
+  merges every event that visitor ever generated onto a real Contact,
+  found-or-created by email.
+- New unified "Activity" timeline on every record's detail page - the
+  first place in this app that renders `CallActivity`/`EmailSendLog`
+  (both already had a `recordId` link; nothing ever showed them), the new
+  website-tracking events, and the audit trail, merged and chronological.
+- Email sends gained real open/click tracking - sends were plain-text
+  only before this; marketing sends now also carry an HTML part with a
+  tracking pixel and rewritten links. `EmailSendLog` gained `openedAt`/
+  `firstClickedAt`/`clickCount`.
+- New "Website tracking" settings page (Marketing hub) showing the embed
+  snippet to copy.
+- **Found live-testing, not during planning**: `@fastify/cors` cannot be
+  registered a second time scoped to a child plugin for a more permissive
+  policy on just the new public ingest routes - Fastify decorators (unlike
+  hooks) aren't encapsulated per plugin context, so a second registration
+  anywhere in the app throws `FST_ERR_DEC_ALREADY_PRESENT`. Fixed by
+  restructuring `server.ts` so the existing strict-CORS route tree lives in
+  its own nested plugin registration, with the new public tracking routes
+  registered as a true sibling carrying their own manual CORS header hook
+  and a separately-scoped rate-limit instance instead.
+- Also found live-testing: a second, unrelated bug from an earlier session
+  resurfaced during this work - rotating the Hostinger production
+  deployment's `nova_app` database password with `docker compose restart`
+  left the API container running on its OLD baked-in environment (restart
+  reuses a container's existing env; it doesn't re-render it from `.env` -
+  `up -d --force-recreate` does). Fixed by recreating, not just
+  restarting, after any `.env` change.
+
 ## 2026-12-01 - Growlyze brand theme applied (read from the live site's real computed styles)
 
 Replaced the placeholder color palette `styles.css` had carried since

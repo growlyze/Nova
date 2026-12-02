@@ -92,6 +92,9 @@ import { ObjectStorageNotConfiguredError, UnsupportedFileTypeError, FileTooLarge
 import { customTablesRoutes } from "./modules/customTables/customTablesRoutes.js";
 import { publicCustomTablesRoutes } from "./modules/customTables/publicCustomTablesRoutes.js";
 import { CustomTableNameConflictError } from "./modules/customTables/customTablesService.js";
+import { trackingRoutes } from "./modules/tracking/trackingRoutes.js";
+import { publicTrackingRoutes } from "./modules/tracking/publicTrackingRoutes.js";
+import { publicEmailTrackingRoutes } from "./modules/email/publicEmailTrackingRoutes.js";
 
 export async function buildServer() {
   // trustProxy is what makes rate-limiting (and req.ip generally) use the
@@ -188,6 +191,25 @@ export async function buildServer() {
     return reply.code(500).send({ error: "internal_server_error" });
   });
 
+  // Everything below lives inside its own nested plugin registration
+  // (closed just before `return app` at the bottom of this function) so
+  // that its hooks - the strict CORS check first among them - apply only
+  // to this group and never to publicTrackingRoutes, registered as a true
+  // SIBLING after this block closes. That route group needs a wide-open
+  // CORS policy (an arbitrary tenant's own external website calls it - see
+  // publicTrackingRoutes.ts) and Fastify hooks are encapsulated per
+  // plugin-registration context: a hook registered here would otherwise
+  // apply even to a child plugin that tries to set its own, more
+  // permissive one (a child can only ADD hooks, never override an
+  // ancestor's). Discovered live-testing the tracking routes: `@fastify/
+  // cors` itself can't just be registered a SECOND time scoped to that
+  // child instead - unlike hooks, Fastify decorators (what every plugin's
+  // own registration call adds to the request/reply objects) are NOT
+  // encapsulated at all, so registering the same plugin twice anywhere in
+  // the whole app throws FST_ERR_DEC_ALREADY_PRESENT regardless of
+  // nesting. See docs/CHANGELOG.md and publicTrackingRoutes.ts's own
+  // comment for the full reasoning.
+  await app.register(async (app) => {
   // The frontend is always same-origin (through the Vite dev proxy / prod
   // nginx) and never needs cross-origin access - this exists only for a
   // tenant's own site calling the API directly with a private app token.
@@ -262,6 +284,8 @@ export async function buildServer() {
   await app.register(uploadsRoutes);
   await app.register(customTablesRoutes);
   await app.register(publicCustomTablesRoutes);
+  await app.register(trackingRoutes);
+  await app.register(publicEmailTrackingRoutes);
   await app.register(reportsRoutes);
   await app.register(dashboardsRoutes);
   await app.register(customReportsRoutes);
@@ -302,6 +326,11 @@ export async function buildServer() {
   await app.register(incomingWebhooksRoutes);
   await app.register(inboundWebhookRoutes);
   await app.register(assistantRoutes);
+  });
+
+  // True sibling of the block above, deliberately outside its strict CORS
+  // hook - see the long comment at the top of that block for why.
+  await app.register(publicTrackingRoutes);
 
   return app;
 }

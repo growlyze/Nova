@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import nodemailer from "nodemailer";
 import type { TenantDb } from "@nova/db";
 import { env, brand } from "@nova/config";
@@ -39,6 +40,46 @@ export function renderTemplate(template: string, properties: Record<string, unkn
     const value = properties[key];
     return value === undefined || value === null ? match : String(value);
   });
+}
+
+const URL_PATTERN = /https?:\/\/[^\s<>"]+/g;
+
+/**
+ * Builds the HTML part of a send: plain-text body with newlines turned into
+ * `<br>` (this app has never had a rich-text email editor - see
+ * EmailSequenceStep.body/EmailBlast - so there's no markup to preserve
+ * beyond that), every bare URL rewritten through the click-tracking
+ * redirect (publicEmailTrackingRoutes.ts), and a 1x1 tracking pixel
+ * appended last. `logId` is generated BEFORE the send (sendEmail below) so
+ * both tracking endpoints can be embedded in the very email whose
+ * EmailSendLog row they'll later update - this is why that row's `id` is
+ * passed in explicitly on create instead of left to its own default.
+ */
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function buildTrackedHtml(body: string, logId: string): string {
+  // Pull raw URLs out to placeholder tokens BEFORE escaping the surrounding
+  // text, so a URL containing "&" in its own query string (e.g.
+  // "?a=1&b=2") doesn't get mangled by the escaping pass below, and so each
+  // one can be wrapped in a real, clickable <a href> rather than left as
+  // inert escaped text (most email clients do auto-linkify bare URLs, but
+  // relying on that is fragile - this works everywhere).
+  const links: string[] = [];
+  const withPlaceholders = body.replace(URL_PATTERN, (url) => {
+    links.push(url);
+    return `\u0000LINK${links.length - 1}\u0000`;
+  });
+
+  const escaped = escapeHtml(withPlaceholders).replace(/\u0000LINK(\d+)\u0000/g, (_match, idx: string) => {
+    const original = links[Number(idx)];
+    const tracked = `${brand.url}/public/email/click/${logId}?url=${encodeURIComponent(original)}`;
+    return `<a href="${tracked.replace(/"/g, "&quot;")}">${escapeHtml(original)}</a>`;
+  });
+
+  const htmlBody = escaped.split("\n").join("<br>\n");
+  return `${htmlBody}\n<img src="${brand.url}/public/email/open/${logId}" width="1" height="1" alt="" style="display:none" />`;
 }
 
 /**
@@ -91,15 +132,27 @@ export async function sendEmail(
       ? `${params.body}\n\n---\nUnsubscribe: ${brand.url}/public/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}`
       : params.body;
 
+  // Generated before sending (not left to EmailSendLog's own @default) so
+  // the pixel/click-redirect URLs embedded in the email body itself can
+  // name the exact row they'll later update - see buildTrackedHtml above.
+  // Open/click tracking is marketing-only, same scoping as the suppression
+  // check and unsubscribe footer above: a transactional send (an invite, a
+  // portal magic link) gets no pixel and no rewritten links, since tracking
+  // a security-sensitive auth link adds a wrinkle for zero benefit there.
+  const logId = randomUUID();
+  const html = category === "marketing" ? buildTrackedHtml(body, logId) : undefined;
+
   try {
     await getTransporter().sendMail({
       from: env.smtp.fromAddress || env.smtp.user,
       to: params.toAddress,
       subject: params.subject,
       text: body,
+      html,
     });
     await db.emailSendLog.create({
       data: {
+        id: logId,
         tenantId: params.tenantId,
         toAddress: params.toAddress,
         subject: params.subject,
@@ -111,6 +164,7 @@ export async function sendEmail(
   } catch (err) {
     await db.emailSendLog.create({
       data: {
+        id: logId,
         tenantId: params.tenantId,
         toAddress: params.toAddress,
         subject: params.subject,

@@ -57,6 +57,7 @@ export const BASE_GROUPS: NavGroup[] = [
       { to: "/email-blasts", label: "Email blasts" },
       { to: "/social-posts", label: "Social posts" },
       { to: "/lists", label: "Lists" },
+      { to: "/tracking", label: "Website tracking" },
     ],
   },
   {

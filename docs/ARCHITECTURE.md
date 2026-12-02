@@ -1892,6 +1892,99 @@ referrer/utm (`direct`), one with `?utm_source=twitter`, one with a
 endpoint returned exactly `{direct: 2, twitter: 1,
 "news.ycombinator.com": 1}`.
 
+## Website visitor tracking (real, cross-session, de-anonymizing)
+
+Added 2026-12-02 to close the single biggest gap from a honest HubSpot
+comparison: everything above this section ("Traffic-source attribution on
+page views", Video/SalesDocument view tracking) only ever covered views of
+content *hosted by Nova itself* (a published LandingPage, an embedded
+video/document link). None of it could see what a visitor did on the
+*tenant's own external website* before this - this section is that
+mechanic, the one HubSpot's own product is actually built around.
+
+**The pieces** (`packages/db/prisma/schema.prisma`'s `TrackingVisitor`/
+`TrackingEvent`, `apps/api/src/modules/tracking/`):
+
+- `lib/trackingScript.ts` renders a small, defensive embeddable `<script>`
+  (served at `GET /public/tracking/:tenantSlug/t.js`) a tenant pastes onto
+  their own site. It generates a random id and persists it in that
+  visitor's browser **localStorage**, not a cookie - scoped to the
+  **tenant's own site** (the script executes first-party there), so it's a
+  genuinely stable cross-session identity without depending on third-party
+  cookies at all (increasingly blocked by browsers - Safari ITP, Chrome's
+  phase-out). Every page load posts a `TrackingEvent` (page_view, with
+  referrer/UTM) tagged with that visitor id to `POST
+  /public/tracking/:tenantSlug/event`.
+- **De-anonymization** (`trackingService.ts`'s `identifyVisitor`): the
+  moment a visitor is identified - submitting an embedded lead form, or the
+  tenant's own JS calling `nova.identify(email, name)` - every event that
+  visitor id EVER generated becomes attributable to a real Contact (found
+  or created via the same `PropertyUniqueValue` email lookup
+  `bookingPagesService.ts` already used - extracted to
+  `records/contactLookup.ts`), going forward too. Never re-derives a second
+  Contact once a visitor is identified once.
+- A plain-HTML lead form embed (`publicLeadFormRoutes.ts`, no JS, works
+  inside an `<iframe>`) can't read the tracking script's localStorage
+  itself (different origin: the iframe is served from Nova's own domain).
+  The tracking script works around this by stamping its visitor id onto any
+  `<iframe src="…/public/forms/…">` on the same page as a query param
+  before it loads; `formRenderer.ts` round-trips that id through as a
+  hidden form field so submission can still identify the right visitor.
+- `trackingService.ts`'s `getRecordTimeline` is the first real, unified
+  activity feed in this app - merges website tracking events, sent emails
+  (with open/click state - see "Email open/click tracking" below),
+  CallActivity, and AuditLog for one record into one chronological list.
+  Rendered by `RecordTimeline.tsx`, directly below Associations on every
+  record's detail page - `CallActivity`/`EmailSendLog` both already had a
+  `recordId` column before this; nothing had ever rendered them anywhere.
+
+**CORS, the hard part**: the ingest routes must accept calls from an
+arbitrary, unknown-in-advance origin (the tenant's own external site -
+wherever that is), the opposite of the strict, allowlist-based policy
+`server.ts` otherwise enforces everywhere (see "Security model"). Discovered
+live-testing this: `@fastify/cors` **cannot** simply be registered a second
+time scoped to a child plugin for a more permissive policy there - Fastify
+hooks are encapsulated per plugin context, but Fastify *decorators* (what
+every plugin registration call like `@fastify/cors`'s adds to the request/
+reply objects) are not; registering the same plugin twice anywhere in the
+whole app throws `FST_ERR_DEC_ALREADY_PRESENT`, regardless of nesting.
+The fix: `server.ts`'s entire existing route tree (strict CORS, rate limit,
+auth, every other route) now lives inside one nested `app.register(async
+(app) => {...})` block; `publicTrackingRoutes` is registered as a true
+*sibling* of that whole block, with its own manual `onRequest` hook setting
+`Access-Control-Allow-Origin: *` (safe here specifically because every route
+in this module is write-only and returns nothing sensitive - an event/
+identify call can only attach a page view or email to a visitor, never read
+tenant data back - the same trust model Google Analytics'/Segment's own
+collector endpoints rely on) and its own separately-registered
+`@fastify/rate-limit` instance (that plugin, unlike cors, supports multiple
+scoped registrations without the decorator conflict).
+
+**Email open/click tracking** (`emailSender.ts`): sends were plain-text
+only before this (`nodemailer`'s `text:` field, no `html:` at all) - a real
+gap, since a tracking pixel/rewritten links need an HTML part to exist in.
+Marketing sends (never transactional - an invite/magic-link email gets no
+pixel or rewritten links) now also send an HTML body: a 1x1 pixel pointing
+at `GET /public/email/open/:logId`, and every bare URL in the body rewritten
+through `GET /public/email/click/:logId?url=...` (redirects to the real
+target after recording the click). `logId` is generated *before* sending
+(`randomUUID()`, not left to `EmailSendLog`'s own `@default`) specifically
+so the tracked URLs embedded in the email body can name the exact row
+they'll later update. `EmailSendLog` gained `openedAt`/`firstClickedAt`
+(first-hit-only, via an `updateMany` + `WHERE ... IS NULL` guard - never a
+read-then-write race) and `clickCount` (keeps incrementing on every click,
+unlike the two timestamps).
+
+**Known limitation, not fixed**: `identifyVisitor` never re-resolves a
+visitor who was already identified via a *different* browser/device - this
+tracks one browser's local storage, not a person across devices, same
+single-device boundary HubSpot's own free tier has before deeper
+fingerprinting. Click-tracking's redirect endpoint validates the target URL
+is `http`/`https` only (never `javascript:`/`data:`) but does not re-verify
+it's one of THIS email's own links - same open-redirect shape every
+commercial ESP's click-tracking wrapper has by necessity (a valid `logId` is
+a high-entropy uuid, not practically guessable at scale).
+
 ## Marketing depth: Lists & campaign attribution
 
 Two independent pieces, both following the codebase's established

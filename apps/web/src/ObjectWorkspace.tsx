@@ -15,6 +15,7 @@ import {
   type UserDto,
 } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
+import { RecordTimeline } from "./RecordTimeline.js";
 
 const PAGE_SIZE = 50;
 
@@ -700,6 +701,8 @@ function RecordDetail({
           Associate
         </button>
       </form>
+
+      <RecordTimeline objectType={objectType.name} recordId={recordId} />
     </section>
   );
 }

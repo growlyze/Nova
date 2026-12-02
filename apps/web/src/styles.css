@@ -634,6 +634,56 @@ button.hub-nav-tab:hover {
   color: var(--color-text-muted);
 }
 
+.record-timeline {
+  margin-top: 1.5rem;
+}
+
+.record-timeline-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+
+.record-timeline-item {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--color-border);
+  align-items: flex-start;
+}
+
+.record-timeline-icon {
+  flex-shrink: 0;
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+
+.record-timeline-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.record-timeline-summary {
+  color: var(--color-text);
+}
+
+.record-timeline-time {
+  font-size: 0.8rem;
+  color: var(--color-text-faint);
+}
+
+.nova-code-block {
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  color: var(--color-text);
+}
+
 .object-type-card {
   background: var(--color-surface-muted);
   border-radius: var(--radius-md);

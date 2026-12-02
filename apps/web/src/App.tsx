@@ -27,6 +27,7 @@ import { AbTests } from "./AbTests.js";
 import { Calendar } from "./Calendar.js";
 import { Assistant } from "./Assistant.js";
 import { Workflows } from "./Workflows.js";
+import { WorkflowBuilder } from "./WorkflowBuilder.js";
 import { Sequences } from "./Sequences.js";
 import { Settings } from "./Settings.js";
 import { Billing } from "./Billing.js";
@@ -92,6 +93,7 @@ export default function App() {
               <Route path="calendar" element={<Calendar />} />
               <Route path="assistant" element={<Assistant />} />
               <Route path="automation/workflows" element={<Workflows />} />
+              <Route path="automation/workflows/:workflowId" element={<WorkflowBuilder />} />
               <Route path="automation/sequences" element={<Sequences />} />
               <Route path="settings" element={<Settings />} />
               <Route path="billing" element={<Billing />} />

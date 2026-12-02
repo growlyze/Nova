@@ -1341,3 +1341,177 @@ a.home-stat-card:hover {
   display: block;
   margin-bottom: 0.4rem;
 }
+
+/* Visual workflow builder (WorkflowBuilder.tsx, added 2026-12-02) - a
+   vertical connected canvas, same spirit as BlockList.tsx's CMS builder:
+   a trigger card, a line, each step as its own card, a line, repeat. */
+.workflow-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.5rem 0 1.5rem;
+}
+
+.workflow-title-editable {
+  cursor: pointer;
+  margin: 0;
+}
+
+.workflow-title-editable:hover {
+  text-decoration: underline;
+}
+
+.workflow-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 640px;
+}
+
+.workflow-connector {
+  width: 2px;
+  height: 1.75rem;
+  background: var(--color-border);
+  margin-left: 1.8rem;
+}
+
+.workflow-node {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  padding: 0.9rem 1rem;
+}
+
+.workflow-trigger-node {
+  border-left: 4px solid #2a5db0;
+}
+
+.workflow-action-node {
+  cursor: grab;
+}
+
+.workflow-node-drag-over {
+  border-color: #2a5db0;
+  box-shadow: 0 0 0 2px rgba(42, 93, 176, 0.25);
+}
+
+.workflow-drag-handle {
+  color: var(--color-text-muted);
+  cursor: grab;
+}
+
+.workflow-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  background: var(--color-highlight-bg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.workflow-node-icon {
+  font-size: 1.3rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.workflow-node-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.workflow-node-body p {
+  margin: 0;
+}
+
+.workflow-node-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.workflow-condition-badge {
+  display: inline-block;
+  align-self: flex-start;
+  margin-top: 0.2rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--color-warning-bg);
+  color: #8a6d1a;
+  font-size: 0.75rem;
+}
+
+.workflow-add-step-button {
+  align-self: flex-start;
+  margin-left: 1.8rem;
+}
+
+.workflow-editor-panel {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.6rem;
+}
+
+.workflow-editor-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.workflow-action-picker {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+}
+
+/* button.<class> (not just .<class>) to out-rank the generic
+   `button:hover:not(:disabled)` rule's specificity - without this, hovering
+   a tile painted it solid orange with invisible white-on-white text in the
+   unhovered state (the generic rule's white `color` carried through,
+   nothing here had overridden it) - found live-testing this builder, not
+   anticipated up front. */
+button.workflow-action-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  text-align: left;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+button.workflow-action-tile:hover {
+  border-color: #2a5db0;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.workflow-action-tile span {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.workflow-scope-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.workflow-condition-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}

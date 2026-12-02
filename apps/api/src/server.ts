@@ -16,6 +16,7 @@ import { importExportRoutes } from "./modules/importExport/importExportRoutes.js
 import { dedupRoutes } from "./modules/records/dedupRoutes.js";
 import { associationsRoutes } from "./modules/associations/associationsRoutes.js";
 import { workflowsRoutes } from "./modules/workflows/workflowsRoutes.js";
+import { WorkflowActionValidationError } from "./modules/workflows/workflowsService.js";
 import { rollupsRoutes } from "./modules/rollups/rollupsRoutes.js";
 import { pipelinesRoutes } from "./modules/pipelines/pipelinesRoutes.js";
 import { emailRoutes } from "./modules/email/emailRoutes.js";
@@ -138,7 +139,8 @@ export async function buildServer() {
       error instanceof UnsafeUrlError ||
       error instanceof InvalidTimeZoneError ||
       error instanceof UnsupportedFileTypeError ||
-      error instanceof FileTooLargeError
+      error instanceof FileTooLargeError ||
+      error instanceof WorkflowActionValidationError
     ) {
       return reply.code(400).send({ error: error.message });
     }

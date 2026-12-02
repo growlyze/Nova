@@ -6,9 +6,13 @@ import {
   addWorkflowAction,
   createWorkflow,
   deleteWorkflow,
+  getWorkflow,
   listWorkflows,
   removeWorkflowAction,
+  renameWorkflow,
+  reorderWorkflowActions,
   setWorkflowActive,
+  updateWorkflowAction,
 } from "./workflowsService.js";
 
 const TriggerEventEnum = z.enum(["record_created", "property_changed", "association_created"]);
@@ -54,6 +58,21 @@ export async function workflowsRoutes(app: FastifyInstance) {
     return reply.code(201).send(created);
   });
 
+  app.get("/workflows/:workflowId", async (req) => {
+    const session = requireSession(req);
+    const { workflowId } = req.params as { workflowId: string };
+    return withTenant(session.tenantId, (db) => getWorkflow(db, session.tenantId, workflowId));
+  });
+
+  app.patch("/workflows/:workflowId", async (req) => {
+    const session = requireSession(req);
+    const { workflowId } = req.params as { workflowId: string };
+    const { name } = z.object({ name: z.string().min(1) }).parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      renameWorkflow(db, { tenantId: session.tenantId, workflowId, name, actorType: "USER", actorId: session.userId }),
+    );
+  });
+
   app.post("/workflows/:workflowId/actions", async (req, reply) => {
     const session = requireSession(req);
     const { workflowId } = req.params as { workflowId: string };
@@ -62,6 +81,24 @@ export async function workflowsRoutes(app: FastifyInstance) {
       addWorkflowAction(db, { tenantId: session.tenantId, workflowId, ...body, actorType: "USER", actorId: session.userId }),
     );
     return reply.code(201).send(created);
+  });
+
+  app.patch("/workflows/:workflowId/actions/:actionId", async (req) => {
+    const session = requireSession(req);
+    const { workflowId, actionId } = req.params as { workflowId: string; actionId: string };
+    const body = AddActionBody.parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      updateWorkflowAction(db, { tenantId: session.tenantId, workflowId, actionId, ...body, actorType: "USER", actorId: session.userId }),
+    );
+  });
+
+  app.patch("/workflows/:workflowId/actions/reorder", async (req) => {
+    const session = requireSession(req);
+    const { workflowId } = req.params as { workflowId: string };
+    const { actionIds } = z.object({ actionIds: z.array(z.string()) }).parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      reorderWorkflowActions(db, { tenantId: session.tenantId, workflowId, actionIds, actorType: "USER", actorId: session.userId }),
+    );
   });
 
   app.patch("/workflows/:workflowId/active", async (req) => {

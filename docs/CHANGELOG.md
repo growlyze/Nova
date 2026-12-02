@@ -2,6 +2,29 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-02 - Visual workflow builder, default-properties depth
+
+Direct feedback (with a screenshot): Workflows' "Add action" button threw
+a raw 500 under a specific scope config, and the page overall needed to
+look "professional like GHL, like HubSpot."
+
+- Fixed the crash: a missing association label on an "associated"-scope
+  action threw a bare `Error` with no `instanceof` mapping in `server.ts`'s
+  error handler, falling through to a generic 500. Now a dedicated
+  `WorkflowActionValidationError` maps to a clean 400, and the new builder
+  also blocks the submit client-side before it's ever sent.
+- Replaced the old inline per-row editor with a real connected canvas
+  (`WorkflowBuilder.tsx`, `/automation/workflows/:workflowId`): trigger
+  card, numbered action-step cards with icons and plain-English
+  descriptions, drag-and-drop reordering, in-place editing, condition
+  badges, inline rename.
+- New backend support for all of the above: `getWorkflow`,
+  `updateWorkflowAction`, `reorderWorkflowActions`, `renameWorkflow`.
+
+See docs/ARCHITECTURE.md -> "Visual workflow builder" for the crash's root
+cause, the reorder bug caught live-testing it, and a CSS specificity bug
+that made the new action-type picker's labels invisible until hovered.
+
 ## 2026-12-02 - Look-and-feel pass: real home dashboard, status pills, empty states
 
 Direct feedback: the app didn't feel "professional" despite every

@@ -2217,6 +2217,90 @@ buttons, one block deep. This is the real upgrade, not a cosmetic one:
   (`grid-template-columns: 344px 344px` for a 2-column block) - not just
   that the editor accepted the blocks.
 
+## Visual workflow builder
+
+Added 2026-12-02, prompted by a user bug report (a screenshot of the old
+Workflows page: clicking "Add action" with scope set to "associated" and
+no label threw a bare 500 `internal_server_error`) plus a direct request
+to make Workflows "professional... like GHL, like HubSpot" instead of the
+one-big-form-per-row inline editor it had before.
+
+**Root cause of the crash**: `addWorkflowAction` already validated that an
+"associated" scope needs a label, but it threw a bare `Error`, which
+`server.ts`'s `setErrorHandler` has no `instanceof` mapping for - it fell
+through to the generic 500 branch. Fixed by a dedicated
+`WorkflowActionValidationError extends Error` (`workflowsService.ts`),
+registered in `server.ts`'s 400-mapping branch alongside the app's other
+validation error classes. The new builder also enforces this client-side
+(the submit button is simply `disabled` until an associated scope has a
+label) so a user hits a clear, immediate "can't submit yet" instead of a
+server round-trip either way.
+
+**New backend surface**, all in `workflowsService.ts`/`workflowsRoutes.ts`:
+- `getWorkflow` - a single workflow with its ordered actions, for the
+  builder page (previously only a full `listWorkflows` existed).
+- `updateWorkflowAction` - edits an action's type/config/scope/condition
+  in place without touching its `order`. Previously the only way to
+  change an action was delete + re-add, which also silently moved it to
+  the end of the list.
+- `reorderWorkflowActions` - reassigns `order` 0..n-1 from a given id
+  list, rejecting (as `WorkflowActionValidationError`) any list that isn't
+  exactly the workflow's current action set (no smuggling an add/remove/
+  cross-workflow move through this narrow operation). **Two-phase write,
+  not a single pass**: `WorkflowAction` has a `(workflowId, order)` unique
+  constraint, so writing final order values one id at a time can collide
+  with another row's still-current order mid-sequence (e.g. reordering
+  `[a,b,c]` to `[c,a,b]` tries to set `c`'s order to 0 while `a` still
+  holds 0) - caught by a real `PrismaClientKnownRequestError` live-testing
+  this, not anticipated up front. Fixed the standard way: move every row
+  to a distinct negative range first, then assign the real final values.
+  Sequential `await`s, not a transaction - `TenantDb` (the RLS-scoped
+  wrapper every service function receives) doesn't expose `$transaction`,
+  same constraint every other multi-step write in this codebase already
+  works within.
+- `renameWorkflow` - a plain name update, for the builder's inline-rename
+  title.
+
+**The builder itself** (`WorkflowBuilder.tsx`, new page at
+`/automation/workflows/:workflowId`) replaces the old inline
+expand-under-the-table-row editor (`Workflows.tsx` is now just the
+creation form + list; creating a workflow navigates straight into its
+builder, same "name it, then build it" flow as HubSpot/GHL). It's a
+connected vertical canvas: a trigger card, a line, each action as its own
+numbered card with an icon, a plain-English description of its config, a
+condition badge if one is set, and Edit/Remove buttons - a line, repeat,
+then an "+ Add step" button. Adding or editing a step is two stages: pick
+the action type from an icon grid (skipped when editing, since the type
+is already fixed), then a form scoped to just that type - reusing the
+same per-action-type field logic (update_property / create_record /
+create_association / send_email / call_webhook / run_code), scope picker
+(self/associated + label), and "only if" condition builder
+(`LIST_OPERATORS`) that used to live inline in the old per-row editor.
+Reordering is native HTML5 drag-and-drop (same pattern as `BlockList.tsx`'s
+CMS builder, no new dependency) - optimistic on drop (reorders local state
+immediately, calls `api.reorderWorkflowActions`, rolls back to the
+server's real order only if that call fails), since a reorder specifically
+needs to feel instant.
+
+**CSS note found live-testing**: the generic `button { color:
+var(--color-primary-contrast) }` / `button:hover:not(:disabled) {
+background: var(--color-primary-hover) }` rules (every plain `<button>`
+in the app defaults to a filled accent button) out-specificity a bare
+single-class override, since `button:hover:not(:disabled)` has two
+pseudo-classes plus the element type. The new action-type picker tiles
+are `<button>`s meant to look like plain cards, not accent buttons - fixed
+by qualifying the override as `button.workflow-action-tile` (and its
+`:hover` variant) to match or beat that specificity. Before the fix, every
+tile's label was invisible (white text on white background) in its
+unhovered state, and painted solid orange on hover.
+
+Live-verified: created a workflow, reproduced the exact originally-reported
+crash scenario (associated scope, no label) and confirmed it now shows a
+disabled submit button instead of a 500, added two actions of different
+types, edited one in place (position preserved), renamed the workflow
+inline, and activated it - via the real UI with Puppeteer screenshots, not
+just the API.
+
 ## Per-recipient document/video tracking
 
 Added 2026-12-02, closing the one gap left as "would need a redesign, not

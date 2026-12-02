@@ -1,0 +1,592 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  api,
+  LIST_OPERATORS,
+  type CrmRecordDto,
+  type ListFilterCondition,
+  type ListOperator,
+  type ScopeConfigDto,
+  type WorkflowActionDto,
+  type WorkflowDto,
+} from "./api.js";
+import { useObjectTypes } from "./objectTypesContext.js";
+
+const ACTION_TYPES = ["update_property", "create_record", "create_association", "send_email", "call_webhook", "run_code"] as const;
+type ActionType = (typeof ACTION_TYPES)[number];
+
+const ACTION_META: Record<ActionType, { label: string; icon: string; description: string }> = {
+  update_property: { label: "Update a property", icon: "✏️", description: "Set a property on this record (or an associated one) to a new value." },
+  create_record: { label: "Create a record", icon: "➕", description: "Create a new record of any object type, with properties you choose." },
+  create_association: { label: "Create an association", icon: "\u{1F517}", description: "Link this record to another existing record." },
+  send_email: { label: "Send an email", icon: "✉️", description: "Send an email, with {{property}} placeholders filled from this record." },
+  call_webhook: { label: "Call a webhook", icon: "\u{1F310}", description: "POST this record's data to an external URL." },
+  run_code: { label: "Run custom code", icon: "\u{1F4BB}", description: "Run a small sandboxed script against this record's properties." },
+};
+
+const TRIGGER_EVENT_LABELS: Record<string, string> = {
+  record_created: "a record is created",
+  property_changed: "a property changes",
+  association_created: "an association is created",
+};
+
+function describeConfig(actionType: string, config: Record<string, unknown>): string {
+  switch (actionType) {
+    case "update_property":
+      return `Set ${config.propertyName} to "${String(config.value)}"`;
+    case "create_record":
+      return `Create a new ${config.objectTypeName}`;
+    case "create_association":
+      return `Associate with this ${config.toObjectType} record as "${config.label}"`;
+    case "send_email":
+      return `Email: "${config.subject}"`;
+    case "call_webhook":
+      return `POST to ${config.url}`;
+    case "run_code":
+      return "Run custom code";
+    default:
+      return actionType;
+  }
+}
+
+/**
+ * The real visual workflow builder (added 2026-12-02, replacing an inline
+ * "pick a type from one giant dropdown, fill in every field at once" form -
+ * see docs/ARCHITECTURE.md -> "Visual workflow builder"). A connected
+ * vertical canvas: trigger card, a line, each action as its own card, drag
+ * to reorder. Adding/editing a step is a two-stage flow - pick the action
+ * type from an icon grid first (skipped when editing, since the type is
+ * already fixed), then a focused form for just that type - rather than one
+ * form with every action type's fields and a bare type dropdown at the top.
+ *
+ * Reordering calls api.reorderWorkflowActions on drop - optimistic (updates
+ * local state immediately) with a rollback to the server's own order on
+ * failure, same "assume it worked, correct if not" posture already used
+ * elsewhere (contact timeline, etc. don't do this, but drag-reorder
+ * specifically needs to feel instant, same reasoning BlockList.tsx's
+ * CMS-builder drag-drop doesn't need a round-trip to redraw the page).
+ */
+export function WorkflowBuilder() {
+  const { workflowId } = useParams<{ workflowId: string }>();
+  const navigate = useNavigate();
+  const { objectTypes } = useObjectTypes();
+  const [workflow, setWorkflow] = useState<WorkflowDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+  const [editingName, setEditingName] = useState(false);
+
+  // null = canvas only; otherwise the add/edit panel is open.
+  const [editor, setEditor] = useState<{ mode: "new" | "edit"; actionId?: string } | null>(null);
+  const [pickedType, setPickedType] = useState<ActionType | null>(null);
+
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+
+  async function refresh() {
+    if (!workflowId) return;
+    try {
+      const w = await api.getWorkflow(workflowId);
+      setWorkflow(w);
+      setNameDraft(w.name);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load workflow");
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workflowId]);
+
+  async function saveName() {
+    if (!workflow || !nameDraft.trim() || nameDraft === workflow.name) {
+      setEditingName(false);
+      return;
+    }
+    try {
+      await api.renameWorkflow(workflow.id, nameDraft.trim());
+      setEditingName(false);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to rename workflow");
+    }
+  }
+
+  async function toggleActive() {
+    if (!workflow) return;
+    await api.setWorkflowActive(workflow.id, !workflow.isActive);
+    await refresh();
+  }
+
+  async function removeAction(actionId: string) {
+    if (!workflow) return;
+    if (!window.confirm("Remove this step?")) return;
+    await api.removeWorkflowAction(workflow.id, actionId);
+    await refresh();
+  }
+
+  async function drop(targetIndex: number) {
+    if (!workflow || dragIndex === null || dragIndex === targetIndex) {
+      setDragIndex(null);
+      setOverIndex(null);
+      return;
+    }
+    const reordered = [...workflow.actions];
+    const [moved] = reordered.splice(dragIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    setWorkflow({ ...workflow, actions: reordered }); // optimistic
+    setDragIndex(null);
+    setOverIndex(null);
+    try {
+      await api.reorderWorkflowActions(workflow.id, reordered.map((a) => a.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reorder steps");
+      await refresh(); // roll back to the server's real order
+    }
+  }
+
+  if (error && !workflow) return <p className="error">{error}</p>;
+  if (!workflow) return <p>Loading...</p>;
+
+  const triggerType = objectTypes.find((t) => t.name === workflow.triggerObjectType);
+
+  return (
+    <section>
+      <Link to="/automation/workflows">&larr; Back to workflows</Link>
+
+      <div className="workflow-header">
+        {editingName ? (
+          <input
+            autoFocus
+            value={nameDraft}
+            onChange={(e) => setNameDraft(e.target.value)}
+            onBlur={saveName}
+            onKeyDown={(e) => e.key === "Enter" && saveName()}
+          />
+        ) : (
+          <h2 onClick={() => setEditingName(true)} title="Click to rename" className="workflow-title-editable">
+            {workflow.name}
+          </h2>
+        )}
+        <button type="button" onClick={toggleActive} className={workflow.isActive ? "danger-button" : ""}>
+          {workflow.isActive ? "Deactivate" : "Activate"}
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+
+      <div className="workflow-canvas">
+        <div className="workflow-node workflow-trigger-node">
+          <span className="workflow-node-icon" aria-hidden="true">
+            {"⚡"}
+          </span>
+          <div>
+            <strong>Trigger</strong>
+            <p>
+              When {TRIGGER_EVENT_LABELS[workflow.triggerEvent] ?? workflow.triggerEvent} on a {triggerType?.label ?? workflow.triggerObjectType}
+              {workflow.triggerEvent === "property_changed" && workflow.triggerConfig.propertyName
+                ? ` (specifically "${workflow.triggerConfig.propertyName}")`
+                : ""}
+            </p>
+          </div>
+        </div>
+        <div className="workflow-connector" aria-hidden="true" />
+
+        {workflow.actions.map((action, index) => (
+          <WorkflowActionCard
+            key={action.id}
+            action={action}
+            index={index}
+            isDragOver={overIndex === index}
+            onDragStart={() => setDragIndex(index)}
+            onDragOver={() => setOverIndex(index)}
+            onDragLeave={() => setOverIndex((cur) => (cur === index ? null : cur))}
+            onDrop={() => drop(index)}
+            onDragEnd={() => {
+              setDragIndex(null);
+              setOverIndex(null);
+            }}
+            onEdit={() => {
+              setEditor({ mode: "edit", actionId: action.id });
+              setPickedType(action.actionType as ActionType);
+            }}
+            onRemove={() => removeAction(action.id)}
+          />
+        ))}
+
+        {workflow.actions.length === 0 && !editor && <p className="nova-hint">No steps yet - add the first one below.</p>}
+
+        <div className="workflow-connector" aria-hidden="true" />
+
+        {editor ? (
+          <ActionEditorPanel
+            workflow={workflow}
+            editor={editor}
+            pickedType={pickedType}
+            onPickType={setPickedType}
+            onCancel={() => {
+              setEditor(null);
+              setPickedType(null);
+            }}
+            onSaved={async () => {
+              setEditor(null);
+              setPickedType(null);
+              await refresh();
+            }}
+          />
+        ) : (
+          <button type="button" className="workflow-add-step-button" onClick={() => setEditor({ mode: "new" })}>
+            + Add step
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function WorkflowActionCard({
+  action,
+  index,
+  isDragOver,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+  onEdit,
+  onRemove,
+}: {
+  action: WorkflowActionDto;
+  index: number;
+  isDragOver: boolean;
+  onDragStart: () => void;
+  onDragOver: () => void;
+  onDragLeave: () => void;
+  onDrop: () => void;
+  onDragEnd: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const meta = ACTION_META[action.actionType as ActionType];
+  return (
+    <>
+      <div
+        className={`workflow-node workflow-action-node${isDragOver ? " workflow-node-drag-over" : ""}`}
+        draggable
+        onDragStart={onDragStart}
+        onDragOver={(e) => {
+          e.preventDefault();
+          onDragOver();
+        }}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
+      >
+        <span className="workflow-drag-handle" aria-hidden="true">
+          {"⠱"}
+        </span>
+        <span className="workflow-step-number">{index + 1}</span>
+        <span className="workflow-node-icon" aria-hidden="true">
+          {meta?.icon ?? "⚙️"}
+        </span>
+        <div className="workflow-node-body">
+          <strong>{meta?.label ?? action.actionType}</strong>
+          <p>{describeConfig(action.actionType, action.config)}</p>
+          <span className="nova-hint">{action.scopeConfig.target === "associated" ? `Applies to: associated "${action.scopeConfig.label}"` : "Applies to: this record"}</span>
+          {action.condition && (
+            <span className="workflow-condition-badge">
+              Only if {action.condition.property} {action.condition.operator}
+              {action.condition.value !== undefined && action.condition.value !== null ? ` "${String(action.condition.value)}"` : ""}
+            </span>
+          )}
+        </div>
+        <div className="workflow-node-actions">
+          <button type="button" onClick={onEdit}>
+            Edit
+          </button>
+          <button type="button" className="danger-button" onClick={onRemove}>
+            Remove
+          </button>
+        </div>
+      </div>
+      <div className="workflow-connector" aria-hidden="true" />
+    </>
+  );
+}
+
+function ActionEditorPanel({
+  workflow,
+  editor,
+  pickedType,
+  onPickType,
+  onCancel,
+  onSaved,
+}: {
+  workflow: WorkflowDto;
+  editor: { mode: "new" | "edit"; actionId?: string };
+  pickedType: ActionType | null;
+  onPickType: (t: ActionType) => void;
+  onCancel: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const { objectTypes } = useObjectTypes();
+  const existing = editor.mode === "edit" ? workflow.actions.find((a) => a.id === editor.actionId) : undefined;
+
+  const [scopeTarget, setScopeTarget] = useState<"self" | "associated">(existing?.scopeConfig.target ?? "self");
+  const [scopeLabel, setScopeLabel] = useState(existing?.scopeConfig.label ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const existingConfig = (existing?.config ?? {}) as Record<string, unknown>;
+  const [propName, setPropName] = useState(String(existingConfig.propertyName ?? ""));
+  const [propValue, setPropValue] = useState(String(existingConfig.value ?? ""));
+  const [createObjType, setCreateObjType] = useState(String(existingConfig.objectTypeName ?? ""));
+  const [createProps, setCreateProps] = useState<{ key: string; value: string }[]>(
+    existingConfig.properties
+      ? Object.entries(existingConfig.properties as Record<string, string>).map(([key, value]) => ({ key, value }))
+      : [{ key: "", value: "" }],
+  );
+  const [assocObjType, setAssocObjType] = useState(String(existingConfig.toObjectType ?? ""));
+  const [assocRecordOptions, setAssocRecordOptions] = useState<CrmRecordDto[]>([]);
+  const [assocToRecordId, setAssocToRecordId] = useState(String(existingConfig.toRecordId ?? ""));
+  const [assocLabel, setAssocLabel] = useState(String(existingConfig.label ?? ""));
+  const [emailSubject, setEmailSubject] = useState(String(existingConfig.subject ?? ""));
+  const [emailBody, setEmailBody] = useState(String(existingConfig.body ?? ""));
+  const [webhookUrl, setWebhookUrl] = useState(String(existingConfig.url ?? ""));
+  const [code, setCode] = useState(String(existingConfig.code ?? ""));
+
+  const [useCondition, setUseCondition] = useState(!!existing?.condition);
+  const [condProperty, setCondProperty] = useState(existing?.condition?.property ?? "");
+  const [condOperator, setCondOperator] = useState<ListOperator>((existing?.condition?.operator as ListOperator) ?? "equals");
+  const [condValue, setCondValue] = useState(existing?.condition?.value !== undefined ? String(existing.condition.value) : "");
+
+  useEffect(() => {
+    if (assocObjType) api.listRecords(assocObjType).then(setAssocRecordOptions).catch(() => setAssocRecordOptions([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function onPickAssocObjType(name: string) {
+    setAssocObjType(name);
+    setAssocToRecordId("");
+    setAssocRecordOptions(name ? await api.listRecords(name) : []);
+  }
+
+  function updatePropRow(index: number, field: "key" | "value", value: string) {
+    setCreateProps((rows) => rows.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
+  }
+
+  function buildConfig(type: ActionType): unknown {
+    switch (type) {
+      case "update_property":
+        return { propertyName: propName, value: propValue };
+      case "create_record": {
+        const properties: Record<string, string> = {};
+        for (const row of createProps) if (row.key) properties[row.key] = row.value;
+        return { objectTypeName: createObjType, properties };
+      }
+      case "create_association":
+        return { toRecordId: assocToRecordId, toObjectType: assocObjType, label: assocLabel };
+      case "send_email":
+        return { subject: emailSubject, body: emailBody };
+      case "call_webhook":
+        return { url: webhookUrl };
+      case "run_code":
+        return { code };
+    }
+  }
+
+  function isValid(type: ActionType): boolean {
+    if (scopeTarget === "associated" && !scopeLabel.trim()) return false;
+    switch (type) {
+      case "update_property":
+        return !!propName.trim();
+      case "create_record":
+        return !!createObjType;
+      case "create_association":
+        return !!assocObjType && !!assocToRecordId && !!assocLabel.trim();
+      case "send_email":
+        return !!emailSubject.trim() && !!emailBody.trim();
+      case "call_webhook":
+        return !!webhookUrl.trim();
+      case "run_code":
+        return !!code.trim();
+    }
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!pickedType) return;
+    setError(null);
+
+    const scopeConfig: ScopeConfigDto = scopeTarget === "associated" ? { target: "associated", label: scopeLabel.trim() } : { target: "self" };
+    const condition: ListFilterCondition | undefined =
+      useCondition && condProperty
+        ? { property: condProperty, operator: condOperator, value: condOperator === "is_empty" || condOperator === "is_not_empty" ? undefined : condValue }
+        : undefined;
+
+    try {
+      if (editor.mode === "edit" && editor.actionId) {
+        await api.updateWorkflowAction(workflow.id, editor.actionId, { actionType: pickedType, config: buildConfig(pickedType), scopeConfig, condition });
+      } else {
+        await api.addWorkflowAction(workflow.id, { actionType: pickedType, config: buildConfig(pickedType), scopeConfig, condition });
+      }
+      await onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save step");
+    }
+  }
+
+  // Stage 1: pick a type (only for a brand-new action - editing an
+  // existing one already knows its type).
+  if (!pickedType) {
+    return (
+      <div className="workflow-node workflow-editor-panel">
+        <strong>Choose an action</strong>
+        <div className="workflow-action-picker">
+          {ACTION_TYPES.map((t) => (
+            <button type="button" key={t} className="workflow-action-tile" onClick={() => onPickType(t)}>
+              <span className="workflow-node-icon" aria-hidden="true">
+                {ACTION_META[t].icon}
+              </span>
+              <strong>{ACTION_META[t].label}</strong>
+              <span>{ACTION_META[t].description}</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+
+  // Stage 2: configure the chosen type.
+  return (
+    <form className="workflow-node workflow-editor-panel" onSubmit={save}>
+      <div className="workflow-editor-panel-header">
+        <span className="workflow-node-icon" aria-hidden="true">
+          {ACTION_META[pickedType].icon}
+        </span>
+        <strong>{ACTION_META[pickedType].label}</strong>
+      </div>
+
+      {pickedType === "update_property" && (
+        <>
+          <input placeholder="Property name (e.g. lifecycle_stage)" value={propName} onChange={(e) => setPropName(e.target.value)} />
+          <input placeholder="New value" value={propValue} onChange={(e) => setPropValue(e.target.value)} />
+        </>
+      )}
+
+      {pickedType === "create_record" && (
+        <>
+          <select value={createObjType} onChange={(e) => setCreateObjType(e.target.value)}>
+            <option value="">Object type...</option>
+            {objectTypes.map((t) => (
+              <option key={t.id} value={t.name}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          {createProps.map((row, i) => (
+            <span key={i} className="kv-row">
+              <input placeholder="property" value={row.key} onChange={(e) => updatePropRow(i, "key", e.target.value)} />
+              <input placeholder="value" value={row.value} onChange={(e) => updatePropRow(i, "value", e.target.value)} />
+            </span>
+          ))}
+          <button type="button" onClick={() => setCreateProps((rows) => [...rows, { key: "", value: "" }])}>
+            + property
+          </button>
+        </>
+      )}
+
+      {pickedType === "create_association" && (
+        <>
+          <select value={assocObjType} onChange={(e) => onPickAssocObjType(e.target.value)}>
+            <option value="">Associate with object type...</option>
+            {objectTypes.map((t) => (
+              <option key={t.id} value={t.name}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          <select value={assocToRecordId} onChange={(e) => setAssocToRecordId(e.target.value)} disabled={!assocObjType}>
+            <option value="">Select record...</option>
+            {assocRecordOptions.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.primaryLabel ?? r.id}
+              </option>
+            ))}
+          </select>
+          <input placeholder="label (e.g. employer)" value={assocLabel} onChange={(e) => setAssocLabel(e.target.value)} />
+        </>
+      )}
+
+      {pickedType === "send_email" && (
+        <>
+          <input placeholder="Subject ({{property}} ok)" value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} />
+          <input placeholder="Body ({{property}} ok)" value={emailBody} onChange={(e) => setEmailBody(e.target.value)} />
+        </>
+      )}
+
+      {pickedType === "call_webhook" && (
+        <input placeholder="https://your-endpoint.example.com/hook" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} />
+      )}
+
+      {pickedType === "run_code" && (
+        <div>
+          <p className="nova-hint">
+            Runs in a locked-down sandbox: no network, no filesystem, no access to the rest of this app - just a <code>properties</code> object
+            with the record's current values. End with a plain object to set properties, e.g.{" "}
+            <code>{"({ full_name: properties.first_name + ' ' + properties.last_name })"}</code>
+          </p>
+          <textarea
+            placeholder="({ full_name: properties.first_name + ' ' + properties.last_name })"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            rows={4}
+            className="embed-snippet"
+          />
+        </div>
+      )}
+
+      <label className="workflow-scope-label">
+        Applies to
+        <select value={scopeTarget} onChange={(e) => setScopeTarget(e.target.value as "self" | "associated")}>
+          <option value="self">This record</option>
+          <option value="associated">An associated record</option>
+        </select>
+      </label>
+      {scopeTarget === "associated" && (
+        <input placeholder="Association label (e.g. employer)" value={scopeLabel} onChange={(e) => setScopeLabel(e.target.value)} />
+      )}
+
+      <label className="workflow-condition-toggle">
+        <input type="checkbox" checked={useCondition} onChange={(e) => setUseCondition(e.target.checked)} /> Only run if a condition is met
+      </label>
+      {useCondition && (
+        <div className="inline-form">
+          <input placeholder="property" value={condProperty} onChange={(e) => setCondProperty(e.target.value)} />
+          <select value={condOperator} onChange={(e) => setCondOperator(e.target.value as ListOperator)}>
+            {LIST_OPERATORS.map((op) => (
+              <option key={op} value={op}>
+                {op}
+              </option>
+            ))}
+          </select>
+          {condOperator !== "is_empty" && condOperator !== "is_not_empty" && (
+            <input placeholder="value" value={condValue} onChange={(e) => setCondValue(e.target.value)} />
+          )}
+        </div>
+      )}
+
+      {error && <p className="error">{error}</p>}
+      <div className="inline-form">
+        <button type="submit" disabled={!isValid(pickedType)}>
+          {editor.mode === "edit" ? "Save changes" : "Add step"}
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

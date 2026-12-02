@@ -1104,12 +1104,22 @@ export const api = {
       body: JSON.stringify(data),
     }),
   listWorkflows: () => request<WorkflowDto[]>("/workflows"),
+  getWorkflow: (workflowId: string) => request<WorkflowDto>(`/workflows/${workflowId}`),
   createWorkflow: (data: { name: string; triggerObjectType: string; triggerEvent: string; triggerConfig?: unknown }) =>
     request<WorkflowDto>("/workflows", { method: "POST", body: JSON.stringify(data) }),
+  renameWorkflow: (workflowId: string, name: string) =>
+    request<WorkflowDto>(`/workflows/${workflowId}`, { method: "PATCH", body: JSON.stringify({ name }) }),
   addWorkflowAction: (
     workflowId: string,
     data: { actionType: string; config: unknown; scopeConfig: ScopeConfigDto; condition?: ListFilterCondition },
   ) => request<WorkflowActionDto>(`/workflows/${workflowId}/actions`, { method: "POST", body: JSON.stringify(data) }),
+  updateWorkflowAction: (
+    workflowId: string,
+    actionId: string,
+    data: { actionType: string; config: unknown; scopeConfig: ScopeConfigDto; condition?: ListFilterCondition },
+  ) => request<WorkflowActionDto>(`/workflows/${workflowId}/actions/${actionId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  reorderWorkflowActions: (workflowId: string, actionIds: string[]) =>
+    request<WorkflowActionDto[]>(`/workflows/${workflowId}/actions/reorder`, { method: "PATCH", body: JSON.stringify({ actionIds }) }),
   removeWorkflowAction: (workflowId: string, actionId: string) =>
     request<void>(`/workflows/${workflowId}/actions/${actionId}`, { method: "DELETE" }),
   deleteWorkflow: (workflowId: string) => request<void>(`/workflows/${workflowId}`, { method: "DELETE" }),

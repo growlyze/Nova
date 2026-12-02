@@ -1,6 +1,20 @@
-# Production compose for a single Hostinger VPS. Not yet build-verified locally
-# (no Docker available in the dev environment this was written in - see
-# docs/CHANGELOG.md) - review before first deploy.
+# Production compose for Nova running on a *shared* Hostinger VPS alongside
+# other tenants' apps, all behind one pre-existing Traefik instance that owns
+# ports 80/443 (see docs/DEPLOY.md -> "Shared-VPS / Traefik model"). Not yet
+# build-verified locally (no Docker available in the dev environment this was
+# written in - see docs/CHANGELOG.md) - review before first deploy.
+#
+# This file deliberately does not bind to any host port and does not run its
+# own reverse proxy - it joins the external `traefik-public` Docker network
+# that the existing Traefik instance watches, and only the `web` service
+# carries Traefik labels (nginx inside it already proxies /api/ and /public/
+# to the `api` service internally - see apps/web/nginx.conf - so `api` never
+# needs to be reachable from outside the stack).
+#
+# mem_limit on every service is deliberate, not a performance tweak: this VPS
+# runs ~15 other tenants' containers with little free RAM/swap to spare, so
+# each service here is capped to a conservative ceiling rather than left to
+# grow unbounded and risk starving a neighboring tenant's app.
 #
 # Usage: docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 
@@ -14,6 +28,7 @@ services:
       POSTGRES_DB: nova
     volumes:
       - nova_pg_data:/var/lib/postgresql/data
+    mem_limit: 384m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nova -d nova"]
       interval: 5s
@@ -25,6 +40,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
+    mem_limit: 512m
     depends_on:
       postgres:
         condition: service_healthy
@@ -83,10 +99,24 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
+    mem_limit: 128m
     depends_on:
       - api
-    ports:
-      - "80:80"
+    networks:
+      - default
+      - traefik-public
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik-public
+      - traefik.http.routers.nova-web.rule=Host(`${APP_DOMAIN}`)
+      - traefik.http.routers.nova-web.entrypoints=websecure
+      - traefik.http.routers.nova-web.tls.certresolver=mytlschallenge
+      - traefik.http.services.nova-web.loadbalancer.server.port=80
+
+networks:
+  default:
+  traefik-public:
+    external: true
 
 volumes:
   nova_pg_data:

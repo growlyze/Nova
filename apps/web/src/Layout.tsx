@@ -1,4 +1,4 @@
-import { Outlet } from "react-router-dom";
+import { Link, Outlet } from "react-router-dom";
 import { useSession } from "./session.js";
 import { HubNav } from "./HubNav.js";
 import { AdminMenu } from "./AdminMenu.js";
@@ -14,7 +14,9 @@ export function Layout() {
     <div className="app-shell">
       <header className="app-header">
         <div className="app-header-top">
-          <strong>{me.tenantName}</strong>
+          <Link to="/" className="app-header-brand">
+            {me.tenantName}
+          </Link>
           <div className="app-header-user">
             {canSeeAdmin && <AdminMenu />}
             <span>

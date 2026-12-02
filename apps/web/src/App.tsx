@@ -7,6 +7,7 @@ import { SessionProvider } from "./session.js";
 import { ObjectTypesProvider } from "./objectTypesContext.js";
 import { Layout } from "./Layout.js";
 import { ObjectWorkspace } from "./ObjectWorkspace.js";
+import { Home } from "./Home.js";
 import { PipelineBoard } from "./PipelineBoard.js";
 import { Reports } from "./Reports.js";
 import { Pages } from "./Pages.js";
@@ -59,7 +60,7 @@ export default function App() {
         <BrowserRouter>
           <Routes>
             <Route element={<Layout />}>
-              <Route index element={<Navigate to="/objects/contact" replace />} />
+              <Route index element={<Home />} />
               <Route path="objects/:objectTypeName" element={<ObjectWorkspace />} />
               <Route path="objects/:objectTypeName/:id" element={<ObjectWorkspace />} />
               <Route path="deals" element={<PipelineBoard />} />

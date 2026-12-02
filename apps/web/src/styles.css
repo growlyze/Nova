@@ -482,6 +482,16 @@ button:disabled {
   gap: 0.75rem;
 }
 
+.app-header-brand {
+  font-weight: 700;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.app-header-brand:hover {
+  color: var(--color-primary);
+}
+
 /* HubSpot-style top hub-tab nav, replacing the old endless left sidebar -
    one row of hubs, each opening a dropdown of its own links on click,
    instead of every feature permanently expanded at once down the page. */
@@ -1196,4 +1206,138 @@ button.hub-nav-tab:hover {
 .assistant-widget-form input {
   flex: 1;
   min-width: 0;
+}
+
+/* Home dashboard (Home.tsx, added 2026-12-02) - the app's actual landing
+   page, replacing a bare redirect to the Contacts list. */
+.home-greeting h2 {
+  margin-bottom: 0.1rem;
+}
+
+.home-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.home-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 1.1rem 1.2rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  text-decoration: none;
+  color: var(--color-text);
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+a.home-stat-card:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.home-stat-card-value {
+  cursor: default;
+}
+
+.home-stat-icon {
+  font-size: 1.4rem;
+}
+
+.home-stat-value {
+  font-size: 1.8rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.home-stat-label {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.home-columns {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 800px) {
+  .home-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.home-activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+}
+
+.home-activity-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.9rem;
+}
+
+
+.home-activity-time {
+  flex-shrink: 0;
+  color: var(--color-text-faint);
+  font-size: 0.8rem;
+}
+
+.home-quick-links ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* Generic status pill for ENUM property values (ObjectWorkspace.tsx's
+   displayValue, added 2026-12-02) - a plain string like "in_progress"
+   rendered as text read as a form field, not a CRM record; this is the one
+   change that touches every object type's list view at once, since every
+   list view renders through the same shared function. Colors rotate
+   through a small fixed palette by a stable hash of the value, not by
+   meaning (there's no reliable way to know a tenant-defined choice like
+   "declined" is "bad" without guessing) - distinguishing different values
+   from each other is the goal, not traffic-lighting good/bad. */
+.status-pill {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-pill-0 { background: var(--color-highlight-bg); color: #6a3fd6; }
+.status-pill-1 { background: #e1f3ea; color: #1a7a4a; }
+.status-pill-2 { background: #fdecec; color: #b3261e; }
+.status-pill-3 { background: var(--color-warning-bg); color: #8a6d1a; }
+.status-pill-4 { background: #e3edfb; color: #2a5db0; }
+.status-pill-5 { background: #f3e8e0; color: #8a5a2a; }
+
+/* A shared, slightly nicer "nothing here" state than a bare table row of
+   text - used wherever a list is empty (ObjectWorkspace.tsx and others). */
+.empty-state {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: var(--color-text-muted);
+}
+
+.empty-state-icon {
+  font-size: 1.8rem;
+  display: block;
+  margin-bottom: 0.4rem;
 }

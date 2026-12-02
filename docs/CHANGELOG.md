@@ -2,6 +2,27 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-02 - Look-and-feel pass: real home dashboard, status pills, empty states
+
+Direct feedback: the app didn't feel "professional" despite every
+individual feature working. Targeted shared primitives that touch the
+whole app at once rather than a page-by-page redesign.
+
+- New Home landing page - the index route used to redirect straight to
+  the Contacts list, so the first thing anyone saw was a raw record
+  table. Now: a greeting, five live stat cards (record counts + total
+  open deal value), a recent-activity feed, and quick links.
+- ENUM properties (task status, ticket priority, ...) now render as
+  colored status pills instead of raw strings like "in_progress" -
+  changed in the one shared function every object type's list view
+  renders through, so it upgraded the whole app in one place.
+- A shared, friendlier empty state (icon + copy) replacing bare
+  "No X yet." text, same one-shared-component leverage.
+
+See docs/ARCHITECTURE.md -> "Look-and-feel pass" for what was
+deliberately left out and why (tasks-due-today, pipeline-stage
+filtering) rather than half-built.
+
 ## 2026-12-02 - Real drag-drop CMS page builder, five new block types
 
 Asked directly to deepen the CMS, the single most visible gap in an

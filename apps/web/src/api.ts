@@ -355,6 +355,12 @@ export interface DashboardResultDto {
   tiles: DashboardTileResultDto[];
 }
 
+export interface HomeSummaryDto {
+  counts: { contact?: number; company?: number; deal?: number; ticket?: number };
+  openDealValue: number;
+  recentActivity: { id: string; action: string; createdAt: string; actorName: string }[];
+}
+
 export interface AttributionRowDto {
   campaignId: string;
   campaignName: string;
@@ -867,6 +873,7 @@ export const api = {
     request<SavedReportDto>("/saved-reports", { method: "POST", body: JSON.stringify(data) }),
   deleteSavedReport: (reportId: string) => request<void>(`/saved-reports/${reportId}`, { method: "DELETE" }),
   getSavedReportResult: (reportId: string) => request<PropertyBreakdownDto>(`/saved-reports/${reportId}/result`),
+  getHomeSummary: () => request<HomeSummaryDto>("/home/summary"),
   listDashboards: () => request<DashboardDto[]>("/dashboards"),
   createDashboard: (name: string) => request<DashboardDto>("/dashboards", { method: "POST", body: JSON.stringify({ name }) }),
   setDashboardTiles: (dashboardId: string, tiles: DashboardTileRef[]) =>

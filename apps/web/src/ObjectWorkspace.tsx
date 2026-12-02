@@ -178,9 +178,28 @@ export function ObjectWorkspace() {
 /** A USER property stores a User.id (see FieldType.USER in schema.prisma) -
  * this resolves it back to a display name for read-only contexts (the list
  * table), same lookup PropertyInput uses for the editable <select>. */
-function displayValue(property: PropertyDefinitionDto, raw: unknown, users: UserDto[]): string {
+const STATUS_PILL_COLORS = 6;
+
+/** Stable per-value hash, not random - the same choice always gets the
+ * same color within a render (and across renders), which is what makes it
+ * useful for telling values apart at a glance rather than just noise. */
+function statusPillColorIndex(value: string): number {
+  let hash = 0;
+  for (let i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
+  return hash % STATUS_PILL_COLORS;
+}
+
+function formatEnumLabel(value: string): string {
+  return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function displayValue(property: PropertyDefinitionDto, raw: unknown, users: UserDto[]) {
   if (property.fieldType === "USER" && raw) {
     return users.find((u) => u.id === raw)?.name ?? String(raw);
+  }
+  if (property.fieldType === "ENUM" && raw) {
+    const value = String(raw);
+    return <span className={`status-pill status-pill-${statusPillColorIndex(value)}`}>{formatEnumLabel(value)}</span>;
   }
   return String(raw ?? "");
 }
@@ -509,7 +528,14 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
           ))}
           {sortedRecords.length === 0 && (
             <tr>
-              <td colSpan={objectType.properties.length + 1}>No {objectType.pluralLabel.toLowerCase()} yet.</td>
+              <td colSpan={objectType.properties.length + 1}>
+                <div className="empty-state">
+                  <span className="empty-state-icon" aria-hidden="true">
+                    {"\u{1F4ED}"}
+                  </span>
+                  No {objectType.pluralLabel.toLowerCase()} yet - add one above to get started.
+                </div>
+              </td>
             </tr>
           )}
         </tbody>

@@ -2136,6 +2136,41 @@ database - and because the original loop had no per-tenant error boundary:
 one tenant's row failing would have silently aborted the backfill for every
 tenant after it in query order).
 
+## Look-and-feel pass: a real home dashboard, status pills, empty states
+
+Added 2026-12-02, in response to direct feedback that the app didn't feel
+"professional" despite every individual feature working. Bounded to shared
+primitives that touch the whole app at once, not a page-by-page redesign:
+
+- **A real "Home" landing page** (`Home.tsx`/`homeService.ts`) - the index
+  route previously just redirected straight to the Contacts list (`App.tsx`),
+  so the very first thing anyone saw was a raw record table with zero
+  account overview. Now: a greeting, five live stat cards (Contacts/
+  Companies/Deals/Tickets counts + total open deal value, all live-computed,
+  never cached), a tenant-wide recent-activity feed (last 10 `AuditLog`
+  entries with actor names resolved), and quick links. Deliberately does
+  NOT attempt "tasks due today" or open-vs-closed pipeline filtering - see
+  `homeService.ts`'s doc comment for why those are real complexity, not a
+  quick addition, and were cut rather than half-built. The tenant name in
+  the header is now a link back here (`Layout.tsx`) - the standard
+  click-the-logo-to-go-home convention this app had no equivalent of.
+- **Status pills for ENUM properties** (`ObjectWorkspace.tsx`'s
+  `displayValue`) - a value like `in_progress` used to render as that exact
+  raw string in every list view; now a colored pill with spaces and title
+  case ("In Progress"). This is the single highest-leverage style change
+  in this pass: `displayValue` is the one shared function every object
+  type's list view renders through, so it upgraded every ENUM column in
+  the entire app (task status/priority, ticket priority, quote status, ...)
+  in one place. Colors rotate through a small fixed palette by a stable
+  hash of the value, not by meaning - there's no reliable way to know a
+  tenant-defined choice like "declined" is bad without guessing, so the
+  goal is telling values apart at a glance, not traffic-lighting good/bad.
+- **A shared empty state** (`.empty-state` in styles.css) - replaces the
+  bare "No contacts yet." table-row text with a small icon + friendlier
+  copy, used in `ObjectWorkspace.tsx`'s list view (same shared-component
+  leverage as the status pills - every object type's empty list gets this
+  for free).
+
 ## CMS page builder depth
 
 Added 2026-12-02 - the original Pages editor had five flat block types

@@ -97,10 +97,31 @@ dedicated VPS using this same Traefik pattern; for a standalone VPS, put
 Caddy, Nginx-with-certbot, or Hostinger's own reverse proxy / Cloudflare in
 front instead.
 
+## Automated deploys (GitHub Actions)
+
+`.github/workflows/deploy.yml` runs the exact sequence above over SSH on
+every push to `main` (also triggerable manually - "Run workflow" in the
+Actions tab): `git reset --hard origin/main` in `/opt/nova/app`, rebuild,
+`up -d`, then all four database steps. Re-running the database steps on
+every deploy is safe - `create-app-role.sql`'s `CREATE ROLE` is guarded by
+`IF NOT EXISTS` (so the placeholder password it ships with is harmless after
+the first deploy - it's never reached once the role already exists),
+`enable-rls.sql` drops each policy before recreating it, and
+`bearer-lookup-functions.sql` uses `CREATE OR REPLACE FUNCTION`.
+
+One-time setup this workflow needs: a repository secret named
+`DEPLOY_SSH_KEY` holding the private half of the keypair whose public half
+was added to the VPS's `~/.ssh/authorized_keys` (see "One-time VPS setup"
+above) - GitHub repo -> Settings -> Secrets and variables -> Actions -> New
+repository secret, or `gh secret set DEPLOY_SSH_KEY < path/to/private_key`.
+Never commit this key.
+
 ## What's not done yet
 
 - Zero-downtime redeploy (this `up -d --build` briefly drops the `api`/`web`
   containers)
 - Backups (Postgres volume is a single named Docker volume - snapshot it or
   add `pg_dump` to a cron job before relying on this for real data)
-- A CI pipeline that builds and pushes images instead of building on the VPS
+- Pushing pre-built images from CI instead of building directly on the VPS
+  on every deploy (acceptable for now - see "Automated deploys" above - but
+  worth revisiting if VPS build time/memory pressure becomes a problem)

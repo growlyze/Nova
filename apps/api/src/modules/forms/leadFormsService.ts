@@ -1,7 +1,8 @@
 import type { TenantDb } from "@nova/db";
 import { prisma, withTenant } from "@nova/db";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
-import { createRecord } from "../records/recordsService.js";
+import { createRecord, updateRecord } from "../records/recordsService.js";
+import { hashPropertyValue } from "../properties/propertiesService.js";
 import { identifyVisitor } from "../tracking/trackingService.js";
 
 export async function listLeadForms(db: TenantDb, tenantId: string) {
@@ -65,6 +66,87 @@ export async function getPublicLeadForm(tenantSlug: string, formId: string) {
   });
 }
 
+/** Fire-and-forget from the public form routes - never blocks or fails the
+ * form render/submission itself (analytics is best-effort, same philosophy
+ * as pagesService.ts's recordPageView). `referrer`/`utm*` are captured once
+ * at view/submit time from the request itself - see publicLeadFormRoutes.ts. */
+export async function recordFormView(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    formId: string;
+    isConversion?: boolean;
+    referrer?: string | null;
+    utmSource?: string | null;
+    utmMedium?: string | null;
+    utmCampaign?: string | null;
+  },
+) {
+  await db.leadFormView.create({
+    data: {
+      tenantId: params.tenantId,
+      formId: params.formId,
+      isConversion: params.isConversion ?? false,
+      referrer: params.referrer || undefined,
+      utmSource: params.utmSource || undefined,
+      utmMedium: params.utmMedium || undefined,
+      utmCampaign: params.utmCampaign || undefined,
+    },
+  });
+}
+
+/** Live-computed, never cached - same shape as pagesService.ts's
+ * getPageAnalytics (byDay/bySource use the identical three-tier
+ * attribution precedence: explicit utm_source, else the referrer's
+ * hostname, else "direct"). */
+export async function getFormAnalytics(db: TenantDb, tenantId: string, formId: string) {
+  await db.leadForm.findFirstOrThrow({ where: { id: formId, tenantId } });
+
+  const [totalViews, totalSubmissions, recentViews] = await Promise.all([
+    db.leadFormView.count({ where: { tenantId, formId, isConversion: false } }),
+    db.leadFormView.count({ where: { tenantId, formId, isConversion: true } }),
+    db.leadFormView.findMany({
+      where: { tenantId, formId, createdAt: { gte: new Date(Date.now() - 30 * 24 * 3600_000) } },
+      select: { createdAt: true, isConversion: true, utmSource: true, referrer: true },
+    }),
+  ]);
+
+  const byDay = new Map<string, { views: number; submissions: number }>();
+  const bySource = new Map<string, number>();
+  for (const v of recentViews) {
+    const day = v.createdAt.toISOString().slice(0, 10);
+    const bucket = byDay.get(day) ?? { views: 0, submissions: 0 };
+    if (v.isConversion) bucket.submissions += 1;
+    else bucket.views += 1;
+    byDay.set(day, bucket);
+
+    let source = "direct";
+    if (v.utmSource) {
+      source = v.utmSource;
+    } else if (v.referrer) {
+      try {
+        source = new URL(v.referrer).hostname;
+      } catch {
+        source = v.referrer;
+      }
+    }
+    bySource.set(source, (bySource.get(source) ?? 0) + 1);
+  }
+
+  return {
+    formId,
+    totalViews,
+    totalSubmissions,
+    conversionRate: totalViews > 0 ? totalSubmissions / totalViews : 0,
+    byDay: Array.from(byDay.entries())
+      .map(([day, counts]) => ({ day, ...counts }))
+      .sort((a, b) => a.day.localeCompare(b.day)),
+    bySource: Array.from(bySource.entries())
+      .map(([source, count]) => ({ source, count }))
+      .sort((a, b) => b.count - a.count),
+  };
+}
+
 export async function submitLeadForm(params: {
   tenantId: string;
   formId: string;
@@ -75,9 +157,21 @@ export async function submitLeadForm(params: {
    * visitor onto whatever record this submission creates/updates - see
    * trackingService.ts's identifyVisitor. */
   visitorToken?: string;
+  /** Same iframe-src-stamping mechanism as visitorToken above (the tracking
+   * script copies these from the embedding page's own URL onto the form
+   * iframe's src) - a direct, form-level fallback source for a newly
+   * created Contact when no visitor history is available at all (e.g. the
+   * form's embedding page has no tracking script on it). See
+   * docs/ARCHITECTURE.md -> "UTM/source attribution on Contacts" for why
+   * this and the visitor-history-based path in identifyVisitor coexist
+   * rather than one replacing the other. */
+  utmSource?: string;
 }) {
   return withTenant(params.tenantId, async (db) => {
-    const form = await db.leadForm.findFirstOrThrow({ where: { id: params.formId, tenantId: params.tenantId } });
+    const form = await db.leadForm.findFirstOrThrow({
+      where: { id: params.formId, tenantId: params.tenantId },
+      include: { objectType: { include: { properties: true } } },
+    });
     const fieldNames = form.fieldNames as string[];
 
     const properties: Record<string, unknown> = {};
@@ -86,13 +180,65 @@ export async function submitLeadForm(params: {
       if (raw !== undefined && raw !== "") properties[name] = raw;
     }
 
-    const record = await createRecord(db, {
-      tenantId: params.tenantId,
-      objectTypeId: form.objectTypeId,
-      properties,
-      actorType: "SYSTEM",
-      actorId: `lead_form:${form.id}`,
-    });
+    // A returning visitor submitting the same form again with the same
+    // unique value (almost always "email") must update their existing
+    // record, not fail with a UniqueConstraintError - createRecord()'s
+    // uniqueness check has no "or merge into the match" option, only
+    // "reject". Checked against EVERY unique property this form actually
+    // submits (not hardcoded to "email"), same generic posture as the rest
+    // of this app's property system.
+    const uniqueDefs = form.objectType.properties.filter((p) => p.isUnique);
+    let existingRecordId: string | null = null;
+    for (const def of uniqueDefs) {
+      const value = properties[def.name];
+      if (value === undefined) continue;
+      const match = await db.propertyUniqueValue.findUnique({
+        where: {
+          objectTypeId_propertyName_valueHash: {
+            objectTypeId: form.objectTypeId,
+            propertyName: def.name,
+            valueHash: hashPropertyValue(value),
+          },
+        },
+      });
+      if (match) {
+        existingRecordId = match.recordId;
+        break;
+      }
+    }
+
+    const record = existingRecordId
+      ? await updateRecord(db, {
+          tenantId: params.tenantId,
+          recordId: existingRecordId,
+          properties,
+          actorType: "SYSTEM",
+          actorId: `lead_form:${form.id}`,
+        })
+      : await createRecord(db, {
+          tenantId: params.tenantId,
+          objectTypeId: form.objectTypeId,
+          properties,
+          actorType: "SYSTEM",
+          actorId: `lead_form:${form.id}`,
+        });
+
+    // Only "contact" carries the original_utm_source/latest_utm_source
+    // properties (seedDefaults.ts) - a form targeting some other object
+    // type (e.g. "company") has nowhere meaningful to put this.
+    if (form.objectType.name === "contact" && params.utmSource) {
+      const existingProps = record.properties as Record<string, unknown>;
+      await updateRecord(db, {
+        tenantId: params.tenantId,
+        recordId: record.id,
+        properties: {
+          latest_utm_source: params.utmSource,
+          ...(existingProps.original_utm_source ? {} : { original_utm_source: params.utmSource }),
+        },
+        actorType: "SYSTEM",
+        actorId: `lead_form:${form.id}`,
+      }).catch(() => {});
+    }
 
     if (params.visitorToken) {
       // Best-effort, same posture as every other analytics write in this

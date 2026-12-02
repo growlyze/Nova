@@ -3,7 +3,7 @@ import { z } from "zod";
 import { brand } from "@nova/config";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { createLeadForm, deleteLeadForm, listLeadForms } from "./leadFormsService.js";
+import { createLeadForm, deleteLeadForm, getFormAnalytics, listLeadForms } from "./leadFormsService.js";
 
 const CreateBody = z.object({
   name: z.string().min(1),
@@ -47,5 +47,11 @@ export async function leadFormsRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     await withTenant(session.tenantId, (db) => deleteLeadForm(db, session.tenantId, id));
     return reply.code(204).send();
+  });
+
+  app.get("/lead-forms/:id/analytics", async (req) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    return withTenant(session.tenantId, (db) => getFormAnalytics(db, session.tenantId, id));
   });
 }

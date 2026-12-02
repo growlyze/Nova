@@ -59,16 +59,22 @@ export function renderLeadFormHtml(params: {
    * the tracking script on the same page; that's a normal, unidentified
    * submission, not an error. */
   visitorToken?: string;
+  /** Same iframe-src-stamping mechanism as visitorToken above - a direct,
+   * form-level source fallback for a newly created Contact when no visitor
+   * history exists yet. See leadFormsService.ts's submitLeadForm. */
+  utmSource?: string;
 }): string {
   const fields = params.properties.map(renderField).join("\n");
   const visitorField = params.visitorToken
     ? `<input type="hidden" name="visitorToken" value="${escapeHtml(params.visitorToken)}" />`
     : "";
+  const utmField = params.utmSource ? `<input type="hidden" name="utmSource" value="${escapeHtml(params.utmSource)}" />` : "";
 
   return baseHtmlPage(
     params.formName,
     `<form method="POST" action="${escapeHtml(params.actionUrl)}">
 ${visitorField}
+${utmField}
 ${fields}
 <button type="submit">Submit</button>
 </form>`,

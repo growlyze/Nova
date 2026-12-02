@@ -2,6 +2,7 @@ import type { TenantDb } from "@nova/db";
 import { prisma } from "@nova/db";
 import { brand } from "@nova/config";
 import { findOrCreateContactByEmail } from "../records/contactLookup.js";
+import { updateRecord } from "../records/recordsService.js";
 
 /**
  * Real cross-session visitor tracking on a tenant's OWN external website -
@@ -98,7 +99,65 @@ export async function identifyVisitor(
   await db.trackingEvent.create({
     data: { tenantId: params.tenantId, visitorId: visitor.id, type: "IDENTIFY", url: "" },
   });
+
+  // Best-effort, same posture as every other analytics write in this app -
+  // never lets a source-attribution hiccup fail the identify call itself.
+  await stampSourceAttribution(db, { tenantId: params.tenantId, visitorId: visitor.id, recordId }).catch(() => {});
+
   return updated;
+}
+
+function safeHostname(url: string): string | null {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * UTM/source attribution on Contacts (added 2026-12-02 - see
+ * docs/ARCHITECTURE.md -> "UTM/source attribution on Contacts"). Computes
+ * first-touch ("original") and most-recent ("latest") source from this
+ * visitor's own PAGE_VIEW history, using the same three-tier precedence
+ * pagesService.ts's getPageAnalytics already established: an explicit
+ * utm_source wins, else the referrer's hostname, else "direct". Runs once,
+ * at the moment a visitor is first identified - NOT on every later page
+ * view (identifyVisitor already short-circuits on an already-identified
+ * visitor above), so this never turns into a `property_changed` workflow
+ * trigger + audit-log entry on every single page load.
+ */
+async function stampSourceAttribution(db: TenantDb, params: { tenantId: string; visitorId: string; recordId: string }) {
+  const record = await db.crmRecord.findUnique({
+    where: { id: params.recordId },
+    include: { objectType: true },
+  });
+  // Only "contact" carries original_utm_source/latest_utm_source
+  // (seedDefaults.ts) - a lead form that targets some other object type has
+  // nowhere meaningful to put this.
+  if (!record || record.objectType.name !== "contact") return;
+
+  const events = await db.trackingEvent.findMany({
+    where: { visitorId: params.visitorId, type: "PAGE_VIEW" },
+    orderBy: { createdAt: "asc" },
+  });
+  if (events.length === 0) return;
+
+  const sourceOf = (e: (typeof events)[number]) => e.utmSource || (e.referrer ? safeHostname(e.referrer) : null) || "direct";
+  const original = sourceOf(events[0]);
+  const latest = sourceOf(events[events.length - 1]);
+
+  const existingProps = record.properties as Record<string, unknown>;
+  await updateRecord(db, {
+    tenantId: params.tenantId,
+    recordId: params.recordId,
+    properties: {
+      latest_utm_source: latest,
+      ...(existingProps.original_utm_source ? {} : { original_utm_source: original }),
+    },
+    actorType: "SYSTEM",
+    actorId: "tracking_identify",
+  });
 }
 
 /** The exact <script> tag text a tenant pastes onto their own external

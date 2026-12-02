@@ -33,6 +33,17 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "last_name", label: "Last name", fieldType: "TEXT" },
       { name: "email", label: "Email", fieldType: "EMAIL", isUnique: true },
       { name: "phone", label: "Phone", fieldType: "PHONE" },
+      // UTM/source attribution (added 2026-12-02) - set automatically by
+      // trackingService.ts's identifyVisitor and leadFormsService.ts's
+      // submitLeadForm, never user-entered directly (same "computed, not
+      // user-edited" posture as Quote.total_amount). "original_" is set
+      // once, the first time this contact is ever identified/created, and
+      // never overwritten again; "latest_" updates on every later touch -
+      // same first-touch/last-touch distinction most marketing attribution
+      // tools draw. See docs/ARCHITECTURE.md -> "UTM/source attribution on
+      // Contacts".
+      { name: "original_utm_source", label: "Original source", fieldType: "TEXT" },
+      { name: "latest_utm_source", label: "Latest source", fieldType: "TEXT" },
     ],
   },
   {

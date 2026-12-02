@@ -1,6 +1,24 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type LeadFormDto } from "./api.js";
+import { api, type FormAnalyticsDto, type LeadFormDto } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
+
+function FormAnalytics({ formId }: { formId: string }) {
+  const [analytics, setAnalytics] = useState<FormAnalyticsDto | null>(null);
+
+  useEffect(() => {
+    api.getFormAnalytics(formId).then(setAnalytics).catch(() => setAnalytics(null));
+  }, [formId]);
+
+  if (!analytics) return null;
+  if (analytics.totalViews === 0 && analytics.totalSubmissions === 0) return null;
+
+  return (
+    <p className="nova-hint">
+      {analytics.totalViews} views &middot; {analytics.totalSubmissions} submissions &middot;{" "}
+      {(analytics.conversionRate * 100).toFixed(1)}% conversion rate
+    </p>
+  );
+}
 
 export function Forms() {
   const { objectTypes } = useObjectTypes();
@@ -111,6 +129,7 @@ export function Forms() {
           <strong>
             {f.name} <span className="property-type">({f.objectType.label})</span>
           </strong>
+          <FormAnalytics formId={f.id} />
           <p>
             <a href={f.embedUrl} target="_blank" rel="noreferrer">
               Preview

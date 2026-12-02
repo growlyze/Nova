@@ -63,9 +63,17 @@ export function renderTrackingScript(params: { tenantSlug: string; apiUrl: strin
 
   // A plain-HTML lead form embed (publicLeadFormRoutes.ts) runs inside an
   // <iframe> served from Nova's own domain - a different origin than this
-  // script, so it can't read STORAGE_KEY itself. Stamp this visitor's id
-  // onto the iframe's src as a query param instead, so that form's
-  // submission can still be attributed to this same visitor on identify.
+  // script, so it can't read STORAGE_KEY itself, and a cross-origin
+  // iframe's own Referer header is truncated to just the parent ORIGIN by
+  // default (Referrer-Policy: strict-origin-when-cross-origin), never the
+  // full path/query - so the form's own GET request can't recover this
+  // page's UTM params from Referer either. Stamp both the visitor id AND
+  // this page's current UTM params onto the iframe's src as query params
+  // instead, so the form submission can be attributed to this same visitor
+  // (identify) AND carries a direct, form-level source fallback even
+  // before that visitor is identified (leadFormsService.ts's
+  // submitLeadForm) - see docs/ARCHITECTURE.md -> "UTM/source attribution
+  // on Contacts".
   try {
     var frames = document.querySelectorAll('iframe[src*="/public/forms/"]');
     for (var i = 0; i < frames.length; i++) {
@@ -74,8 +82,11 @@ export function renderTrackingScript(params: { tenantSlug: string; apiUrl: strin
         var u = new URL(f.src, window.location.href);
         if (!u.searchParams.get("visitorToken")) {
           u.searchParams.set("visitorToken", visitorId);
-          f.src = u.toString();
         }
+        if (!u.searchParams.get("utm_source") && params.get("utm_source")) {
+          u.searchParams.set("utm_source", params.get("utm_source"));
+        }
+        f.src = u.toString();
       } catch (e) {}
     }
   } catch (e) {}

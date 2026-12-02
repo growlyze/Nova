@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
+import { withTenant } from "@nova/db";
 import { ValidationError } from "../records/recordsService.js";
-import { getPublicLeadForm, submitLeadForm } from "./leadFormsService.js";
+import { getPublicLeadForm, recordFormView, submitLeadForm } from "./leadFormsService.js";
 import { renderLeadFormHtml, renderLeadFormResultHtml } from "./formRenderer.js";
 
 /**
@@ -30,10 +31,20 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
     const result = await getPublicLeadForm(tenantSlug, formId);
     if (!result) return reply.code(404).send("Not found");
 
-    // Present when the tracking script on the embedding page stamped it
+    // Present when the tracking script on the embedding page stamped them
     // onto this iframe's src (lib/trackingScript.ts) - see
     // formRenderer.ts's hidden-field round-trip.
-    const { visitorToken } = req.query as { visitorToken?: string };
+    const { visitorToken, utm_source: utmSource, utm_medium: utmMedium, utm_campaign: utmCampaign } = req.query as {
+      visitorToken?: string;
+      utm_source?: string;
+      utm_medium?: string;
+      utm_campaign?: string;
+    };
+
+    // Best-effort, same posture as every other analytics write in this app.
+    await withTenant(result.tenantId, (db) =>
+      recordFormView(db, { tenantId: result.tenantId, formId, referrer: req.headers.referer ?? null, utmSource, utmMedium, utmCampaign }),
+    ).catch((err) => app.log.error({ err }, "form view recording failed"));
 
     reply.type("text/html");
     return renderLeadFormHtml({
@@ -43,6 +54,7 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
         .map((name) => result.form.objectType.properties.find((p) => p.name === name))
         .filter((p): p is NonNullable<typeof p> => !!p),
       visitorToken,
+      utmSource,
     });
   });
 
@@ -55,11 +67,14 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
       if (!result) return reply.code(404).send("Not found");
 
       const values = (req.body ?? {}) as Record<string, string>;
-      const { visitorToken, ...fieldValues } = values;
+      const { visitorToken, utmSource, ...fieldValues } = values;
       reply.type("text/html");
 
       try {
-        await submitLeadForm({ tenantId: result.tenantId, formId, values: fieldValues, visitorToken });
+        await submitLeadForm({ tenantId: result.tenantId, formId, values: fieldValues, visitorToken, utmSource });
+        await withTenant(result.tenantId, (db) => recordFormView(db, { tenantId: result.tenantId, formId, isConversion: true })).catch(
+          (err) => app.log.error({ err }, "form conversion recording failed"),
+        );
         return renderLeadFormResultHtml({ formName: result.form.name, message: result.form.successMessage, isError: false });
       } catch (err) {
         const message = err instanceof ValidationError ? err.message : "Something went wrong submitting this form. Please try again.";

@@ -2,6 +2,40 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-02 - Form view/conversion tracking, UTM/source attribution on Contacts
+
+Closed two more gaps from the same honest comparison pass as the tracking
+work earlier today: lead forms had zero view/submission analytics, and
+nothing anywhere attached a UTM/source value to a Contact record itself.
+Full reasoning in `docs/ARCHITECTURE.md` -> "Form view/conversion tracking"
+and "UTM/source attribution on Contacts".
+
+- New `LeadFormView` model + `getFormAnalytics` - same live-aggregated
+  shape as `PageView`/`getPageAnalytics`. Shown inline on the Forms page.
+- Contacts gained `original_utm_source` (first touch, set once) and
+  `latest_utm_source` (most recent touch, refreshed every time) -
+  computed from either a visitor's tracking history (when available) or a
+  direct form-level fallback (when it isn't), deliberately both paths
+  coexisting rather than one replacing the other.
+- **Found live-testing, not during planning**: `submitLeadForm` always
+  called `createRecord()`, which throws on a returning visitor submitting
+  the same form again with an already-used email - there was no "update
+  the match" path. Fixed generically (any unique property, any object
+  type), which also happens to be what makes `latest_utm_source` actually
+  work on repeat visits.
+- Extended `backfillObjectTypes` to diff PROPERTIES on an object type a
+  tenant already has, not just create whole missing object types -
+  otherwise the two new Contact properties above would never reach any
+  tenant that signed up before this change. Also gave each tenant its own
+  try/catch in that sweep (one tenant's row failing used to silently abort
+  the backfill for every tenant after it) and extracted the per-tenant
+  logic so it can be tested in isolation instead of racily against the
+  whole shared dev database.
+- Also reviewed Teams/Users/Permission-sets settings per the same request -
+  these already have full CRUD UI (Settings -> Team tab); found and fixed
+  one stale line of copy claiming teams don't affect record visibility,
+  when the per-record visibility picker already exists.
+
 ## 2026-12-02 - Real website visitor tracking, de-anonymization, and a unified activity timeline
 
 Closed the biggest honest gap from a HubSpot comparison: this app had

@@ -1985,6 +1985,88 @@ it's one of THIS email's own links - same open-redirect shape every
 commercial ESP's click-tracking wrapper has by necessity (a valid `logId` is
 a high-entropy uuid, not practically guessable at scale).
 
+## Form view/conversion tracking
+
+Added 2026-12-02 alongside UTM/source attribution below - lead forms had
+zero view or submission tracking before this (`LeadForm` only ever counted
+nothing). `LeadFormView` is the exact same shape and philosophy as
+`PageView` (`pagesService.ts`): one row per view (`isConversion: false`,
+written on the public form's `GET`) and one per successful submission
+(`isConversion: true`, written after `submitLeadForm` succeeds) - never a
+rolling counter, live-aggregated at read time by `getFormAnalytics()`,
+whose `byDay`/`bySource` use the identical three-tier source precedence
+(`utmSource` wins, else the referrer's hostname, else `"direct"`) as
+`getPageAnalytics`. Rendered inline on the Forms page (`FormAnalytics` in
+`Forms.tsx`), same placement pattern as `PageAnalytics` on the Pages page.
+
+## UTM/source attribution on Contacts
+
+Also added 2026-12-02. Before this, UTM data existed only on anonymous
+`PageView` rows (Nova-hosted pages) and the new `TrackingEvent` rows
+(external-site visits) - never attached to the Contact record itself, so
+there was no way to answer "where did this lead actually come from" by
+looking at the record. `seedDefaults.ts`'s `contact` entry gained two
+properties: `original_utm_source` (first touch, set once and never
+overwritten again) and `latest_utm_source` (most recent touch, refreshed
+every time). Both are computed, not user-edited - same posture as
+`Quote.total_amount`.
+
+**Two independent paths set them, deliberately coexisting rather than one
+replacing the other**:
+
+1. **Visitor-history-based** (`trackingService.ts`'s `stampSourceAttribution`,
+   called from `identifyVisitor` the moment a visitor is first identified,
+   never again after): walks that visitor's own `PAGE_VIEW` history,
+   computes original/latest from the first and last event using the same
+   three-tier precedence as `getPageAnalytics`. Richer when a full tracking
+   session exists, but requires the tracking script to have been present.
+2. **Form-level fallback** (`leadFormsService.ts`'s `submitLeadForm`): a
+   direct `utmSource` value threaded through from the form's own iframe src
+   query param, so a Contact created via a lead form gets SOME source value
+   even when no tracking-script visitor history exists at all (e.g. the
+   form's embedding page has no tracking script on it, or was shared as a
+   bare link). Guarded to `original_utm_source` only being set if not
+   already present - a later form submission never clobbers the first
+   touch.
+
+**Plumbing a page's UTM params onto an embedded form iframe required
+extending `lib/trackingScript.ts`**: a cross-origin `<iframe>` (the
+public-form embed is served from Nova's own domain, a different origin
+than the tenant's page) has its `Referer` header truncated to just the
+parent's ORIGIN by default (`Referrer-Policy: strict-origin-when-cross-origin`),
+never the full path/query - so the form's own `GET` request can't recover
+the embedding page's UTM params from `Referer` alone. The tracking script
+(already stamping a `visitorToken` onto the same iframe's `src` - see
+"Website visitor tracking" above) now also copies `utm_source` from
+`window.location.search` onto it.
+
+**A real, unrelated bug found live-testing this**: `submitLeadForm` had
+always called `createRecord()` unconditionally, which throws
+`UniqueConstraintError` the moment a returning visitor submits the SAME
+form again with an email that already belongs to an existing Contact -
+there was no "or update the match" path, only "reject". Fixed by checking
+every unique property this specific form submits against
+`PropertyUniqueValue` first (the same index `createRecord`/
+`findOrCreateContactByEmail` already maintain) and calling `updateRecord()`
+on a match instead of `createRecord()` - generic across any unique
+property on any object type, not hardcoded to "email" on "contact". This
+also happens to be exactly what makes `latest_utm_source` meaningful: a
+repeat submission now refreshes the existing Contact's latest-touch source
+instead of erroring.
+
+**Also required extending the object-type backfill** (`backfillObjectTypes.ts`):
+the existing mechanism only ever created a whole missing
+`ObjectTypeDefinition` for a pre-existing tenant, never diffed properties
+within a type that already existed - so adding `original_utm_source` to
+`contact`'s seed list would otherwise never reach any tenant that signed up
+before this change. The per-tenant logic was extracted into
+`backfillObjectTypesForTenant` (both for direct testability - the full
+`backfillObjectTypes()` sweep over every tenant in the database is racy to
+test alongside other concurrently-running test files sharing the same dev
+database - and because the original loop had no per-tenant error boundary:
+one tenant's row failing would have silently aborted the backfill for every
+tenant after it in query order).
+
 ## Marketing depth: Lists & campaign attribution
 
 Two independent pieces, both following the codebase's established

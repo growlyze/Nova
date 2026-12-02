@@ -145,6 +145,7 @@ model Tenant {
   customTableRows        CustomTableRow[]
   trackingVisitors       TrackingVisitor[]
   trackingEvents         TrackingEvent[]
+  leadFormViews          LeadFormView[]
 }
 
 /// A tenant-defined, named checklist of capabilities - the customizable
@@ -1287,6 +1288,28 @@ model LeadForm {
   successMessage  String   @default("Thanks - we'll be in touch soon.")
   createdBy       String
   createdAt       DateTime @default(now())
+
+  views LeadFormView[]
+}
+
+/// One row per view/submission of a LeadForm's embedded iframe - same
+/// live-aggregated, never-a-rolling-counter shape as PageView (added
+/// 2026-12-02; forms had zero view/conversion tracking before this - see
+/// docs/ARCHITECTURE.md -> "Form view/conversion tracking").
+model LeadFormView {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  formId      String
+  form        LeadForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  isConversion Boolean @default(false)
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, formId])
 }
 
 /// Public meeting-booking page (/public/book/:tenantSlug/:id) - checks one

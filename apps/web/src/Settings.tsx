@@ -674,7 +674,10 @@ function TeamsSection({ canManage, users }: { canManage: boolean; users: UserDto
   return (
     <div>
       <h3>Teams</h3>
-      <p>Organizational grouping only - teams don't yet change who can see which records.</p>
+      <p>
+        Restrict any record to a team via the "Visibility" field on that record's own detail page - an owner/admin always
+        sees everything regardless.
+      </p>
       {canManage && (
         <form className="inline-form" onSubmit={create}>
           <input placeholder="Team name" value={name} onChange={(e) => setName(e.target.value)} required />

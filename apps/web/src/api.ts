@@ -529,6 +529,14 @@ export interface BookingPageDto {
   createdAt: string;
 }
 
+export interface FormAnalyticsDto {
+  formId: string;
+  totalViews: number;
+  totalSubmissions: number;
+  conversionRate: number;
+  byDay: { day: string; views: number; submissions: number }[];
+}
+
 export interface LeadFormDto {
   id: string;
   name: string;
@@ -890,6 +898,7 @@ export const api = {
   createLeadForm: (data: { name: string; objectType: string; fieldNames: string[]; successMessage?: string }) =>
     request<LeadFormDto>("/lead-forms", { method: "POST", body: JSON.stringify(data) }),
   deleteLeadForm: (formId: string) => request<void>(`/lead-forms/${formId}`, { method: "DELETE" }),
+  getFormAnalytics: (formId: string) => request<FormAnalyticsDto>(`/lead-forms/${formId}/analytics`),
   listBookingPages: () => request<BookingPageDto[]>("/booking-pages"),
   createBookingPage: (data: { name: string; durationMinutes?: number; hostTimezone?: string }) =>
     request<BookingPageDto>("/booking-pages", { method: "POST", body: JSON.stringify(data) }),

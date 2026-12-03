@@ -2,6 +2,39 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-03 - HubSpot-parity pass, part 4: custom theme packaging
+
+Pages can now use a tenant-defined custom theme - name, four colors, and
+a font - stored as an ordinary record (same generic-object-model pattern
+`product` already uses), on top of the existing fixed 4-value `PageTheme`
+enum, which is untouched. `LandingPage` gained one nullable column,
+`customThemeId`, that takes precedence over the enum when set. This is
+the 8th and final item from the original HubSpot-parity audit - all 8
+gaps identified on 2026-12-03 have now shipped.
+
+The interesting part is security, not the feature itself: a custom
+theme's colors/font are, by definition, tenant-authored values reaching a
+public page - exactly what `pageRenderer.ts`'s own trust-boundary comment
+has always said theme CSS deliberately wasn't. Since a tenant can edit
+the underlying record's fields directly through the existing generic
+records API (bypassing anything the builder UI enforces), the real
+safety net had to be render-time, not assignment-time: every render,
+each color is checked against a strict hex-color regex and the font
+against a small hardcoded safelist, field-by-field, falling back to the
+built-in DEFAULT theme's value for just that one field on anything
+invalid - never the whole theme, and never anything resembling `;`, `}`,
+or `url(...)` reaching the `<style>` block. The builder UI only offers
+`<input type="color">` and a closed font `<select>`, so the common path
+already produces output that passes this validation; it exists for the
+direct-API-call case. See docs/ARCHITECTURE.md -> "Custom theme
+packaging" for the full breakdown, including why the DB lookup had to
+move into the route handlers rather than `pageRenderer.ts` itself (kept
+synchronous and DB-free, as it already was).
+
+Two related items remain, raised separately by the user after this
+8-item audit (not part of it): real marketplace installs, and a proper
+help-desk agent workflow. See docs/ROADMAP.md.
+
 ## 2026-12-03 - HubSpot-parity pass, part 3: TikTok Ads connector
 
 Added a TikTok Ads connector alongside the existing Google/Facebook/

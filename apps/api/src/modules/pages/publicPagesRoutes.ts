@@ -3,7 +3,13 @@ import { z } from "zod";
 import { brand } from "@nova/config";
 import { prisma, withTenant } from "@nova/db";
 import { CONDITION_OPERATORS } from "../../lib/conditionMatching.js";
-import { evaluateDynamicContentConditions, getPublishedPageBySlug, listPublishedPageSlugs, recordPageView } from "./pagesService.js";
+import {
+  evaluateDynamicContentConditions,
+  getPublishedPageBySlug,
+  listPublishedPageSlugs,
+  recordPageView,
+  resolveThemeVars,
+} from "./pagesService.js";
 import { renderPageHtml } from "./pageRenderer.js";
 
 const DynamicContentBodySchema = z.object({
@@ -53,8 +59,10 @@ export async function publicPagesRoutes(app: FastifyInstance) {
       }),
     ).catch((err) => app.log.error({ err }, "page view recording failed"));
 
+    const themeVars = await withTenant(tenant.id, (db) => resolveThemeVars(db, tenant.id, page));
+
     reply.type("text/html");
-    return renderPageHtml(page, tenantSlug);
+    return renderPageHtml(page, tenantSlug, undefined, themeVars);
   });
 
   // Backs the inline swap script renderPageHtml appends for pages with at

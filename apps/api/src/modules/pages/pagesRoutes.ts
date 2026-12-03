@@ -7,6 +7,8 @@ import {
   getPage,
   getPageAnalytics,
   listPages,
+  resolveThemeVars,
+  setPageCustomTheme,
   setPageStatus,
   updatePageBlocks,
   updatePageMeta,
@@ -74,6 +76,13 @@ export async function pagesRoutes(app: FastifyInstance) {
     return withTenant(session.tenantId, (db) => updatePageTheme(db, { tenantId: session.tenantId, pageId, theme }));
   });
 
+  app.patch("/pages/:pageId/custom-theme", async (req) => {
+    const session = requireSession(req);
+    const { pageId } = req.params as { pageId: string };
+    const { customThemeId } = z.object({ customThemeId: z.string().nullable() }).parse(req.body);
+    return withTenant(session.tenantId, (db) => setPageCustomTheme(db, { tenantId: session.tenantId, pageId, customThemeId }));
+  });
+
   app.get("/pages/:pageId/analytics", async (req) => {
     const session = requireSession(req);
     const { pageId } = req.params as { pageId: string };
@@ -88,12 +97,21 @@ export async function pagesRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { pageId } = req.params as { pageId: string };
     const body = z
-      .object({ blocks: z.unknown(), theme: z.enum(PAGE_THEMES), metaDescription: z.string().nullable().optional() })
+      .object({
+        blocks: z.unknown(),
+        theme: z.enum(PAGE_THEMES),
+        metaDescription: z.string().nullable().optional(),
+        customThemeId: z.string().nullable().optional(),
+      })
       .parse(req.body);
-    const { page, tenantSlug } = await withTenant(session.tenantId, async (db) => {
+    const { page, tenantSlug, themeVars } = await withTenant(session.tenantId, async (db) => {
       const page = await getPage(db, session.tenantId, pageId);
       const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
-      return { page, tenantSlug: tenant.slug };
+      const themeVars = await resolveThemeVars(db, session.tenantId, {
+        theme: body.theme,
+        customThemeId: body.customThemeId ?? null,
+      });
+      return { page, tenantSlug: tenant.slug, themeVars };
     });
     const html = renderPageHtml(
       {
@@ -103,6 +121,8 @@ export async function pagesRoutes(app: FastifyInstance) {
         theme: body.theme,
       },
       tenantSlug,
+      undefined,
+      themeVars,
     );
     return { html };
   });

@@ -1,10 +1,27 @@
 import { useEffect, useState } from "react";
-import { api, type LandingPageDto, type LeadFormDto, type PageAnalyticsDto, type PageBlockDto, type PageTheme, type VideoDto } from "./api.js";
+import {
+  api,
+  type CrmRecordDto,
+  type LandingPageDto,
+  type LeadFormDto,
+  type PageAnalyticsDto,
+  type PageBlockDto,
+  type PageTheme,
+  type VideoDto,
+} from "./api.js";
 import { useSession } from "./session.js";
 import { BlockList } from "./BlockList.js";
 import { computeSeoRecommendations } from "./seoRecommendations.js";
 
 const PAGE_THEMES: PageTheme[] = ["DEFAULT", "DARK", "BOLD", "MINIMAL"];
+
+// Mirrors pagesService.ts's SAFE_FONT_FAMILIES exactly - a closed list, not
+// free text, so every value this form can ever submit already passes the
+// server's render-time validation (see resolveThemeVars). Same reasoning
+// for color pickers below: <input type="color"> only ever produces a
+// #rrggbb value, so the common path is safe well before the server
+// re-validates it.
+const CUSTOM_THEME_FONTS = ["system-ui, sans-serif", "Georgia, serif", "Helvetica, Arial, sans-serif", "'Courier New', monospace"];
 
 function SeoPanel({
   title,
@@ -37,18 +54,20 @@ function PagePreview({
   blocks,
   theme,
   metaDescription,
+  customThemeId,
 }: {
   pageId: string;
   blocks: PageBlockDto[];
   theme: PageTheme;
   metaDescription: string;
+  customThemeId: string | null;
 }) {
   const [html, setHtml] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     api
-      .previewPage(pageId, blocks, theme, metaDescription || null)
+      .previewPage(pageId, blocks, theme, metaDescription || null, customThemeId)
       .then((res) => {
         if (!cancelled) setHtml(res.html);
       })
@@ -59,7 +78,7 @@ function PagePreview({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageId, JSON.stringify(blocks), theme, metaDescription]);
+  }, [pageId, JSON.stringify(blocks), theme, metaDescription, customThemeId]);
 
   if (!html) return null;
 
@@ -121,9 +140,21 @@ export function Pages() {
   const [blocks, setBlocks] = useState<PageBlockDto[]>([]);
   const [metaDescription, setMetaDescription] = useState("");
   const [theme, setTheme] = useState<PageTheme>("DEFAULT");
+  const [customThemeId, setCustomThemeId] = useState<string | null>(null);
+  const [customThemes, setCustomThemes] = useState<CrmRecordDto[]>([]);
+  const [newThemeName, setNewThemeName] = useState("");
+  const [newThemeBg, setNewThemeBg] = useState("#ffffff");
+  const [newThemeFg, setNewThemeFg] = useState("#1a1a1a");
+  const [newThemeAccent, setNewThemeAccent] = useState("#1a1a1a");
+  const [newThemeAccentFg, setNewThemeAccentFg] = useState("#ffffff");
+  const [newThemeFont, setNewThemeFont] = useState(CUSTOM_THEME_FONTS[0]);
   const [busy, setBusy] = useState(false);
   const [forms, setForms] = useState<LeadFormDto[]>([]);
   const [videos, setVideos] = useState<VideoDto[]>([]);
+
+  async function refreshCustomThemes() {
+    api.listRecords("page_theme").then(setCustomThemes).catch(() => setCustomThemes([]));
+  }
 
   async function refresh() {
     try {
@@ -142,6 +173,7 @@ export function Pages() {
     // contact list.
     api.listLeadForms().then(setForms).catch(() => setForms([]));
     api.listVideos().then(setVideos).catch(() => setVideos([]));
+    refreshCustomThemes();
   }, []);
 
   const selected = pages.find((p) => p.id === selectedId) ?? null;
@@ -151,6 +183,7 @@ export function Pages() {
     setBlocks(page.blocks);
     setMetaDescription(page.metaDescription ?? "");
     setTheme(page.theme);
+    setCustomThemeId(page.customThemeId);
   }
 
   async function saveTheme(next: PageTheme) {
@@ -162,6 +195,37 @@ export function Pages() {
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save theme");
+    }
+  }
+
+  async function saveCustomTheme(next: string | null) {
+    if (!selected) return;
+    setCustomThemeId(next);
+    try {
+      await api.setPageCustomTheme(selected.id, next);
+      await refresh();
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to apply custom theme");
+    }
+  }
+
+  async function createCustomTheme(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await api.createRecord("page_theme", {
+        name: newThemeName,
+        bg_color: newThemeBg,
+        fg_color: newThemeFg,
+        accent_color: newThemeAccent,
+        accent_fg_color: newThemeAccentFg,
+        font_family: newThemeFont,
+      });
+      setNewThemeName("");
+      await refreshCustomThemes();
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create custom theme");
     }
   }
 
@@ -297,6 +361,53 @@ export function Pages() {
             </label>
           </div>
 
+          <fieldset className="custom-themes">
+            <legend>Custom theme</legend>
+            <p>Overrides the built-in theme above when set. Leave on "Built-in theme" to use it instead.</p>
+            <div className="inline-form">
+              <select value={customThemeId ?? ""} onChange={(e) => saveCustomTheme(e.target.value || null)}>
+                <option value="">Built-in theme</option>
+                {customThemes.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {String(t.properties.name ?? t.primaryLabel ?? t.id)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <form onSubmit={createCustomTheme} className="inline-form">
+              <input
+                placeholder="New theme name"
+                value={newThemeName}
+                onChange={(e) => setNewThemeName(e.target.value)}
+                required
+              />
+              <label>
+                Background <input type="color" value={newThemeBg} onChange={(e) => setNewThemeBg(e.target.value)} />
+              </label>
+              <label>
+                Text <input type="color" value={newThemeFg} onChange={(e) => setNewThemeFg(e.target.value)} />
+              </label>
+              <label>
+                Accent <input type="color" value={newThemeAccent} onChange={(e) => setNewThemeAccent(e.target.value)} />
+              </label>
+              <label>
+                Accent text <input type="color" value={newThemeAccentFg} onChange={(e) => setNewThemeAccentFg(e.target.value)} />
+              </label>
+              <label>
+                Font{" "}
+                <select value={newThemeFont} onChange={(e) => setNewThemeFont(e.target.value)}>
+                  {CUSTOM_THEME_FONTS.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit">Save as new custom theme</button>
+            </form>
+          </fieldset>
+
           <SeoPanel title={selected.title} metaDescription={metaDescription} blocks={blocks} />
 
           <div className="page-editor-columns">
@@ -313,7 +424,13 @@ export function Pages() {
               </div>
             </div>
 
-            <PagePreview pageId={selected.id} blocks={blocks} theme={theme} metaDescription={metaDescription} />
+            <PagePreview
+              pageId={selected.id}
+              blocks={blocks}
+              theme={theme}
+              metaDescription={metaDescription}
+              customThemeId={customThemeId}
+            />
           </div>
         </div>
       )}

@@ -169,6 +169,30 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     ],
   },
   {
+    // A reusable, tenant-defined Pages theme beyond the fixed PageTheme enum
+    // (DEFAULT/DARK/BOLD/MINIMAL) - see pagesService.ts's resolveThemeVars
+    // and pageRenderer.ts's THEME_VARS. Stored as an ordinary record so a
+    // tenant can make several and reuse them across pages, same as Product
+    // above. Colors/font here are free TEXT at the storage layer, but the
+    // rendering path (resolveThemeVars) re-validates every field against a
+    // strict format before it ever reaches a public <style> block - this
+    // object type itself is NOT the trust boundary, the render-time
+    // validation is (a tenant could edit these fields directly via the
+    // generic PATCH /records/page_theme/:id route, bypassing anything the
+    // builder UI enforces).
+    name: "page_theme",
+    label: "Page theme",
+    pluralLabel: "Page themes",
+    properties: [
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true },
+      { name: "bg_color", label: "Background color", fieldType: "TEXT" },
+      { name: "fg_color", label: "Text color", fieldType: "TEXT" },
+      { name: "accent_color", label: "Accent color", fieldType: "TEXT" },
+      { name: "accent_fg_color", label: "Accent text color", fieldType: "TEXT" },
+      { name: "font_family", label: "Font", fieldType: "TEXT" },
+    ],
+  },
+  {
     // Quotes and quote_line_item together are the Quotes/CPQ feature - see
     // modules/quotes/quotesService.ts. total_amount is maintained by that
     // service (sum of its line items' line_total), not user-edited

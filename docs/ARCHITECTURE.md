@@ -2549,6 +2549,44 @@ connection doesn't take the whole page down; the page's public slot list
 only 503s if every rotation host is unconnected, matching the single-host
 page's existing behavior.
 
+**Custom theme packaging.** `PageTheme`'s fixed enum (`DEFAULT`/`DARK`/
+`BOLD`/`MINIMAL`) stays exactly as-is - `LandingPage` just gained one
+nullable column, `customThemeId String?`, that takes precedence over it
+when set. A custom theme is an ordinary `page_theme` CrmRecord (name plus
+four colors and a font), the same generic-object-model pattern `product`
+already uses - no new CRUD routes, it rides the existing generic
+`/records/page_theme/:id` endpoints. That reuse is also exactly the
+reason this needed real security work: `pageRenderer.ts`'s own comment has
+always said tenant content reaching a public page is escaped/scheme-
+checked and theme CSS is "never tenant-authored... so it can't widen that
+trust boundary" - a free-text color or font field is precisely tenant-
+authored CSS, and a tenant can edit that CrmRecord's properties directly
+through the generic PATCH route at any time, so no amount of validation
+in the builder UI can be the actual safety net. The real boundary is
+`resolveThemeVars` (`pagesService.ts`), which runs fresh on *every*
+render (never cached, never trusted from a prior check): each of the four
+colors must match `/^#[0-9a-fA-F]{6}$/` exactly or that one field alone
+falls back to `THEME_VARS.DEFAULT`'s value for it - one bad field doesn't
+invalidate the whole theme, and nothing resembling `;`, `}`, or `url(...)`
+can ever reach the `<style>` block; `font_family` must exactly match a
+small hardcoded safelist (the same four fonts the built-in `THEME_VARS`
+already use) or it falls back to `system-ui, sans-serif`. A
+`customThemeId` pointing at a deleted/missing record falls back to
+`THEME_VARS.DEFAULT` entirely, silently - a page must never 500 because
+its theme reference went stale. The builder UI never even offers a path
+that would need this fallback in practice: colors come from
+`<input type="color">` (which cannot produce anything but a valid
+`#rrggbb` value) and the font is a closed `<select>` over that same
+safelist, so a tenant using the UI as intended always produces output
+that already passes server-side validation - the validation exists for
+the direct-API-call case, not because the UI is expected to fail it.
+Because `pageRenderer.ts`'s `renderPageHtml` is deliberately synchronous
+and DB-free, the async custom-theme lookup happens in the route handler
+(`publicPagesRoutes.ts`, `publicAbTestRoutes.ts`, and the authenticated
+preview route) *before* calling it, passed in as an already-resolved CSS
+string - every existing call site that doesn't pass one keeps computing
+`THEME_VARS[theme]` exactly as before, so this is purely additive.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

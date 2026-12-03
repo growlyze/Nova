@@ -7,9 +7,12 @@ import {
   evaluateDynamicContentConditions,
   getPublishedPageBySlug,
   PageSlugConflictError,
+  resolveThemeVars,
+  setPageCustomTheme,
   setPageStatus,
   updatePageBlocks,
 } from "./pagesService.js";
+import { THEME_VARS } from "./pageRenderer.js";
 import { createRecord, ValidationError } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 
@@ -236,6 +239,135 @@ describe.skipIf(!dbAvailable)("pages", () => {
       const published = await getPublishedPageBySlug(db, tenantId, "launch");
       expect(published).not.toBeNull();
       expect(published?.blocks).toEqual([{ type: "heading", text: "We launched" }]);
+    });
+  });
+
+  describe("custom theme packaging", () => {
+    it("resolveThemeVars falls through to the built-in enum when no custom theme is set", async () => {
+      tenantId = await createTestTenant();
+
+      await withTenant(tenantId, async (db) => {
+        const vars = await resolveThemeVars(db, tenantId, { theme: "DARK", customThemeId: null });
+        expect(vars).toBe(THEME_VARS.DARK);
+      });
+    });
+
+    it("resolveThemeVars builds the CSS string from a fully valid custom theme", async () => {
+      tenantId = await createTestTenant();
+
+      await withTenant(tenantId, async (db) => {
+        const themeType = await getObjectTypeByName(db, tenantId, "page_theme");
+        const record = await createRecord(db, {
+          tenantId,
+          objectTypeId: themeType.id,
+          properties: {
+            name: "Brand",
+            bg_color: "#112233",
+            fg_color: "#ffffff",
+            accent_color: "#ff00ff",
+            accent_fg_color: "#000000",
+            font_family: "Georgia, serif",
+          },
+          actorType: "SYSTEM",
+          actorId: "test",
+        });
+
+        const vars = await resolveThemeVars(db, tenantId, { theme: "DEFAULT", customThemeId: record.id });
+        expect(vars).toBe(
+          "--nova-bg:#112233; --nova-fg:#ffffff; --nova-accent:#ff00ff; --nova-accent-fg:#000000; --nova-font:Georgia, serif;",
+        );
+      });
+    });
+
+    it("resolveThemeVars falls back to the DEFAULT value, field-by-field, for a malicious/invalid color", async () => {
+      tenantId = await createTestTenant();
+
+      await withTenant(tenantId, async (db) => {
+        const themeType = await getObjectTypeByName(db, tenantId, "page_theme");
+        const record = await createRecord(db, {
+          tenantId,
+          objectTypeId: themeType.id,
+          properties: {
+            name: "Evil",
+            bg_color: "#112233", // valid - should be used as-is
+            fg_color: "red; } body { background: url(evil) } .x {",
+            accent_color: "#zzzzzz",
+            accent_fg_color: "#fff", // wrong length (3 not 6) - invalid
+            font_family: "system-ui, sans-serif",
+          },
+          actorType: "SYSTEM",
+          actorId: "test",
+        });
+
+        const vars = await resolveThemeVars(db, tenantId, { theme: "DEFAULT", customThemeId: record.id });
+        // Only bg_color (valid) comes from the record - every other invalid
+        // field falls back to THEME_VARS.DEFAULT's own value for that field,
+        // and the malicious fg_color string never reaches the output at all.
+        expect(vars).not.toContain("url(evil)");
+        expect(vars).not.toContain("}");
+        expect(vars).toBe(THEME_VARS.DEFAULT.replace("--nova-bg:#fff;", "--nova-bg:#112233;"));
+      });
+    });
+
+    it("resolveThemeVars falls back to the font safelist default for an invalid font_family", async () => {
+      tenantId = await createTestTenant();
+
+      await withTenant(tenantId, async (db) => {
+        const themeType = await getObjectTypeByName(db, tenantId, "page_theme");
+        const record = await createRecord(db, {
+          tenantId,
+          objectTypeId: themeType.id,
+          properties: {
+            name: "Bad font",
+            bg_color: "#112233",
+            fg_color: "#ffffff",
+            accent_color: "#ff00ff",
+            accent_fg_color: "#000000",
+            font_family: "Comic Sans MS, cursive; } body { color: red } .y {",
+          },
+          actorType: "SYSTEM",
+          actorId: "test",
+        });
+
+        const vars = await resolveThemeVars(db, tenantId, { theme: "DEFAULT", customThemeId: record.id });
+        expect(vars).toContain("--nova-font:system-ui, sans-serif;");
+        expect(vars).not.toContain("cursive");
+      });
+    });
+
+    it("resolveThemeVars falls back to DEFAULT entirely when customThemeId points at nothing", async () => {
+      tenantId = await createTestTenant();
+
+      await withTenant(tenantId, async (db) => {
+        const vars = await resolveThemeVars(db, tenantId, { theme: "DEFAULT", customThemeId: "00000000-0000-0000-0000-000000000000" });
+        expect(vars).toBe(THEME_VARS.DEFAULT);
+      });
+    });
+
+    it("setPageCustomTheme assigns a real theme and rejects a nonexistent one", async () => {
+      tenantId = await createTestTenant();
+
+      await withTenant(tenantId, async (db) => {
+        const page = await createPage(db, { tenantId, slug: "themed", title: "Themed", actorType: "USER", actorId: "test" });
+        const themeType = await getObjectTypeByName(db, tenantId, "page_theme");
+        const record = await createRecord(db, {
+          tenantId,
+          objectTypeId: themeType.id,
+          properties: { name: "Brand" },
+          actorType: "SYSTEM",
+          actorId: "test",
+        });
+
+        const updated = await setPageCustomTheme(db, { tenantId, pageId: page.id, customThemeId: record.id });
+        expect(updated.customThemeId).toBe(record.id);
+
+        const cleared = await setPageCustomTheme(db, { tenantId, pageId: page.id, customThemeId: null });
+        expect(cleared.customThemeId).toBeNull();
+
+        await expect(
+          setPageCustomTheme(db, { tenantId, pageId: page.id, customThemeId: "00000000-0000-0000-0000-000000000000" }),
+        ).rejects.toThrow(ValidationError);
+      });
     });
   });
 });

@@ -631,6 +631,13 @@ model LandingPage {
   metaDescription String?     // <meta name="description"> - SEO basics, see pageRenderer.ts
   status    LandingPageStatus @default(DRAFT)
   theme     PageTheme         @default(DEFAULT)
+  // References a "page_theme" CrmRecord (see seedDefaults.ts) - takes
+  // precedence over `theme` above when set. Nullable id, not a Prisma
+  // relation: the generic object model has no typed FK target, same reason
+  // other CrmRecord references elsewhere in this schema are plain String
+  // ids. See pagesService.ts's resolveThemeVars for how this is validated
+  // at render time - this column itself is not the trust boundary.
+  customThemeId String?
   blocks    Json              @default("[]") // ordered array of {type, ...props}
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt

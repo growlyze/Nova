@@ -489,14 +489,13 @@ part of that explicit list.
 ## Next (in rough priority order)
 
 -1. **HubSpot-parity pass** - ran an explicit audit against HubSpot's
-   current feature set (2026-12-03); 8 real gaps found, 5 landed so far
-   (see `docs/CHANGELOG.md` 2026-12-03 entries and `docs/ARCHITECTURE.md`
-   -> "HubSpot-parity pass: quotes, CMS depth, surveys", "Round-robin
-   meeting assignment", and "Ad platform integrations (scaffolded)" for
-   the TikTok connector - all shipped). Still pending:
-   - **Custom theme packaging** - `PageTheme` is a fixed 4-value enum
-     (DEFAULT/DARK/BOLD/MINIMAL); true tenant-defined reusable themes need
-     real schema work beyond that enum.
+   current feature set (2026-12-03); all 8 real gaps identified from that
+   audit have now shipped (see `docs/CHANGELOG.md` 2026-12-03 entries and
+   `docs/ARCHITECTURE.md` -> "HubSpot-parity pass: quotes, CMS depth,
+   surveys", "Round-robin meeting assignment", "Ad platform integrations
+   (scaffolded)" for the TikTok connector, and "Custom theme packaging").
+   Two related, separately-queued items remain (raised by the user after
+   the original 8-item audit, not part of it):
    - **Real Marketplace app installs** - `Marketplace.tsx` is browse-only
      today; needs an actual install/connect flow, not just a listing.
    - **A proper help-desk agent workflow** - queues, assignment rules,

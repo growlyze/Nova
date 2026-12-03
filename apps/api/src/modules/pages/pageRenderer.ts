@@ -17,7 +17,7 @@ import { escapeHtml, safeUrl } from "../../lib/html.js";
  * so it can't widen that trust boundary.
  */
 
-const THEME_VARS: Record<PageTheme, string> = {
+export const THEME_VARS: Record<PageTheme, string> = {
   DEFAULT: "--nova-bg:#fff; --nova-fg:#1a1a1a; --nova-accent:#1a1a1a; --nova-accent-fg:#fff; --nova-font:system-ui, sans-serif;",
   DARK: "--nova-bg:#13151a; --nova-fg:#e8e8ec; --nova-accent:#6ea8fe; --nova-accent-fg:#0b0d12; --nova-font:system-ui, sans-serif;",
   BOLD: "--nova-bg:#fff; --nova-fg:#1a1a1a; --nova-accent:#ff4d2d; --nova-accent-fg:#fff; --nova-font:Georgia, serif;",
@@ -166,6 +166,14 @@ export function renderPageHtml(
   page: { title: string; blocks: unknown; metaDescription?: string | null; theme?: PageTheme },
   tenantSlug: string,
   extraCta?: { text: string; href: string },
+  // Pre-resolved by the caller (pagesService.ts's resolveThemeVars) when a
+  // page has a custom theme - that lookup is async/DB-dependent, which this
+  // function deliberately is not, so the resolution happens in the route
+  // handler and the already-validated CSS string is just passed through
+  // here. Falls back to the built-in enum lookup when omitted, so every
+  // existing caller (pagesRoutes.ts preview, pageRenderer.test.ts) keeps
+  // working unchanged.
+  themeVarsOverride?: string,
 ): string {
   const { html: body, dynamicBlocks } = renderBlocksToHtmlWithDynamic(page.blocks, tenantSlug);
   const dynamicScript = renderDynamicContentScript(tenantSlug, dynamicBlocks);
@@ -178,7 +186,7 @@ export function renderPageHtml(
   const metaDescriptionHtml = page.metaDescription
     ? `\n<meta name="description" content="${escapeHtml(page.metaDescription)}" />`
     : "";
-  const themeVars = THEME_VARS[page.theme ?? "DEFAULT"];
+  const themeVars = themeVarsOverride ?? THEME_VARS[page.theme ?? "DEFAULT"];
 
   return `<!doctype html>
 <html lang="en">

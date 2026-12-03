@@ -699,6 +699,21 @@ button.hub-nav-tab:hover {
   padding: 0 0.3rem;
 }
 
+.custom-themes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.custom-themes legend {
+  font-weight: 600;
+  padding: 0 0.3rem;
+}
+
 .association-list {
   list-style: none;
   padding: 0;

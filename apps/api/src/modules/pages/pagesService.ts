@@ -4,6 +4,8 @@ import { brand } from "@nova/config";
 import { recordAudit } from "../audit/auditService.js";
 import { ValidationError } from "../records/recordsService.js";
 import { CONDITION_OPERATORS, matchesCondition, type FilterCondition } from "../../lib/conditionMatching.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { THEME_VARS } from "./pageRenderer.js";
 
 export class PageSlugConflictError extends Error {}
 
@@ -173,6 +175,98 @@ export async function updatePageTheme(
     data: { theme: params.theme },
   });
   return withPublicUrl(db, params.tenantId, updated);
+}
+
+/**
+ * Assigns (or clears) a tenant-defined custom theme - the authenticated
+ * builder path, so unlike resolveThemeVars below this fails loudly on a
+ * bad id (a tenant picking a theme that doesn't exist is a mistake worth
+ * surfacing immediately, not silently swallowing).
+ */
+export async function setPageCustomTheme(
+  db: TenantDb,
+  params: { tenantId: string; pageId: string; customThemeId: string | null },
+) {
+  await db.landingPage.findFirstOrThrow({ where: { id: params.pageId, tenantId: params.tenantId } });
+
+  if (params.customThemeId !== null) {
+    const themeType = await getObjectTypeByName(db, params.tenantId, "page_theme");
+    const theme = await db.crmRecord.findFirst({
+      where: { id: params.customThemeId, tenantId: params.tenantId, objectTypeId: themeType.id },
+    });
+    if (!theme) {
+      throw new ValidationError("That custom theme does not exist.");
+    }
+  }
+
+  const updated = await db.landingPage.update({
+    where: { id: params.pageId },
+    data: { customThemeId: params.customThemeId },
+  });
+  return withPublicUrl(db, params.tenantId, updated);
+}
+
+const SAFE_HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+const SAFE_FONT_FAMILIES = ["system-ui, sans-serif", "Georgia, serif", "Helvetica, Arial, sans-serif", "'Courier New', monospace"];
+
+/**
+ * Builds the CSS custom-properties string renderPageHtml inlines into a
+ * public page's <style> block. THEME_VARS's enum-keyed entries are
+ * hardcoded strings a developer wrote, so they're safe by construction;
+ * a tenant-defined "page_theme" CrmRecord is NOT - its fields are stored
+ * as free TEXT and can be edited directly via the generic
+ * PATCH /records/page_theme/:id route at any time, bypassing whatever the
+ * builder UI enforces. That makes THIS function, run fresh on every
+ * render, the actual trust boundary - not the object type, not the
+ * assignment-time check in setPageCustomTheme above. Every field is
+ * validated independently and falls back to that one field's DEFAULT
+ * value rather than rejecting the whole theme, so one bad/edited field
+ * doesn't take down an otherwise-fine theme. Never throws - a page must
+ * never 500 because its theme reference went stale or was deleted.
+ */
+export async function resolveThemeVars(
+  db: TenantDb,
+  tenantId: string,
+  page: { theme: PageTheme; customThemeId: string | null },
+): Promise<string> {
+  const fallback = THEME_VARS[page.theme ?? "DEFAULT"];
+  if (!page.customThemeId) return fallback;
+
+  try {
+    const themeType = await getObjectTypeByName(db, tenantId, "page_theme");
+    const record = await db.crmRecord.findFirst({
+      where: { id: page.customThemeId, tenantId, objectTypeId: themeType.id },
+    });
+    if (!record) return fallback;
+
+    const props = (record.properties ?? {}) as Record<string, unknown>;
+    const defaults = THEME_VARS.DEFAULT;
+    const defaultParts = Object.fromEntries(
+      defaults
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const [key, ...rest] = part.split(":");
+          return [key.trim(), rest.join(":").trim()];
+        }),
+    );
+
+    const safeColor = (value: unknown, fallbackVar: string): string =>
+      typeof value === "string" && SAFE_HEX_COLOR.test(value) ? value : defaultParts[fallbackVar];
+    const safeFont = (value: unknown): string =>
+      typeof value === "string" && SAFE_FONT_FAMILIES.includes(value) ? value : "system-ui, sans-serif";
+
+    const bg = safeColor(props.bg_color, "--nova-bg");
+    const fg = safeColor(props.fg_color, "--nova-fg");
+    const accent = safeColor(props.accent_color, "--nova-accent");
+    const accentFg = safeColor(props.accent_fg_color, "--nova-accent-fg");
+    const font = safeFont(props.font_family);
+
+    return `--nova-bg:${bg}; --nova-fg:${fg}; --nova-accent:${accent}; --nova-accent-fg:${accentFg}; --nova-font:${font};`;
+  } catch {
+    return fallback;
+  }
 }
 
 /**

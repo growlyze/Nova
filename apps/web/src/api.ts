@@ -230,6 +230,11 @@ export interface LandingPageDto {
   metaDescription: string | null;
   status: "DRAFT" | "PUBLISHED";
   theme: PageTheme;
+  // Non-null means a tenant-defined "page_theme" record (see
+  // seedDefaults.ts) takes precedence over `theme` above - resolved and
+  // validated at render time (pagesService.ts's resolveThemeVars), not
+  // trusted as-is. Use api.listRecords("page_theme") to fetch the catalog.
+  customThemeId: string | null;
   blocks: PageBlockDto[];
   publicUrl: string;
   createdAt: string;
@@ -1023,10 +1028,12 @@ export const api = {
     request<LandingPageDto>(`/pages/${pageId}/meta`, { method: "PATCH", body: JSON.stringify({ metaDescription }) }),
   updatePageTheme: (pageId: string, theme: PageTheme) =>
     request<LandingPageDto>(`/pages/${pageId}/theme`, { method: "PATCH", body: JSON.stringify({ theme }) }),
-  previewPage: (pageId: string, blocks: PageBlockDto[], theme: PageTheme, metaDescription: string | null) =>
+  setPageCustomTheme: (pageId: string, customThemeId: string | null) =>
+    request<LandingPageDto>(`/pages/${pageId}/custom-theme`, { method: "PATCH", body: JSON.stringify({ customThemeId }) }),
+  previewPage: (pageId: string, blocks: PageBlockDto[], theme: PageTheme, metaDescription: string | null, customThemeId?: string | null) =>
     request<{ html: string }>(`/pages/${pageId}/preview`, {
       method: "POST",
-      body: JSON.stringify({ blocks, theme, metaDescription }),
+      body: JSON.stringify({ blocks, theme, metaDescription, customThemeId }),
     }),
   listAbTests: () => request<AbTestDto[]>("/ab-tests"),
   createAbTest: (data: {

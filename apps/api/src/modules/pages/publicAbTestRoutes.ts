@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { brand } from "@nova/config";
 import { withTenant } from "@nova/db";
 import { getPublicAbTest, pickAbTestVariant, recordAbTestConversion } from "./abTestsService.js";
+import { resolveThemeVars } from "./pagesService.js";
 import { renderPageHtml } from "./pageRenderer.js";
 
 /**
@@ -15,23 +16,31 @@ export async function publicAbTestRoutes(app: FastifyInstance) {
     const result = await getPublicAbTest(tenantSlug, testSlug);
     if (!result) return reply.code(404).send("Not found");
 
-    const { variant, pageId } = await withTenant(result.tenantId, (db) =>
-      pickAbTestVariant(db, { tenantId: result.tenantId, test: result.test }),
-    );
+    const { variant, pageId, themeVars } = await withTenant(result.tenantId, async (db) => {
+      const picked = await pickAbTestVariant(db, { tenantId: result.tenantId, test: result.test });
+      const page = picked.variant === "a" ? result.test.variantAPage : result.test.variantBPage;
+      const themeVars = await resolveThemeVars(db, result.tenantId, page);
+      return { ...picked, themeVars };
+    });
     const page = variant === "a" ? result.test.variantAPage : result.test.variantBPage;
 
     reply.type("text/html");
-    return renderPageHtml(page, tenantSlug, {
-      text: result.test.ctaText,
-      // Absolute URL, not a relative path - renderPageHtml passes this
-      // through safeUrl() (lib/html.ts), which only recognizes fully-
-      // qualified http(s) URLs and silently falls back to "#" for
-      // anything else (correct for tenant-authored button hrefs, but
-      // this one is server-built and needs to actually work). Caught
-      // live-verifying this feature: the button rendered as "#" before
-      // this fix.
-      href: `${brand.url}/public/ab/${encodeURIComponent(tenantSlug)}/${encodeURIComponent(testSlug)}/convert?variant=${variant}&page=${encodeURIComponent(pageId)}`,
-    });
+    return renderPageHtml(
+      page,
+      tenantSlug,
+      {
+        text: result.test.ctaText,
+        // Absolute URL, not a relative path - renderPageHtml passes this
+        // through safeUrl() (lib/html.ts), which only recognizes fully-
+        // qualified http(s) URLs and silently falls back to "#" for
+        // anything else (correct for tenant-authored button hrefs, but
+        // this one is server-built and needs to actually work). Caught
+        // live-verifying this feature: the button rendered as "#" before
+        // this fix.
+        href: `${brand.url}/public/ab/${encodeURIComponent(tenantSlug)}/${encodeURIComponent(testSlug)}/convert?variant=${variant}&page=${encodeURIComponent(pageId)}`,
+      },
+      themeVars,
+    );
   });
 
   app.get("/public/ab/:tenantSlug/:testSlug/convert", async (req, reply) => {

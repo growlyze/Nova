@@ -1583,6 +1583,24 @@ button.workflow-action-tile:hover {
   color: var(--color-text-muted);
 }
 
+/* Workflow creation wizard (added 2026-12-04) - the step indicator above
+   each panel, and the selected-state highlight on a trigger-event tile
+   (same emphasis treatment as .workflow-node-drag-over, since both mean
+   "this is the one currently chosen"). */
+.workflow-wizard-step {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+button.workflow-action-tile-selected {
+  border-color: #2a5db0;
+  box-shadow: 0 0 0 2px rgba(42, 93, 176, 0.25);
+}
+
 .workflow-scope-label {
   display: flex;
   align-items: center;

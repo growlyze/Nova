@@ -2,6 +2,26 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-04 - Workflow creation wizard
+
+Closed another HubSpot-parity gap: creating a new workflow was one cramped
+inline form (name + trigger object + trigger event + a free-text property
+filter, all at once) even though the existing action-building canvas
+already handled adding actions step-by-step.
+
+- `Workflows.tsx`'s "New workflow" form is now a 3-step wizard behind a
+  "+ Create workflow" button: name -> trigger (icon-tile grid for the
+  event, reusing `WorkflowBuilder.tsx`'s own tile-picker styling, plus an
+  object-type dropdown) -> review and create.
+- The "property changes" trigger's filter is now a real dropdown of the
+  chosen object type's actual properties, replacing a guessable free-text
+  input.
+- No backend changes - the wizard stages choices in local state and still
+  makes a single `api.createWorkflow(...)` call at the end, the same
+  request shape the old form already sent.
+- Frontend-only: `@nova/web` build clean, full `@nova/api` suite still
+  109/109 passing (zero regressions, no new backend tests needed).
+
 ## 2026-12-04 - Target accounts (ABM)
 
 Closed another HubSpot-parity gap: there was no way to mark a company as a

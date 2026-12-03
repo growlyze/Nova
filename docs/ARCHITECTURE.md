@@ -2432,6 +2432,29 @@ types, edited one in place (position preserved), renamed the workflow
 inline, and activated it - via the real UI with Puppeteer screenshots, not
 just the API.
 
+## Workflow creation wizard
+
+Added 2026-12-04, closing a HubSpot-parity gap: the builder above already
+handled *adding actions* to an existing workflow step-by-step, but
+*creating* a new workflow in the first place was still one cramped inline
+form on the Workflows list page - name, trigger object, trigger event, and
+a free-text property-name filter, all filled in at once before a single
+submit.
+
+`Workflows.tsx`'s "New workflow" form is now a 3-step wizard (name ->
+trigger -> review/create) behind a "+ Create workflow" button, mirroring
+`WorkflowBuilder.tsx`'s own "icon-tile-grid, then a focused follow-up"
+feel for picking the trigger event (reusing its `workflow-action-tile`/
+`workflow-action-picker` classes) so creating a workflow and adding its
+steps feel like the same system rather than two different ones. The
+property-changed trigger's filter is now a real `<select>` of the chosen
+object type's actual properties instead of a guessable free-text input.
+
+No backend changes: the wizard only stages the name/trigger choices in
+local component state across its three steps and still makes exactly one
+`api.createWorkflow(...)` call at the end, on the existing endpoint -
+same request shape the old single form already sent.
+
 ## Per-recipient document/video tracking
 
 Added 2026-12-02, closing the one gap left as "would need a redesign, not

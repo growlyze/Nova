@@ -5,8 +5,12 @@ import type { AdPlatform } from "@prisma/client";
 /** Public, stable, well-documented OAuth endpoints for each platform -
  * correct standard URLs, not placeholders. What's missing is the
  * CLIENT_ID/CLIENT_SECRET of a real registered developer app for each,
- * which this project doesn't have - see lib/externalOAuth.ts. */
-export const AD_PROVIDERS: Record<AdPlatform, OAuthProviderConfig> = {
+ * which this project doesn't have - see lib/externalOAuth.ts. TikTok Ads
+ * is NOT listed here - its OAuth wire format doesn't fit this generic
+ * shape (different param names, JSON body, wrapped response) and has its
+ * own implementation in tiktokAdsOAuth.ts, branched on in
+ * adAccountsService.ts instead. */
+export const AD_PROVIDERS: Record<Exclude<AdPlatform, "TIKTOK_ADS">, OAuthProviderConfig> = {
   GOOGLE_ADS: {
     key: "google_ads",
     authUrl: "https://accounts.google.com/o/oauth2/v2/auth",

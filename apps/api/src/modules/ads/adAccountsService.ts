@@ -4,30 +4,46 @@ import { recordAudit } from "../audit/auditService.js";
 import { encryptSecret } from "../../lib/crypto.js";
 import { buildAuthUrl, exchangeCodeForTokens, verifyConnectState } from "../../lib/externalOAuth.js";
 import { AD_PROVIDERS } from "./adProviders.js";
+import { buildTikTokAuthUrl, exchangeTikTokCode, verifyTikTokConnectState } from "./tiktokAdsOAuth.js";
 
 export { verifyConnectState as verifyAdConnectState };
 export { AD_PROVIDERS };
 
+/**
+ * TikTok doesn't go through the generic AD_PROVIDERS/externalOAuth.ts
+ * flow at all - see tiktokAdsOAuth.ts for why its wire format doesn't fit
+ * that shape. Every function below branches on platform === "TIKTOK_ADS"
+ * first; the generic path handles the other three unchanged.
+ */
+
 export function getAdAuthUrl(platform: AdPlatform, params: { tenantId: string; userId: string }): string {
+  if (platform === "TIKTOK_ADS") return buildTikTokAuthUrl(params);
   return buildAuthUrl(AD_PROVIDERS[platform], params);
+}
+
+export function verifyAdConnectStateForPlatform(platform: AdPlatform, state: string): { tenantId: string; userId: string } {
+  if (platform === "TIKTOK_ADS") return verifyTikTokConnectState(state);
+  return verifyConnectState(AD_PROVIDERS[platform], state);
 }
 
 /**
  * Same encrypted-token-storage/upsert shape as calendarService.ts's
- * handleOAuthCallback, generalized across three ad platforms via
- * AD_PROVIDERS instead of one hardcoded provider. `externalAccountId`
- * here is left blank at connect time - which ad ACCOUNT (as opposed to
- * which platform) to sync is a separate "pick an account from this
- * list" step every one of these platforms requires post-OAuth, not yet
- * built (tracked alongside this scaffold's other credential-boundary
- * gaps).
+ * handleOAuthCallback, generalized across four ad platforms - three via
+ * AD_PROVIDERS/externalOAuth.ts's generic flow, TikTok via its own
+ * exchangeTikTokCode (see tiktokAdsOAuth.ts). `externalAccountId` here is
+ * left blank at connect time - which ad ACCOUNT (as opposed to which
+ * platform) to sync is a separate "pick an account from this list" step
+ * every one of these platforms requires post-OAuth, not yet built
+ * (tracked alongside this scaffold's other credential-boundary gaps).
  */
 export async function handleAdOAuthCallback(
   db: TenantDb,
   params: { tenantId: string; userId: string; platform: AdPlatform; code: string },
 ) {
-  const provider = AD_PROVIDERS[params.platform];
-  const tokens = await exchangeCodeForTokens(provider, params.code);
+  const tokens =
+    params.platform === "TIKTOK_ADS"
+      ? await exchangeTikTokCode(params.code)
+      : await exchangeCodeForTokens(AD_PROVIDERS[params.platform], params.code);
 
   const connection = await db.adAccountConnection.upsert({
     where: { tenantId_platform: { tenantId: params.tenantId, platform: params.platform } },

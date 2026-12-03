@@ -37,6 +37,7 @@ const PUBLIC_ROUTES = new Set([
   "/integrations/google_ads/callback",
   "/integrations/facebook_ads/callback",
   "/integrations/linkedin_ads/callback",
+  "/integrations/tiktok_ads/callback",
   "/integrations/facebook_social/callback",
   "/integrations/linkedin_social/callback",
   "/integrations/twitter_social/callback",

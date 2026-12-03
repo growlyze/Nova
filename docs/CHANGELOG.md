@@ -2,6 +2,28 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-03 - HubSpot-parity pass, part 3: TikTok Ads connector
+
+Added a TikTok Ads connector alongside the existing Google/Facebook/
+LinkedIn Ads ones - but NOT through the same generic OAuth plumbing those
+three share, because TikTok's Marketing API OAuth genuinely doesn't speak
+the same wire format (different param names, a JSON token request instead
+of form-urlencoded, a wrapped response). Building it on the shared path
+unchanged would have compiled fine and looked identical to the other
+three while silently being broken against the real API. Gave it its own
+small, correct implementation instead (`modules/ads/tiktokAdsOAuth.ts`),
+branched into the shared connect/disconnect/storage code at exactly the
+two points where the wire format actually differs. One migration: adding
+`TIKTOK_ADS` to the `AdPlatform` enum. Same posture as the other three -
+real OAuth code, blocked on the user's own TikTok developer app
+credentials, not on anything in this codebase. See docs/ARCHITECTURE.md
+-> "Ad platform integrations (scaffolded)" for the full wire-format
+breakdown.
+
+Still pending from the same 8-item list: custom theme packaging, real
+marketplace installs, and a proper help-desk agent workflow. See
+docs/ROADMAP.md.
+
 ## 2026-12-03 - HubSpot-parity pass, part 2: round-robin meeting assignment
 
 Booking pages can now rotate bookings across a team instead of always

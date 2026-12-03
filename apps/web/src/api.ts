@@ -238,7 +238,7 @@ export interface LandingPageDto {
 
 export type CalendarStatusDto = { connected: false } | { connected: true; googleEmail: string; connectedAt: string };
 
-export type AdPlatform = "GOOGLE_ADS" | "FACEBOOK_ADS" | "LINKEDIN_ADS";
+export type AdPlatform = "GOOGLE_ADS" | "FACEBOOK_ADS" | "LINKEDIN_ADS" | "TIKTOK_ADS";
 export type SocialPlatform = "FACEBOOK" | "LINKEDIN" | "TWITTER";
 
 export interface AdConnectionDto {

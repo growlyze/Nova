@@ -489,14 +489,11 @@ part of that explicit list.
 ## Next (in rough priority order)
 
 -1. **HubSpot-parity pass** - ran an explicit audit against HubSpot's
-   current feature set (2026-12-03); 8 real gaps found, 4 landed so far
+   current feature set (2026-12-03); 8 real gaps found, 5 landed so far
    (see `docs/CHANGELOG.md` 2026-12-03 entries and `docs/ARCHITECTURE.md`
-   -> "HubSpot-parity pass: quotes, CMS depth, surveys", which also covers
-   round-robin meeting assignment - shipped). Still pending:
-   - **TikTok Ads connector** - `AdPlatform` enum only has
-     GOOGLE_ADS/FACEBOOK_ADS/LINKEDIN_ADS; needs a migration plus a real
-     `AD_PROVIDERS` entry (OAuth endpoints are easy, blocked on the user's
-     own TikTok developer app credentials same as the existing three).
+   -> "HubSpot-parity pass: quotes, CMS depth, surveys", "Round-robin
+   meeting assignment", and "Ad platform integrations (scaffolded)" for
+   the TikTok connector - all shipped). Still pending:
    - **Custom theme packaging** - `PageTheme` is a fixed 4-value enum
      (DEFAULT/DARK/BOLD/MINIMAL); true tenant-defined reusable themes need
      real schema work beyond that enum.

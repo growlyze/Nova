@@ -44,6 +44,10 @@ export const env = {
   googleAds: { clientId: process.env.GOOGLE_ADS_CLIENT_ID ?? "", clientSecret: process.env.GOOGLE_ADS_CLIENT_SECRET ?? "" },
   facebookAds: { clientId: process.env.FACEBOOK_ADS_CLIENT_ID ?? "", clientSecret: process.env.FACEBOOK_ADS_CLIENT_SECRET ?? "" },
   linkedinAds: { clientId: process.env.LINKEDIN_ADS_CLIENT_ID ?? "", clientSecret: process.env.LINKEDIN_ADS_CLIENT_SECRET ?? "" },
+  // TikTok's own docs call these "App ID"/"App Secret" - kept as
+  // clientId/clientSecret here for naming consistency with the other
+  // three providers (see modules/ads/tiktokAdsOAuth.ts).
+  tiktokAds: { clientId: process.env.TIKTOK_ADS_CLIENT_ID ?? "", clientSecret: process.env.TIKTOK_ADS_CLIENT_SECRET ?? "" },
   facebookSocial: { clientId: process.env.FACEBOOK_SOCIAL_CLIENT_ID ?? "", clientSecret: process.env.FACEBOOK_SOCIAL_CLIENT_SECRET ?? "" },
   linkedinSocial: { clientId: process.env.LINKEDIN_SOCIAL_CLIENT_ID ?? "", clientSecret: process.env.LINKEDIN_SOCIAL_CLIENT_SECRET ?? "" },
   twitter: { clientId: process.env.TWITTER_CLIENT_ID ?? "", clientSecret: process.env.TWITTER_CLIENT_SECRET ?? "" },

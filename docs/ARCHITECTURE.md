@@ -314,6 +314,38 @@ credentials: connection list starts empty, a connect attempt returns a
 clean 412 naming exactly which env vars are missing (not a crash or an
 opaque 500).
 
+**TikTok Ads (added 2026-12-03) deliberately does NOT go through
+`lib/externalOAuth.ts`/`modules/ads/adProviders.ts` at all.** That generic
+flow hardcodes standard OAuth2 wire format - `client_id`/`code` query
+params, a form-urlencoded token POST, and a flat `{access_token: ...}`
+JSON response. TikTok's Marketing API OAuth uses none of that: the
+authorize URL takes `app_id` (TikTok's own term for its client id) and no
+`scope`/`response_type`, the redirect back carries the code as `auth_code`
+rather than `code`, the token exchange is a JSON POST body shaped
+`{app_id, secret, auth_code}`, and the response wraps the real payload
+under `.data` (`{code, message, data: {access_token, advertiser_ids}}`).
+Reusing the generic helpers unchanged would have produced something that
+compiles and looks identical to the other three connectors but is
+actually broken the instant it hits a real TikTok endpoint - sending
+`client_id=` where TikTok expects `app_id=`, and failing to find
+`access_token` at the top level of the response. `modules/ads/
+tiktokAdsOAuth.ts` is a small, dedicated implementation of the same
+signed-state-JWT + encrypted-token-storage pattern, correct for TikTok's
+actual wire format; `adAccountsService.ts`'s `getAdAuthUrl`/
+`handleAdOAuthCallback` branch on `platform === "TIKTOK_ADS"` to use it
+instead of the generic path, and `publicAdCallbackRoutes.ts` registers
+TikTok's callback route separately (reading `auth_code`, not `code`) since
+forcing it through the one-route-per-`AD_PROVIDERS`-entry loop would have
+meant either breaking that loop's assumption for the other three or
+silently reading the wrong query param for TikTok. Everything else
+(`AdAccountConnection` storage, the connect/disconnect/sync routes, the
+412-on-unconfigured contract) is identical across all four platforms -
+only the OAuth wire format itself needed special-casing. TikTok Marketing
+API access tokens are also long-lived with no refresh-token/expiry in the
+same sense as the other three, so `expiresAt`/`refreshTokenEnc` are simply
+left unset for this provider - the existing nullable columns already
+accommodate that.
+
 ## Social media scheduling (scaffolded)
 
 Same scaffold posture as ad platforms above, for Facebook/LinkedIn/X post

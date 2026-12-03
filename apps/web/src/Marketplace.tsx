@@ -197,6 +197,7 @@ function AdPlatformCards() {
     { platform: "GOOGLE_ADS", name: "Google Ads", description: "Pull campaign spend, clicks, and conversions into Nova's campaign records." },
     { platform: "FACEBOOK_ADS", name: "Facebook Ads", description: "Same campaign attribution data, from your Meta ad account." },
     { platform: "LINKEDIN_ADS", name: "LinkedIn Ads", description: "Same, for B2B campaigns running on LinkedIn." },
+    { platform: "TIKTOK_ADS", name: "TikTok Ads", description: "Pull campaign spend, clicks, and conversions into Nova's campaign records, from your TikTok ad account." },
   ];
 
   return (

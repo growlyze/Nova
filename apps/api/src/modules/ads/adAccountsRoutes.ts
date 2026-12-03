@@ -4,7 +4,7 @@ import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
 import { disconnectAdAccount, getAdAuthUrl, listAdAccountConnections, syncAdCampaignData } from "./adAccountsService.js";
 
-const PlatformEnum = z.enum(["GOOGLE_ADS", "FACEBOOK_ADS", "LINKEDIN_ADS"]);
+const PlatformEnum = z.enum(["GOOGLE_ADS", "FACEBOOK_ADS", "LINKEDIN_ADS", "TIKTOK_ADS"]);
 
 export async function adAccountsRoutes(app: FastifyInstance) {
   app.get("/integrations/ads/connections", async (req) => {

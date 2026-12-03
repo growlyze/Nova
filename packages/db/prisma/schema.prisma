@@ -757,6 +757,7 @@ enum AdPlatform {
   GOOGLE_ADS
   FACEBOOK_ADS
   LINKEDIN_ADS
+  TIKTOK_ADS
 }
 
 model AdAccountConnection {

@@ -12,7 +12,15 @@ import {
 } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
-const ACTION_TYPES = ["update_property", "create_record", "create_association", "send_email", "call_webhook", "run_code"] as const;
+const ACTION_TYPES = [
+  "update_property",
+  "create_record",
+  "create_association",
+  "send_email",
+  "call_webhook",
+  "run_code",
+  "send_slack_message",
+] as const;
 type ActionType = (typeof ACTION_TYPES)[number];
 
 const ACTION_META: Record<ActionType, { label: string; icon: string; description: string }> = {
@@ -22,6 +30,11 @@ const ACTION_META: Record<ActionType, { label: string; icon: string; description
   send_email: { label: "Send an email", icon: "✉️", description: "Send an email, with {{property}} placeholders filled from this record." },
   call_webhook: { label: "Call a webhook", icon: "\u{1F310}", description: "POST this record's data to an external URL." },
   run_code: { label: "Run custom code", icon: "\u{1F4BB}", description: "Run a small sandboxed script against this record's properties." },
+  send_slack_message: {
+    label: "Send a Slack message",
+    icon: "\u{1F4AC}",
+    description: "Post a message, with {{property}} placeholders filled from this record, to your connected Slack channel.",
+  },
 };
 
 const TRIGGER_EVENT_LABELS: Record<string, string> = {
@@ -44,6 +57,8 @@ function describeConfig(actionType: string, config: Record<string, unknown>): st
       return `POST to ${config.url}`;
     case "run_code":
       return "Run custom code";
+    case "send_slack_message":
+      return `Slack: "${config.template}"`;
     default:
       return actionType;
   }
@@ -353,6 +368,7 @@ function ActionEditorPanel({
   const [emailBody, setEmailBody] = useState(String(existingConfig.body ?? ""));
   const [webhookUrl, setWebhookUrl] = useState(String(existingConfig.url ?? ""));
   const [code, setCode] = useState(String(existingConfig.code ?? ""));
+  const [slackTemplate, setSlackTemplate] = useState(String(existingConfig.template ?? ""));
 
   const [useCondition, setUseCondition] = useState(!!existing?.condition);
   const [condProperty, setCondProperty] = useState(existing?.condition?.property ?? "");
@@ -391,6 +407,8 @@ function ActionEditorPanel({
         return { url: webhookUrl };
       case "run_code":
         return { code };
+      case "send_slack_message":
+        return { template: slackTemplate };
     }
   }
 
@@ -409,6 +427,8 @@ function ActionEditorPanel({
         return !!webhookUrl.trim();
       case "run_code":
         return !!code.trim();
+      case "send_slack_message":
+        return !!slackTemplate.trim();
     }
   }
 
@@ -543,6 +563,21 @@ function ActionEditorPanel({
             value={code}
             onChange={(e) => setCode(e.target.value)}
             rows={4}
+            className="embed-snippet"
+          />
+        </div>
+      )}
+
+      {pickedType === "send_slack_message" && (
+        <div>
+          <p className="nova-hint">
+            Posts to your connected Slack channel (connect it from the <Link to="/marketplace">Marketplace</Link> first).
+          </p>
+          <textarea
+            placeholder="New deal: {{name}} just moved to {{stage_id}}"
+            value={slackTemplate}
+            onChange={(e) => setSlackTemplate(e.target.value)}
+            rows={3}
             className="embed-snippet"
           />
         </div>

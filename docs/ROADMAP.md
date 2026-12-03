@@ -494,10 +494,10 @@ part of that explicit list.
    `docs/ARCHITECTURE.md` -> "HubSpot-parity pass: quotes, CMS depth,
    surveys", "Round-robin meeting assignment", "Ad platform integrations
    (scaffolded)" for the TikTok connector, and "Custom theme packaging").
-   Two related, separately-queued items remain (raised by the user after
-   the original 8-item audit, not part of it):
-   - **Real Marketplace app installs** - `Marketplace.tsx` is browse-only
-     today; needs an actual install/connect flow, not just a listing.
+   Two related, separately-queued items were raised by the user after the
+   original 8-item audit (not part of it). One is done: Slack notifications
+   (2026-12-03) is Marketplace's first real, non-blocked install - see
+   `docs/ARCHITECTURE.md` -> "Slack notifications". Still pending:
    - **A proper help-desk agent workflow** - queues, assignment rules,
      canned replies, and a "my open tickets" view on top of the existing
      `ticket` object type.

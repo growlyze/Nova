@@ -29,7 +29,7 @@ BEGIN
       'SalesDocument', 'DocumentView', 'Video', 'VideoView',
       'CustomTable', 'CustomTableRow',
       'TrackingVisitor', 'TrackingEvent', 'LeadFormView',
-      'DocumentShare', 'VideoShare'
+      'DocumentShare', 'VideoShare', 'SlackIntegration'
     ])
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

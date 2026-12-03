@@ -1062,6 +1062,11 @@ export const api = {
   listAdConnections: () => request<AdConnectionDto[]>("/integrations/ads/connections"),
   getAdAuthUrl: (platform: AdPlatform) => request<{ url: string }>(`/integrations/ads/${platform}/connect`),
   disconnectAdAccount: (platform: AdPlatform) => request<void>(`/integrations/ads/${platform}`, { method: "DELETE" }),
+  getSlackStatus: () => request<{ connected: boolean }>("/integrations/slack"),
+  setSlackWebhookUrl: (webhookUrl: string) =>
+    request<{ connected: true }>("/integrations/slack", { method: "PUT", body: JSON.stringify({ webhookUrl }) }),
+  disconnectSlack: () => request<{ ok: true }>("/integrations/slack", { method: "DELETE" }),
+  sendSlackTestMessage: () => request<void>("/integrations/slack/test", { method: "POST" }),
   listSocialConnections: () => request<SocialConnectionDto[]>("/integrations/social/connections"),
   getSocialAuthUrl: (platform: SocialPlatform) => request<{ url: string }>(`/integrations/social/${platform}/connect`),
   disconnectSocialAccount: (platform: SocialPlatform) => request<void>(`/integrations/social/${platform}`, { method: "DELETE" }),

@@ -37,7 +37,15 @@ const ConditionSchema = z.object({
 });
 
 const AddActionBody = z.object({
-  actionType: z.enum(["update_property", "create_record", "create_association", "send_email", "call_webhook", "run_code"]),
+  actionType: z.enum([
+    "update_property",
+    "create_record",
+    "create_association",
+    "send_email",
+    "call_webhook",
+    "run_code",
+    "send_slack_message",
+  ]),
   config: z.unknown(),
   scopeConfig: ScopeConfig,
   condition: ConditionSchema.optional(),

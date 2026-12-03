@@ -9,6 +9,7 @@ import { matchesCondition, type FilterCondition } from "../../lib/conditionMatch
 import { assertPublicHttpUrl } from "../../lib/urlSafety.js";
 import { safeFetch } from "../../lib/safeFetch.js";
 import { runSandboxedCode } from "../../lib/sandboxedCodeRunner.js";
+import { getDecryptedSlackWebhookUrl, SlackNotConnectedError, SlackRequestFailedError } from "../slack/slackIntegrationService.js";
 
 export type TriggerEvent = "record_created" | "property_changed" | "association_created";
 
@@ -110,7 +111,10 @@ async function actionConditionMatches(db: TenantDb, action: WorkflowActionRow, c
   return matchesCondition(record.properties as Record<string, unknown>, action.condition as unknown as FilterCondition);
 }
 
-async function runAction(
+/** Exported for direct unit testing (constructing a WorkflowActionRow-shaped
+ * object and calling this skips the full trigger-matching machinery -
+ * see workflowEngine.test.ts). */
+export async function runAction(
   db: TenantDb,
   action: WorkflowActionRow,
   ctx: TriggerContext,
@@ -244,6 +248,36 @@ async function runAction(
         });
         if (!res.ok) {
           throw new Error(`call_webhook to ${config.url} failed with status ${res.status}`);
+        }
+      }
+      return;
+    }
+
+    case "send_slack_message": {
+      const config = action.config as { template?: string };
+      if (!config.template) throw new Error('send_slack_message action is missing "template"');
+
+      const webhookUrl = await getDecryptedSlackWebhookUrl(db, ctx.tenantId);
+      if (!webhookUrl) {
+        throw new SlackNotConnectedError("Slack is not connected for this tenant - connect it from the Marketplace first.");
+      }
+
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const targetId of targetIds) {
+        const record = await db.crmRecord.findUniqueOrThrow({ where: { id: targetId } });
+        const properties = record.properties as Record<string, unknown>;
+        const text = renderTemplate(config.template, properties);
+        // Same safeFetch/DNS-rebinding reasoning as call_webhook above -
+        // the URL here is this app's own encrypted storage, not tenant
+        // input at call time, but it's still an outbound POST to a
+        // stored external URL, so the same dispatch-time guard applies.
+        const res = await safeFetch(webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        if (!res.ok) {
+          throw new SlackRequestFailedError(`send_slack_message failed with status ${res.status}`);
         }
       }
       return;

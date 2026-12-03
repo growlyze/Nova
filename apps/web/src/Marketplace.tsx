@@ -253,6 +253,105 @@ function SocialPlatformCards() {
   );
 }
 
+/**
+ * The one real, non-blocked "install" in this marketplace: Slack Incoming
+ * Webhooks need no registered developer app (unlike Calendar/Ads/Social's
+ * OAuth scaffolds) - a tenant generates the URL from Slack's own UI and
+ * pastes it here. See docs/ARCHITECTURE.md -> "Slack notifications".
+ */
+function SlackCard() {
+  const [status, setStatus] = useState<{ connected: boolean } | null>(null);
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function refresh() {
+    try {
+      setStatus(await api.getSlackStatus());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load status");
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function connect() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setSlackWebhookUrl(webhookUrl);
+      setWebhookUrl("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to connect Slack");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disconnect() {
+    setBusy(true);
+    try {
+      await api.disconnectSlack();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to disconnect");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendTest() {
+    setBusy(true);
+    setNote(null);
+    setError(null);
+    try {
+      await api.sendSlackTestMessage();
+      setNote("Test message sent - check your Slack channel.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send test message");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AppCard
+      name="Slack"
+      description="Post a message to Slack from any workflow - e.g. when a deal moves stage or a form is submitted."
+    >
+      {error && <p className="error">{error}</p>}
+      {note && <p className="marketplace-note">{note}</p>}
+      {!status ? null : !status.connected ? (
+        <>
+          <input
+            placeholder="https://hooks.slack.com/services/..."
+            value={webhookUrl}
+            onChange={(e) => setWebhookUrl(e.target.value)}
+          />
+          <button type="button" onClick={connect} disabled={busy || !webhookUrl.trim()}>
+            Connect
+          </button>
+        </>
+      ) : (
+        <>
+          <span className="marketplace-status">Connected</span>
+          <button type="button" onClick={sendTest} disabled={busy}>
+            Send test message
+          </button>
+          <button type="button" onClick={disconnect} disabled={busy}>
+            Disconnect
+          </button>
+        </>
+      )}
+    </AppCard>
+  );
+}
+
 function ComingSoonCard({ name, description }: { name: string; description: string }) {
   return (
     <AppCard name={name} description={description}>
@@ -278,6 +377,7 @@ export function Marketplace() {
       <h3>Connected apps</h3>
       <div className="marketplace-grid">
         <GoogleCalendarCard />
+        <SlackCard />
       </div>
 
       <h3>Ad platforms</h3>
@@ -319,7 +419,6 @@ export function Marketplace() {
 
       <h3>Coming soon</h3>
       <div className="marketplace-grid">
-        <ComingSoonCard name="Slack" description="Get notified in Slack when a deal moves stage or a workflow fires." />
         <ComingSoonCard name="Gmail" description="Log and send email from inside a contact record." />
         <ComingSoonCard name="Microsoft 365 / Outlook Calendar" description="Same two-way sync as Google Calendar, for Microsoft accounts." />
       </div>

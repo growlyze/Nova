@@ -2,6 +2,35 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-03 - Slack notifications (real Marketplace install)
+
+The Marketplace's "Connected apps" section previously listed Slack as a
+"Coming soon" placeholder alongside Gmail and Microsoft 365. Slack now has a
+working connection: a tenant pastes their own Slack Incoming Webhook URL
+(generated from their Slack workspace, no OAuth app registration needed),
+Nova encrypts and stores it (`SlackIntegration`, one row per tenant), and
+a tenant can send a test message or disconnect at any time from the
+Marketplace card.
+
+The webhook URL is validated twice - `assertPublicHttpUrl` for the general
+SSRF guard, then a hostname check requiring exactly `hooks.slack.com` - and
+every outbound POST goes through the existing `safeFetch` dispatch-time
+guard, same as every other outbound-URL feature in Nova.
+
+The actual notification path is a new Workflow action, `send_slack_message`,
+not a hardcoded trigger. Since Nova's workflow engine already fires on
+generic triggers like `property_changed` across every object type, a tenant
+gets "notify Slack when a deal's stage changes" or similar for free by
+adding this action to an existing workflow with a `{{property}}` template -
+no new trigger plumbing required. See docs/ARCHITECTURE.md -> "Slack
+notifications" for the full breakdown.
+
+This closes the "Marketplace has no real installs" item raised after the
+8-item HubSpot-parity audit (see the 2026-12-03 "part 4" entry below). Gmail
+and Microsoft 365 remain "Coming soon" - those need a real registered OAuth
+app, unlike Slack's webhook model. The one remaining queued item is a proper
+help-desk agent workflow; see docs/ROADMAP.md.
+
 ## 2026-12-03 - HubSpot-parity pass, part 4: custom theme packaging
 
 Pages can now use a tenant-defined custom theme - name, four colors, and

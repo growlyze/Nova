@@ -83,6 +83,8 @@ import { socialRoutes } from "./modules/social/socialRoutes.js";
 import { publicSocialCallbackRoutes } from "./modules/social/publicSocialCallbackRoutes.js";
 import { callingRoutes, publicCallingWebhookRoutes } from "./modules/calling/callingRoutes.js";
 import { TwilioNotConnectedError, TwilioNotConfiguredError } from "./modules/calling/callingService.js";
+import { slackRoutes } from "./modules/slack/slackRoutes.js";
+import { SlackNotConnectedError, SlackRequestFailedError } from "./modules/slack/slackIntegrationService.js";
 import { ExternalProviderNotConfiguredError } from "./lib/externalOAuth.js";
 import { salesDocumentsRoutes } from "./modules/salesDocuments/salesDocumentsRoutes.js";
 import { publicSalesDocumentRoutes } from "./modules/salesDocuments/publicSalesDocumentRoutes.js";
@@ -165,9 +167,15 @@ export async function buildServer() {
       error instanceof TwilioNotConnectedError ||
       error instanceof TwilioNotConfiguredError ||
       error instanceof ExternalProviderNotConfiguredError ||
-      error instanceof ObjectStorageNotConfiguredError
+      error instanceof ObjectStorageNotConfiguredError ||
+      error instanceof SlackNotConnectedError
     ) {
       return reply.code(412).send({ error: error.message });
+    }
+    // The upstream (Slack) rejected a request we made correctly - a 502,
+    // not a 500: this server did its job, the external service didn't.
+    if (error instanceof SlackRequestFailedError) {
+      return reply.code(502).send({ error: error.message });
     }
     if (error instanceof ForbiddenError) {
       return reply.code(403).send({ error: error.message });
@@ -280,6 +288,7 @@ export async function buildServer() {
   await app.register(publicSocialCallbackRoutes);
   await app.register(callingRoutes);
   await app.register(publicCallingWebhookRoutes);
+  await app.register(slackRoutes);
   await app.register(salesDocumentsRoutes);
   await app.register(publicSalesDocumentRoutes);
   await app.register(videosRoutes);

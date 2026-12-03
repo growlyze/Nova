@@ -358,6 +358,40 @@ only the final "actually call the platform's publish API" step
 function specifically so the boundary is one clear line, not scattered
 through the poller.
 
+## Slack notifications
+
+Unlike the ad platform and social scaffolds above, Slack notifications are a
+real, complete integration with nothing blocked on external credentials.
+That's because Slack Incoming Webhooks don't need a registered OAuth app at
+all - a tenant creates the webhook from their own Slack workspace's "Incoming
+Webhooks" settings and pastes the resulting `https://hooks.slack.com/...` URL
+into Nova. There's no client ID/secret pair for us to own, and therefore
+nothing for us to be waiting on.
+
+`modules/slack/slackIntegrationService.ts` stores that URL encrypted at rest
+(`SlackIntegration`, the same `tenantId @unique` singleton shape as
+`TwilioConnection`), via the existing `crypto.ts` `encryptSecret`/
+`decryptSecret` pair. `assertSlackWebhookUrl` layers a Slack-specific check on
+top of the general `assertPublicHttpUrl` SSRF guard: it requires the
+hostname to be exactly `hooks.slack.com`, so a tenant can't point this at an
+arbitrary internal URL under the guise of "my Slack webhook." Posting the
+actual message goes through `safeFetch`, same as every other outbound-URL
+feature, for the DNS-rebinding-safe dispatch-time check.
+
+Rather than hardcoding Slack calls at specific trigger points (new deal, new
+ticket, etc.), it's wired in as a Workflow action
+(`send_slack_message` in `workflowEngine.ts`'s `runAction`). Nova's workflow
+engine already fires on generic triggers like `property_changed` across every
+object type, so a Slack notification for "deal stage changed" or "high-value
+ticket created" is just a tenant adding an action to an existing workflow and
+writing a `{{property}}` template - no new trigger types or special-cased
+code paths needed, and it composes with the conditions/scoping tenants
+already use for email and task-creation actions.
+
+Gmail and Microsoft 365 remain "Coming soon" placeholders on the Marketplace
+page - those genuinely do need a registered OAuth app and real client
+credentials, unlike Slack.
+
 The poller (`processAllDueSocialPosts`, same `setInterval` + `SELECT ...
 FOR UPDATE SKIP LOCKED` pattern as the email sequence/webhook pollers -
 see "Background processor concurrency safety" above, built in from the

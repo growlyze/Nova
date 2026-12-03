@@ -42,6 +42,7 @@ import { Playbooks } from "./Playbooks.js";
 import { Blog } from "./Blog.js";
 import { CustomTables } from "./CustomTables.js";
 import { TrackingSettings } from "./TrackingSettings.js";
+import { TargetAccounts } from "./TargetAccounts.js";
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean>(!!getToken());
@@ -85,6 +86,8 @@ export default function App() {
               <Route path="data-quality" element={<DataQuality />} />
               <Route path="conversations" element={<Conversations />} />
               <Route path="quotes" element={<Quotes />} />
+              <Route path="target-accounts" element={<TargetAccounts />} />
+              <Route path="target-accounts/:companyId" element={<TargetAccounts />} />
               <Route path="lead-scoring" element={<LeadScoring />} />
               <Route path="knowledge-base" element={<KnowledgeBase />} />
               <Route path="sla-rules" element={<SlaRules />} />

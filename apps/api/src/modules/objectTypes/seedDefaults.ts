@@ -7,7 +7,7 @@ interface ObjectTypeDef {
   properties: Array<{
     name: string;
     label: string;
-    fieldType: "TEXT" | "NUMBER" | "EMAIL" | "PHONE" | "DATE" | "DATETIME" | "URL" | "ENUM" | "USER";
+    fieldType: "TEXT" | "NUMBER" | "BOOLEAN" | "EMAIL" | "PHONE" | "DATE" | "DATETIME" | "URL" | "ENUM" | "USER";
     isUnique?: boolean;
     isRequired?: boolean;
     options?: { choices: string[] };
@@ -53,6 +53,18 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     properties: [
       { name: "name", label: "Name", fieldType: "TEXT", isRequired: true },
       { name: "domain", label: "Domain", fieldType: "TEXT", isUnique: true },
+      // Target Accounts / ABM (added 2026-12-04) - plain properties, no new
+      // object type or schema needed. targetAccountsService.ts reads these
+      // directly; toggled from TargetAccounts.tsx via the ordinary generic
+      // PATCH /records/company/:id route, same as any other property. See
+      // docs/ARCHITECTURE.md -> "Target accounts (ABM)".
+      { name: "is_target_account", label: "Target account", fieldType: "BOOLEAN" },
+      {
+        name: "target_account_tier",
+        label: "Target account tier",
+        fieldType: "ENUM",
+        options: { choices: ["Tier 1", "Tier 2", "Tier 3"] },
+      },
     ],
   },
   {

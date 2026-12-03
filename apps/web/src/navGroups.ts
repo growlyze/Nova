@@ -65,6 +65,7 @@ export const BASE_GROUPS: NavGroup[] = [
     label: "Sales",
     items: [
       { to: "/objects/product", label: "Products" },
+      { to: "/target-accounts", label: "Target accounts" },
       { to: "/quotes", label: "Quotes" },
       { to: "/lead-scoring", label: "Lead scoring" },
       { to: "/playbooks", label: "Playbooks" },

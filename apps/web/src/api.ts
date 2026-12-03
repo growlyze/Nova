@@ -637,6 +637,24 @@ export interface ListDto {
   createdAt: string;
 }
 
+export interface TargetAccountSummaryDto {
+  companyId: string;
+  name: string;
+  tier: string | null;
+  openDealCount: number;
+  openDealValue: number;
+  buyingCommitteeSize: number;
+  lastActivityAt: string;
+}
+
+export interface TargetAccountDetailDto {
+  companyId: string;
+  name: string;
+  tier: string | null;
+  buyingCommittee: { recordId: string; name: string; role: string }[];
+  deals: { recordId: string; name: string; amount: number | null; stageId: string | null; isClosed: boolean }[];
+}
+
 export interface CustomTableColumn {
   name: string;
   label: string;
@@ -1269,4 +1287,6 @@ export const api = {
   createIncomingWebhook: (data: { objectTypeName: string; label: string }) =>
     request<CreatedIncomingWebhookDto>("/inbound-webhooks", { method: "POST", body: JSON.stringify(data) }),
   deleteIncomingWebhook: (endpointId: string) => request<void>(`/inbound-webhooks/${endpointId}`, { method: "DELETE" }),
+  listTargetAccounts: () => request<TargetAccountSummaryDto[]>("/target-accounts"),
+  getTargetAccountDetail: (companyId: string) => request<TargetAccountDetailDto>(`/target-accounts/${companyId}`),
 };

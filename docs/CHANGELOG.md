@@ -2,6 +2,37 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-04 - Target accounts (ABM)
+
+Closed another HubSpot-parity gap: there was no way to mark a company as a
+strategic target account, see its buying committee, or see its open deal
+activity in one place without digging through Company -> Contacts/Deals
+manually.
+
+- Two new plain properties on `company` - `is_target_account` (BOOLEAN),
+  `target_account_tier` (ENUM: Tier 1/2/3) - reach existing tenants via the
+  existing object-type-backfill mechanism. No new object type, no migration.
+- The buying committee is the existing free-text-labeled Association
+  between a company and its contacts - the association's `label` (e.g.
+  "Decision Maker", "Champion") IS the buying-committee role, not a new
+  enum or schema concept.
+- New `modules/targetAccounts/targetAccountsService.ts` computes open deal
+  count/value and buying-committee size live from associations (same
+  live-computed philosophy as `rollupsService.ts`, but without requiring a
+  tenant to have configured a `RollupDefinition` first - it reads every
+  association to a `deal`/`contact` record regardless of label). "Open"
+  means the deal's `stage_id` doesn't point at a stage with
+  `isClosedWon`/`isClosedLost` set (or has no stage yet).
+  `lastActivityAt` is a pragmatic proxy (the company record's own
+  `updatedAt`), not a real cross-object activity-log rollup - flagged as a
+  known simplification, not built out further here.
+- New `GET /target-accounts` / `GET /target-accounts/:companyId` routes,
+  both team-visibility-aware (same `RecordViewer` pattern as every other
+  record read).
+- New `TargetAccounts.tsx` page (list + detail view) added to the Sales
+  nav group - toggling an account or its tier reuses the generic
+  `PATCH /records/company/:id` route, no new write endpoint needed.
+
 ## 2026-12-03 - List view column customization
 
 Record list pages (`ObjectWorkspace.tsx`) always rendered every property of

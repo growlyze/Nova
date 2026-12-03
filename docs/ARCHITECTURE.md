@@ -2510,6 +2510,57 @@ the association's own `label` rather than assuming a fixed vocabulary like
 "influenced" - labels are tenant-chosen free text, so the report surfaces
 whatever is actually in use instead of requiring a new configuration step.
 
+## Target accounts (ABM)
+
+Added 2026-12-04, closing a HubSpot-parity gap with no new object type:
+a "target account" is a `company` record with `is_target_account: true`
+(plus an optional `target_account_tier` ENUM) - both plain properties
+seeded on `company` and backfilled to existing tenants the same way every
+other new property reaches existing tenants (see "Object Workspace" ->
+`backfillObjectTypesForTenant`).
+
+The buying committee is the existing free-text-labeled Association
+between the company and its `contact` records - the association's
+`label` (e.g. "Decision Maker", "Economic Buyer") *is* the buying-
+committee role. This is deliberately not a new enum: associations in
+this app have never had a fixed label vocabulary (see "Marketing depth"
+above, campaign attribution grouping by whatever label is actually in
+use), so adding one just for this feature would be inconsistent with how
+every other association already works. The frontend offers a `<datalist>`
+of common roles (Decision Maker/Economic Buyer/Champion/Influencer/
+Blocker/End User) as suggestions, but still accepts free text.
+
+`targetAccountsService.ts` computes open-deal-count/value and buying-
+committee size **live** from associations - same "never a stale cached
+counter" philosophy as `rollupsService.ts`'s `computeRollupsForRecord`,
+but deliberately not built on the tenant-configured `RollupDefinition`
+system: that requires a tenant to have already set up a rollup with a
+specific `associationLabel`, and there's no fixed label convention for
+"this deal belongs to this company" in this app. Instead it reads every
+association from the company to `deal`/`contact` records regardless of
+label. "Open" means the deal's `stage_id` doesn't point at a
+`PipelineStage` with `isClosedWon`/`isClosedLost` set (or has no stage at
+all yet, e.g. a deal added before any pipeline existed) - deals with no
+stage are therefore counted as open rather than silently excluded.
+
+`lastActivityAt` is a pragmatic proxy - the company record's own
+`updatedAt` - not a real cross-object activity-log aggregation across
+its contacts/deals/tickets. Building genuine last-activity rollups would
+mean touching the audit log / timeline infrastructure for every related
+object type; out of scope for this pass and noted here as a known
+simplification rather than a silent gap.
+
+`GET /target-accounts` and `GET /target-accounts/:companyId` both take a
+`RecordViewer` and respect team-based visibility, same as every other
+record read in this app - a team-restricted company or contact simply
+doesn't appear in the rollup for a viewer who can't see it, same
+reasoning as `getRecord`'s `RecordNotVisibleError` -> 404 (this endpoint
+reuses that exact error class for a company that exists but isn't
+visible, and relies on Prisma's own `P2025` -> 404 mapping for a company
+that doesn't exist or isn't actually a target account - both already
+wired into `server.ts`'s global error handler, no new error class
+needed).
+
 ## The AI assistant's safety boundary
 
 `apps/api/src/ai/tools.ts` defines the assistant's entire write surface. Every tool is

@@ -56,6 +56,7 @@ import { apiTokensRoutes } from "./modules/apiTokens/apiTokensRoutes.js";
 import { permissionSetsRoutes } from "./modules/permissionSets/permissionSetsRoutes.js";
 import { teamsRoutes } from "./modules/teams/teamsRoutes.js";
 import { listsRoutes } from "./modules/lists/listsRoutes.js";
+import { objectListPreferencesRoutes } from "./modules/lists/objectListPreferencesRoutes.js";
 import { ListTypeError } from "./modules/lists/listsService.js";
 import { webhookSubscriptionsRoutes } from "./modules/webhooks/webhookSubscriptionsRoutes.js";
 import { incomingWebhooksRoutes } from "./modules/webhooks/incomingWebhooksRoutes.js";
@@ -337,6 +338,7 @@ export async function buildServer() {
   await app.register(permissionSetsRoutes);
   await app.register(teamsRoutes);
   await app.register(listsRoutes);
+  await app.register(objectListPreferencesRoutes);
   await app.register(webhookSubscriptionsRoutes);
   await app.register(incomingWebhooksRoutes);
   await app.register(inboundWebhookRoutes);

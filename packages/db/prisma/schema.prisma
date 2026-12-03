@@ -112,6 +112,7 @@ model Tenant {
   teamMemberships        TeamMembership[]
   lists                  List[]
   listMemberships        ListMembership[]
+  objectListPreferences  ObjectListPreference[]
   savedReports           SavedReport[]
   leadForms              LeadForm[]
   bookingPages           BookingPage[]
@@ -292,6 +293,7 @@ model ObjectTypeDefinition {
   rollupDefs   RollupDefinition[]
   incomingWebhookEndpoints IncomingWebhookEndpoint[]
   lists        List[]
+  objectListPreferences ObjectListPreference[]
   savedReports SavedReport[]
   leadForms    LeadForm[]
   objectPermissions ObjectPermission[]
@@ -1218,10 +1220,32 @@ model List {
   name         String
   type         String   // STATIC | DYNAMIC
   filterConfig Json?    // DYNAMIC only: { match: "all"|"any", conditions: [{property, operator, value?}] }
+  columns      Json?    // ordered string[] of property names to show as columns - null = show all properties (today's behavior)
   createdAt    DateTime @default(now())
 
   memberships ListMembership[]
   emailBlasts EmailBlast[]
+}
+
+/// Per-user column layout for the default "All <objects>" list view (the
+/// one with no saved List selected - activeViewId === null in
+/// ObjectWorkspace.tsx). A saved List stores its own columns directly
+/// (see List.columns above); this table exists only because the default
+/// view isn't backed by a List row at all. One row per (user, object
+/// type) - absence means "show every property," same backward-compatible
+/// default as List.columns being null.
+model ObjectListPreference {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String
+  objectType   ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  userId       String
+  columns      Json     // ordered string[] of property names
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, userId, objectTypeId])
 }
 
 model ListMembership {

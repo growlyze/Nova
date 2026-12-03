@@ -214,6 +214,85 @@ function activeFilterConfig(conditions: ListFilterCondition[]): { match: "all" |
  * inputs (matches Lists.tsx's own filter builder) rather than per-type
  * widgets - the backend's matchesCondition already coerces for comparison,
  * so this doesn't need to know a property's field type to be useful. */
+/** HubSpot-style column editor - a checkbox per property to show/hide it as
+ * a column, plus up/down reorder buttons for the checked ones. No
+ * drag-and-drop library (this codebase doesn't have one) - same
+ * inline-panel, plain-button convention as FilterBar below. */
+function ColumnEditor({
+  properties,
+  visibleColumns,
+  onChange,
+  onApply,
+  onResetAll,
+  onClose,
+}: {
+  properties: PropertyDefinitionDto[];
+  visibleColumns: string[];
+  onChange: (next: string[]) => void;
+  onApply: () => void;
+  onResetAll: () => void;
+  onClose: () => void;
+}) {
+  function toggle(name: string, checked: boolean) {
+    if (checked) onChange([...visibleColumns, name]);
+    else onChange(visibleColumns.filter((c) => c !== name));
+  }
+
+  function move(name: string, direction: -1 | 1) {
+    const index = visibleColumns.indexOf(name);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= visibleColumns.length) return;
+    const next = [...visibleColumns];
+    [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
+  }
+
+  return (
+    <div className="column-editor">
+      <ul className="column-editor-list">
+        {properties.map((p) => {
+          const checked = visibleColumns.includes(p.name);
+          const index = visibleColumns.indexOf(p.name);
+          return (
+            <li key={p.id} className="column-editor-row">
+              <label>
+                <input type="checkbox" checked={checked} onChange={(e) => toggle(p.name, e.target.checked)} />
+                {p.label}
+              </label>
+              {checked && (
+                <span className="column-editor-reorder">
+                  <button type="button" disabled={index === 0} onClick={() => move(p.name, -1)} aria-label={`Move ${p.label} up`}>
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    disabled={index === visibleColumns.length - 1}
+                    onClick={() => move(p.name, 1)}
+                    aria-label={`Move ${p.label} down`}
+                  >
+                    ▼
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="column-editor-actions">
+        <button type="button" onClick={onResetAll}>
+          Reset to all columns
+        </button>
+        <button type="button" onClick={onApply}>
+          Apply
+        </button>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function FilterBar({
   properties,
   conditions,
@@ -294,6 +373,8 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
   const [error, setError] = useState<string | null>(null);
   const [importSummary, setImportSummary] = useState<ImportSummaryDto | null>(null);
   const [importing, setImporting] = useState(false);
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(objectType.properties.map((p) => p.name));
+  const [columnEditorOpen, setColumnEditorOpen] = useState(false);
 
   async function refreshViews() {
     try {
@@ -335,8 +416,65 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [objectType.id, activeViewId]);
 
+  // Resolves which columns to show: a saved view's own `columns` (set via
+  // the column editor below), or this user's ObjectListPreference for the
+  // default "All <objects>" tab, or (either way, when neither exists yet)
+  // every property - exactly today's behavior, so nothing regresses.
+  useEffect(() => {
+    let cancelled = false;
+    const allNames = objectType.properties.map((p) => p.name);
+
+    async function loadColumns() {
+      if (activeViewId) {
+        const view = views.find((v) => v.id === activeViewId);
+        const cols = view?.columns?.filter((c) => allNames.includes(c));
+        if (!cancelled) setVisibleColumns(cols && cols.length > 0 ? cols : allNames);
+        return;
+      }
+      try {
+        const pref = await api.getObjectListPreference(objectType.name);
+        const cols = pref.columns?.filter((c) => allNames.includes(c));
+        if (!cancelled) setVisibleColumns(cols && cols.length > 0 ? cols : allNames);
+      } catch {
+        if (!cancelled) setVisibleColumns(allNames);
+      }
+    }
+
+    loadColumns();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [objectType.id, activeViewId, views]);
+
   async function applyFilter() {
     await refresh(0);
+  }
+
+  async function persistColumns(cols: string[] | null) {
+    try {
+      if (activeViewId) {
+        const updated = await api.updateListColumns(activeViewId, cols);
+        setViews((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
+      } else {
+        const allNames = objectType.properties.map((p) => p.name);
+        await api.setObjectListPreference(objectType.name, cols ?? allNames);
+      }
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save columns");
+    }
+  }
+
+  function applyColumns() {
+    persistColumns(visibleColumns);
+    setColumnEditorOpen(false);
+  }
+
+  function resetColumns() {
+    const allNames = objectType.properties.map((p) => p.name);
+    setVisibleColumns(allNames);
+    persistColumns(null);
   }
 
   async function saveView() {
@@ -345,7 +483,13 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
     const name = window.prompt("Name this view (e.g. \"Unqualified leads\")");
     if (!name) return;
     try {
-      const created = await api.createList({ objectTypeName: objectType.name, name, type: "DYNAMIC", filterConfig: filter });
+      const created = await api.createList({
+        objectTypeName: objectType.name,
+        name,
+        type: "DYNAMIC",
+        filterConfig: filter,
+        columns: visibleColumns,
+      });
       await refreshViews();
       setActiveViewId(created.id);
       setError(null);
@@ -384,6 +528,12 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
     });
     return copy;
   }, [records, sort]);
+
+  const columnProps = useMemo(() => {
+    const byName = new Map(objectType.properties.map((p) => [p.name, p]));
+    const resolved = visibleColumns.map((name) => byName.get(name)).filter((p): p is PropertyDefinitionDto => !!p);
+    return resolved.length > 0 ? resolved : objectType.properties;
+  }, [objectType.properties, visibleColumns]);
 
   async function createRecord(e: FormEvent) {
     e.preventDefault();
@@ -450,7 +600,20 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
             </button>
           </span>
         ))}
+        <button type="button" className="edit-columns-button" onClick={() => setColumnEditorOpen((prev) => !prev)}>
+          Edit columns
+        </button>
       </div>
+      {columnEditorOpen && (
+        <ColumnEditor
+          properties={objectType.properties}
+          visibleColumns={visibleColumns}
+          onChange={setVisibleColumns}
+          onApply={applyColumns}
+          onResetAll={resetColumns}
+          onClose={() => setColumnEditorOpen(false)}
+        />
+      )}
       {activeViewId === null && (
         <FilterBar
           properties={objectType.properties}
@@ -508,7 +671,7 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
       <table>
         <thead>
           <tr>
-            {objectType.properties.map((p) => (
+            {columnProps.map((p) => (
               <th key={p.id} className="sortable-header" onClick={() => toggleSort(p.name)}>
                 {p.label}
                 {sort?.property === p.name && <span className="sort-caret">{sort.dir === "asc" ? " ▲" : " ▼"}</span>}
@@ -520,7 +683,7 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
         <tbody>
           {sortedRecords.map((r) => (
             <tr key={r.id} className="clickable-row" onClick={() => navigate(`/objects/${objectType.name}/${r.id}`)}>
-              {objectType.properties.map((p) => (
+              {columnProps.map((p) => (
                 <td key={p.id}>{displayValue(p, r.properties[p.name], users)}</td>
               ))}
               <td>{new Date(r.createdAt).toLocaleString()}</td>
@@ -528,7 +691,7 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
           ))}
           {sortedRecords.length === 0 && (
             <tr>
-              <td colSpan={objectType.properties.length + 1}>
+              <td colSpan={columnProps.length + 1}>
                 <div className="empty-state">
                   <span className="empty-state-icon" aria-hidden="true">
                     {"\u{1F4ED}"}

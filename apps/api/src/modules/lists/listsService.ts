@@ -1,4 +1,4 @@
-import type { TenantDb } from "@nova/db";
+import { Prisma, type TenantDb } from "@nova/db";
 import { recordAudit } from "../audit/auditService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { matchesFilter, type FilterCondition, type FilterConfig } from "../../lib/conditionMatching.js";
@@ -16,6 +16,7 @@ export async function createList(
     name: string;
     type: "STATIC" | "DYNAMIC";
     filterConfig?: FilterConfig;
+    columns?: string[];
     actorId: string;
   },
 ) {
@@ -31,6 +32,7 @@ export async function createList(
       name: params.name,
       type: params.type,
       filterConfig: params.type === "DYNAMIC" ? (params.filterConfig as object) : undefined,
+      columns: params.columns ?? undefined,
     },
   });
 
@@ -43,6 +45,21 @@ export async function createList(
   });
 
   return { ...list, objectTypeName: objectType.name };
+}
+
+/** Columns-only update - a saved view's filter/name/type never change after
+ * creation today (no UI for it), so this intentionally only covers what
+ * ObjectWorkspace.tsx's column editor needs rather than a general PATCH. */
+export async function updateListColumns(
+  db: TenantDb,
+  params: { tenantId: string; listId: string; columns: string[] | null },
+) {
+  const list = await db.list.findFirstOrThrow({ where: { id: params.listId, tenantId: params.tenantId } });
+  const updated = await db.list.update({
+    where: { id: list.id },
+    data: { columns: params.columns === null ? Prisma.JsonNull : (params.columns as object) },
+  });
+  return updated;
 }
 
 export async function listLists(db: TenantDb, tenantId: string) {

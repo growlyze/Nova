@@ -2486,6 +2486,21 @@ numerically when both sides parse as numbers, string comparison otherwise.
 Calling the static-only member endpoints on a DYNAMIC list throws a
 dedicated `ListTypeError` (400) rather than silently doing nothing.
 
+**List view column customization** (added 2026-12-03) - `ObjectWorkspace.tsx`'s
+record table used to render every property of an object type as a column,
+unconditionally. A `List` row now has an optional `columns` (ordered
+`string[]` of property names, `null` = show every property). The one list
+view that isn't backed by a `List` row - the default "All `<objects>`" tab -
+gets its own tiny model, `ObjectListPreference`, keyed on `(tenant, user,
+objectType)`: a personal display preference, not a tenant-wide setting, so
+it's deliberately left out of the audit log (unlike `list.create`/
+`list.member.add`, which are). The frontend's "Edit columns" panel is a
+plain checkbox list with up/down reorder buttons - no drag-and-drop
+library, matching this codebase's existing no-fancy-UI-dependency
+convention (same reasoning as `FilterBar`'s plain `<select>` rows). Saving a
+brand-new view captures whatever columns were visible at save time, so a
+saved view remembers both its filter and its layout from creation.
+
 **Campaign attribution** (`reportsService.ts`'s `getCampaignAttribution`) -
 no new data model at all; purely an aggregation over Campaign records,
 Associations, and `deal.amount` that already existed. Checks both

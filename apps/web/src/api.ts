@@ -631,6 +631,7 @@ export interface ListDto {
   name: string;
   type: "STATIC" | "DYNAMIC";
   filterConfig: ListFilterConfig | null;
+  columns: string[] | null;
   objectTypeName: string;
   objectTypeLabel: string;
   createdAt: string;
@@ -1036,9 +1037,23 @@ export const api = {
   sendEmailBlast: (blastId: string) => request<EmailBlastDto>(`/email-blasts/${blastId}/send`, { method: "POST" }),
   deleteEmailBlast: (blastId: string) => request<void>(`/email-blasts/${blastId}`, { method: "DELETE" }),
   listLists: () => request<ListDto[]>("/lists"),
-  createList: (data: { objectTypeName: string; name: string; type: "STATIC" | "DYNAMIC"; filterConfig?: ListFilterConfig }) =>
-    request<ListDto>("/lists", { method: "POST", body: JSON.stringify(data) }),
+  createList: (data: {
+    objectTypeName: string;
+    name: string;
+    type: "STATIC" | "DYNAMIC";
+    filterConfig?: ListFilterConfig;
+    columns?: string[];
+  }) => request<ListDto>("/lists", { method: "POST", body: JSON.stringify(data) }),
+  updateListColumns: (listId: string, columns: string[] | null) =>
+    request<ListDto>(`/lists/${listId}/columns`, { method: "PATCH", body: JSON.stringify({ columns }) }),
   deleteList: (listId: string) => request<void>(`/lists/${listId}`, { method: "DELETE" }),
+  getObjectListPreference: (objectTypeName: string) =>
+    request<{ columns: string[] | null }>(`/object-list-preferences/${objectTypeName}`),
+  setObjectListPreference: (objectTypeName: string, columns: string[]) =>
+    request<{ columns: string[] }>(`/object-list-preferences/${objectTypeName}`, {
+      method: "PUT",
+      body: JSON.stringify({ columns }),
+    }),
   listCustomTables: () => request<CustomTableDto[]>("/custom-tables"),
   createCustomTable: (data: { label: string; columns: CustomTableColumn[] }) =>
     request<CustomTableDto>("/custom-tables", { method: "POST", body: JSON.stringify(data) }),

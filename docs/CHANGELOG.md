@@ -2,6 +2,30 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-03 - List view column customization
+
+Record list pages (`ObjectWorkspace.tsx`) always rendered every property of
+an object type as a table column - no way to hide, show, or reorder them,
+unlike HubSpot's per-view column editor. Added one.
+
+- `List.columns` (new nullable JSON column, ordered `string[]` of property
+  names) lets a saved view remember its own column layout alongside its
+  existing `filterConfig`. `null` means "show every property" - today's
+  behavior, unchanged for every view that doesn't touch this.
+- New `ObjectListPreference` model + migration
+  (`add_object_list_preference`) covers the one list view that was never
+  backed by a `List` row: the default "All `<objects>`" tab. One row per
+  `(tenant, user, objectType)` - a personal display preference, not a
+  tenant-visible setting, so it isn't audit-logged.
+- `PATCH /lists/:listId/columns` updates a saved view's columns (`null`
+  clears back to "show all"). `GET`/`PUT /object-list-preferences/:objectTypeName`
+  cover the default-tab preference, scoped to the session user.
+- `ObjectWorkspace.tsx` gained an "Edit columns" button opening a simple
+  checkbox + up/down-reorder panel (no new UI library) - applies either to
+  the active saved view or the signed-in user's default-tab preference,
+  and a freshly-saved view now carries whatever columns were visible at
+  save time.
+
 ## 2026-12-03 - Help desk agent workflow
 
 Tickets previously had zero staff-facing workflow (only the generic Object

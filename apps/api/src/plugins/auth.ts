@@ -41,6 +41,9 @@ const PUBLIC_ROUTES = new Set([
   "/integrations/facebook_social/callback",
   "/integrations/linkedin_social/callback",
   "/integrations/twitter_social/callback",
+  // Same signed-`state` pattern, for the QuickBooks accounting connector -
+  // see modules/accounting/quickBooksOAuth.ts.
+  "/integrations/quickbooks/callback",
 ]);
 
 interface TokenRoute {

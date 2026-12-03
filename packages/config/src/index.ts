@@ -48,6 +48,11 @@ export const env = {
   // clientId/clientSecret here for naming consistency with the other
   // three providers (see modules/ads/tiktokAdsOAuth.ts).
   tiktokAds: { clientId: process.env.TIKTOK_ADS_CLIENT_ID ?? "", clientSecret: process.env.TIKTOK_ADS_CLIENT_SECRET ?? "" },
+  // QuickBooks (Intuit) accounting connector (added 2026-12-04) - same
+  // credential-boundary scaffold as the ad platforms above. See
+  // modules/accounting/quickBooksOAuth.ts and docs/ARCHITECTURE.md ->
+  // "QuickBooks accounting connector (scaffolded)".
+  quickBooks: { clientId: process.env.QUICKBOOKS_CLIENT_ID ?? "", clientSecret: process.env.QUICKBOOKS_CLIENT_SECRET ?? "" },
   facebookSocial: { clientId: process.env.FACEBOOK_SOCIAL_CLIENT_ID ?? "", clientSecret: process.env.FACEBOOK_SOCIAL_CLIENT_SECRET ?? "" },
   linkedinSocial: { clientId: process.env.LINKEDIN_SOCIAL_CLIENT_ID ?? "", clientSecret: process.env.LINKEDIN_SOCIAL_CLIENT_SECRET ?? "" },
   twitter: { clientId: process.env.TWITTER_CLIENT_ID ?? "", clientSecret: process.env.TWITTER_CLIENT_SECRET ?? "" },

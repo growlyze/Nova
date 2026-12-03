@@ -5,6 +5,7 @@ import {
   type AdConnectionDto,
   type AdPlatform,
   type CalendarStatusDto,
+  type QuickBooksStatusDto,
   type SocialConnectionDto,
   type SocialPlatform,
 } from "./api.js";
@@ -112,6 +113,74 @@ function useRedirectResult(paramName: string): string | null {
     }
   }, [result]);
   return result;
+}
+
+/** Same credential-boundary posture as GoogleCalendarCard above (real OAuth
+ * flow, but this app's own QuickBooks developer app isn't registered by
+ * default - see docs/ARCHITECTURE.md -> "QuickBooks accounting connector
+ * (scaffolded)"). Reuses useRedirectResult("quickbooks") above instead of
+ * its own copy, unlike GoogleCalendarCard which predates that helper. */
+function QuickBooksCard() {
+  const redirectResult = useRedirectResult("quickbooks");
+  const [status, setStatus] = useState<QuickBooksStatusDto | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function refresh() {
+    try {
+      setStatus(await api.getQuickBooksStatus());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load status");
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function connect() {
+    setError(null);
+    try {
+      const { url } = await api.getQuickBooksAuthUrl();
+      window.location.href = url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Not configured yet - this app's QuickBooks developer credentials aren't set up.");
+    }
+  }
+
+  async function disconnect() {
+    setBusy(true);
+    try {
+      await api.disconnectQuickBooks();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to disconnect");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AppCard name="QuickBooks" description="Sync accepted quotes to QuickBooks as invoices.">
+      {redirectResult === "connected" && <p className="marketplace-note">Connected.</p>}
+      {redirectResult === "denied" && <p className="error">Connection cancelled.</p>}
+      {redirectResult === "error" && <p className="error">Something went wrong connecting.</p>}
+      {error && <p className="error">{error}</p>}
+      {!status ? null : !status.connected ? (
+        <button type="button" onClick={connect}>
+          Connect
+        </button>
+      ) : (
+        <>
+          <span className="marketplace-status">Connected</span>
+          <button type="button" onClick={disconnect} disabled={busy}>
+            Disconnect
+          </button>
+        </>
+      )}
+    </AppCard>
+  );
 }
 
 /** Generic OAuth connect card shared by the ad-platform and social-
@@ -378,6 +447,7 @@ export function Marketplace() {
       <div className="marketplace-grid">
         <GoogleCalendarCard />
         <SlackCard />
+        <QuickBooksCard />
       </div>
 
       <h3>Ad platforms</h3>

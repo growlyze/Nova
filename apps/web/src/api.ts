@@ -242,6 +242,7 @@ export interface LandingPageDto {
 }
 
 export type CalendarStatusDto = { connected: false } | { connected: true; googleEmail: string; connectedAt: string };
+export type QuickBooksStatusDto = { connected: boolean; realmId?: string };
 
 export type AdPlatform = "GOOGLE_ADS" | "FACEBOOK_ADS" | "LINKEDIN_ADS" | "TIKTOK_ADS";
 export type SocialPlatform = "FACEBOOK" | "LINKEDIN" | "TWITTER";
@@ -1141,6 +1142,11 @@ export const api = {
   listSocialConnections: () => request<SocialConnectionDto[]>("/integrations/social/connections"),
   getSocialAuthUrl: (platform: SocialPlatform) => request<{ url: string }>(`/integrations/social/${platform}/connect`),
   disconnectSocialAccount: (platform: SocialPlatform) => request<void>(`/integrations/social/${platform}`, { method: "DELETE" }),
+  getQuickBooksStatus: () => request<QuickBooksStatusDto>("/integrations/quickbooks/status"),
+  getQuickBooksAuthUrl: () => request<{ url: string }>("/integrations/quickbooks/connect"),
+  disconnectQuickBooks: () => request<{ ok: true }>("/integrations/quickbooks", { method: "DELETE" }),
+  syncQuoteToQuickBooks: (quoteId: string) =>
+    request<void>("/integrations/quickbooks/sync", { method: "POST", body: JSON.stringify({ quoteId }) }),
   listSocialPosts: () => request<SocialPostDto[]>("/social-posts"),
   createSocialPost: (platform: SocialPlatform, content: string) =>
     request<SocialPostDto>("/social-posts", { method: "POST", body: JSON.stringify({ platform, content }) }),

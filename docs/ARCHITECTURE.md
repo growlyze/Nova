@@ -346,6 +346,36 @@ same sense as the other three, so `expiresAt`/`refreshTokenEnc` are simply
 left unset for this provider - the existing nullable columns already
 accommodate that.
 
+## QuickBooks accounting connector (scaffolded)
+
+Same scaffold posture as the ad platforms above, for QuickBooks (Intuit)
+invoicing (added 2026-12-04) - structurally complete OAuth2 connect/
+disconnect/status, stopped at the credential boundary since this project
+has no registered Intuit developer app. One `QuickBooksConnection` per
+tenant (not per-platform like the ad connectors, since QuickBooks is a
+single-company-at-a-time integration).
+
+**Why this gets its own OAuth module instead of reusing
+`lib/externalOAuth.ts`** (same reasoning as TikTok Ads above, different
+specifics): Intuit's token endpoint authenticates with an HTTP Basic Auth
+header (`base64(client_id:client_secret)`) rather than form-body
+credentials, and the OAuth callback redirect carries an extra `realmId`
+query param - the QuickBooks company ID, required for every subsequent
+QuickBooks API call and obtainable no other way. The generic flow has
+nowhere to put that third value. `modules/accounting/quickBooksOAuth.ts` is
+a small, dedicated implementation (own signed-state-JWT pair, own
+`parseQuickBooksTokenResponse` kept separate from the network call so it's
+unit-testable without mocking `fetch`), and
+`publicQuickBooksCallbackRoutes.ts` captures `realmId` straight off the
+callback query string into `handleQuickBooksCallback`.
+
+**What's explicitly not built**: the actual Invoice-creation API call
+(`pushQuoteToQuickBooks` throws a clear, named error explaining exactly
+that) - pushing an accepted Quote to QuickBooks as an Invoice needs a real,
+live QuickBooks sandbox company to build and test the request shape
+against, same "honest scaffold, not a silent no-op" posture as
+`syncAdCampaignData`.
+
 ## Social media scheduling (scaffolded)
 
 Same scaffold posture as ad platforms above, for Facebook/LinkedIn/X post

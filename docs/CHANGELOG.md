@@ -2,6 +2,28 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-04 - QuickBooks accounting connector (scaffolded)
+
+Another native-app-connection gap closed, same "real OAuth, honest
+credential boundary" posture as the ad-platform connectors:
+
+- Full OAuth2 connect/disconnect/status flow for QuickBooks (Intuit), one
+  connection per tenant. Its own dedicated OAuth module
+  (`modules/accounting/quickBooksOAuth.ts`) since Intuit's token endpoint
+  needs HTTP Basic Auth (not form-body credentials) and the callback needs
+  to capture an extra `realmId` (QuickBooks company ID) the generic OAuth
+  flow has nowhere to put - see docs/ARCHITECTURE.md -> "QuickBooks
+  accounting connector (scaffolded)".
+- New `QuickBooksCard` on the Marketplace page, same connect/disconnect
+  pattern as Google Calendar's card.
+- The one real external API call (pushing an accepted Quote to QuickBooks
+  as an Invoice) is a reachable, honestly-scaffolded placeholder - it
+  throws a clear error explaining it needs a live QuickBooks sandbox
+  company to build against, rather than faking success.
+- This app's own QuickBooks developer app isn't registered (empty
+  `QUICKBOOKS_CLIENT_ID`/`SECRET` by default) - connecting fails loudly
+  with a clean, named error until that's set up.
+
 ## 2026-12-04 - Workflow creation wizard
 
 Closed another HubSpot-parity gap: creating a new workflow was one cramped

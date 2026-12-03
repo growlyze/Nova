@@ -29,7 +29,8 @@ BEGIN
       'SalesDocument', 'DocumentView', 'Video', 'VideoView',
       'CustomTable', 'CustomTableRow',
       'TrackingVisitor', 'TrackingEvent', 'LeadFormView',
-      'DocumentShare', 'VideoShare', 'SlackIntegration', 'ObjectListPreference'
+      'DocumentShare', 'VideoShare', 'SlackIntegration', 'ObjectListPreference',
+      'QuickBooksConnection'
     ])
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

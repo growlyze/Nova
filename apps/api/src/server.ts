@@ -82,6 +82,8 @@ import { publicBlogRoutes } from "./modules/blog/publicBlogRoutes.js";
 import { BlogSlugConflictError } from "./modules/blog/blogService.js";
 import { adAccountsRoutes } from "./modules/ads/adAccountsRoutes.js";
 import { publicAdCallbackRoutes } from "./modules/ads/publicAdCallbackRoutes.js";
+import { quickBooksRoutes } from "./modules/accounting/quickBooksRoutes.js";
+import { publicQuickBooksCallbackRoutes } from "./modules/accounting/publicQuickBooksCallbackRoutes.js";
 import { socialRoutes } from "./modules/social/socialRoutes.js";
 import { publicSocialCallbackRoutes } from "./modules/social/publicSocialCallbackRoutes.js";
 import { callingRoutes, publicCallingWebhookRoutes } from "./modules/calling/callingRoutes.js";
@@ -287,6 +289,8 @@ export async function buildServer() {
   await app.register(publicUnsubscribeRoutes);
   await app.register(adAccountsRoutes);
   await app.register(publicAdCallbackRoutes);
+  await app.register(quickBooksRoutes);
+  await app.register(publicQuickBooksCallbackRoutes);
   await app.register(socialRoutes);
   await app.register(publicSocialCallbackRoutes);
   await app.register(callingRoutes);

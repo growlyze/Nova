@@ -140,6 +140,7 @@ model Tenant {
   callActivities         CallActivity[]
   twilioConnection       TwilioConnection?
   slackIntegration       SlackIntegration?
+  quickBooksConnection   QuickBooksConnection?
   salesDocuments         SalesDocument[]
   documentViews          DocumentView[]
   documentShares         DocumentShare[]
@@ -810,6 +811,29 @@ model SocialAccountConnection {
   updatedAt         DateTime @updatedAt
 
   @@unique([tenantId, platform])
+}
+
+/// QuickBooks (Intuit) accounting connector (added 2026-12-04) - same
+/// credential-boundary scaffold as AdAccountConnection/SocialAccountConnection
+/// above, but one connection per tenant (not per-platform) since QuickBooks
+/// is a single-company-at-a-time integration, same "singular optional
+/// back-relation" shape as SlackIntegration/TwilioConnection. `realmId` is
+/// the QuickBooks company ID Intuit returns on the OAuth callback query
+/// string - required for every subsequent QuickBooks API call and not
+/// obtainable any other way, which is why this needs its own model instead
+/// of reusing AdAccountConnection's shape. See
+/// apps/api/src/modules/accounting/quickBooksOAuth.ts and
+/// docs/ARCHITECTURE.md -> "QuickBooks accounting connector (scaffolded)".
+model QuickBooksConnection {
+  id              String    @id @default(uuid())
+  tenantId        String    @unique
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId          String
+  realmId         String
+  accessTokenEnc  String
+  refreshTokenEnc String?
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
 }
 
 enum SocialPostStatus {

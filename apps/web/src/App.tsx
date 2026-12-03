@@ -43,6 +43,7 @@ import { Blog } from "./Blog.js";
 import { CustomTables } from "./CustomTables.js";
 import { TrackingSettings } from "./TrackingSettings.js";
 import { TargetAccounts } from "./TargetAccounts.js";
+import { AutomationPlatforms } from "./AutomationPlatforms.js";
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean>(!!getToken());
@@ -81,6 +82,7 @@ export default function App() {
               <Route path="playbooks" element={<Playbooks />} />
               <Route path="lists" element={<Lists />} />
               <Route path="marketplace" element={<Marketplace />} />
+              <Route path="automation-platforms" element={<AutomationPlatforms />} />
               <Route path="forms" element={<Forms />} />
               <Route path="booking-pages" element={<BookingPages />} />
               <Route path="data-quality" element={<DataQuality />} />

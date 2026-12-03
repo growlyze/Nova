@@ -2,6 +2,27 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-04 - Zapier, Make.com & n8n setup guide
+
+Closes the "connect Zapier/Make/n8n natively" request - honestly, not
+with a fake marketplace listing:
+
+- New `apps/web/src/AutomationPlatforms.tsx` page: a platform-by-platform
+  (Zapier, Make.com, n8n) quick-start showing exactly how to wire each
+  platform's own generic webhook/HTTP tooling up to Nova's existing
+  Private app tokens, Outgoing webhooks, and Incoming webhooks - real
+  example payloads and a real `curl` example built from the tenant's
+  actual `contact` object type, not guessed shapes. See
+  docs/ARCHITECTURE.md -> "Automation platforms guide (Zapier/Make/n8n)".
+- Getting Nova actually listed in any of those three platforms' app
+  directories needs an external, non-code submission to each platform -
+  explicitly out of scope for this codebase, documented as such rather
+  than faked.
+- New card on the Marketplace page ("Connect without code" section)
+  linking to the guide; new nav entry under Tools.
+- No backend changes - this is pure documentation/UX on top of plumbing
+  that already existed and already worked.
+
 ## 2026-12-04 - QuickBooks accounting connector (scaffolded)
 
 Another native-app-connection gap closed, same "real OAuth, honest

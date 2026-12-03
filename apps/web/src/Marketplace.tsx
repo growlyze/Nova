@@ -473,14 +473,12 @@ export function Marketplace() {
 
       <h3>Connect without code</h3>
       <div className="marketplace-grid">
-        <BuildYourOwnCard
-          name="Zapier"
-          description="Use a Nova private app token in Zapier's Webhooks/REST action, or point a Zapier webhook at a Nova incoming webhook URL."
-        />
-        <BuildYourOwnCard
-          name="Make (Integromat)"
-          description="Same pattern as Zapier - an HTTP module with a Nova private app token, or a scenario that posts to a Nova incoming webhook URL."
-        />
+        <AppCard
+          name="Zapier, Make.com & n8n"
+          description="Connect Nova to thousands of other apps using Zapier, Make.com, or n8n's own generic webhook/HTTP tools - no waiting on a marketplace listing."
+        >
+          <Link to="/automation-platforms">View setup guide</Link>
+        </AppCard>
         <BuildYourOwnCard
           name="Typeform / any form tool"
           description="Create an incoming webhook endpoint for the object type you want (e.g. Contacts) and point the form's webhook at it - no auth header needed."

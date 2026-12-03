@@ -376,6 +376,35 @@ live QuickBooks sandbox company to build and test the request shape
 against, same "honest scaffold, not a silent no-op" posture as
 `syncAdCampaignData`.
 
+## Automation platforms guide (Zapier/Make/n8n)
+
+Closes the "connect Zapier, Make.com, n8n natively" request (added
+2026-12-04) - but unlike QuickBooks/the ad platforms above, this is
+**not** an OAuth scaffold, because there is nothing to scaffold: getting
+Nova actually *listed* in any of those three platforms' app directories
+requires an external, non-code developer-partner submission to each
+platform individually - outside what this codebase can do for itself, and
+not attempted here. What closes the gap instead is that this app's REST
+API, Private app tokens (`apiTokens` module), Outgoing webhooks
+(`webhookSubscriptionsService.ts`), and Incoming webhooks
+(`incomingWebhooksService.ts`) already give Zapier's "Webhooks by Zapier",
+Make's "Webhooks"/"HTTP" modules, and n8n's "Webhook"/"HTTP Request" nodes
+everything they need to integrate today - that plumbing was just buried
+as bare CRUD panels in `IntegrationsSettings.tsx` with no guidance on how
+to actually wire it up to any of the three.
+
+`apps/web/src/AutomationPlatforms.tsx` is a documentation/quick-start
+page, not new backend capability: one section per platform, each showing
+the real webhook delivery payload shape (`{eventType, payload: {objectType,
+recordId, before, after}}`, taken straight from `webhookDelivery.ts`'s
+actual signed request body) for the "trigger from Nova" direction, and a
+real `curl` example against `POST /api/records/:objectTypeName` built
+from the tenant's actual `contact` object type properties (via
+`useObjectTypes()`, not a guessed/hardcoded shape) for the "write into
+Nova" direction, plus the simpler no-auth incoming-webhook path for
+basic record creation. Linked from the Marketplace's "Connect without
+code" section and from the main nav (Tools group).
+
 ## Social media scheduling (scaffolded)
 
 Same scaffold posture as ad platforms above, for Facebook/LinkedIn/X post

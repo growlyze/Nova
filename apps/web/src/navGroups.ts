@@ -102,6 +102,7 @@ export const BASE_GROUPS: NavGroup[] = [
       { to: "/calendar", label: "Calendar" },
       { to: "/booking-pages", label: "Booking pages" },
       { to: "/marketplace", label: "App marketplace" },
+      { to: "/automation-platforms", label: "Zapier / Make / n8n" },
       { to: "/data-quality", label: "Data quality" },
     ],
   },

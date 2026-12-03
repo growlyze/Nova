@@ -99,6 +99,10 @@ export function renderTrackingScript(params: { tenantSlug: string; apiUrl: strin
   window.nova.identify = function (email, name) {
     send("/public/tracking/" + TENANT + "/identify", { visitorToken: visitorId, email: email, name: name });
   };
+  // Exposed so a Nova-hosted page's own inline dynamic-content swap script
+  // (pageRenderer.ts's renderPageHtml) can read the same visitor id without
+  // duplicating the localStorage-read logic above.
+  window.nova.visitorId = visitorId;
 })();
 `;
 }

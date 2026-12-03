@@ -2395,6 +2395,100 @@ is the point at which a hard confirmation gate (not just the system prompt instr
 the model to describe-then-ask, which is what exists today) becomes a real safety
 requirement, not a speculative one.
 
+## HubSpot-parity pass: quotes, CMS depth, surveys
+
+Added 2026-12-03, the first installment of an 8-item gap list drawn up
+after an explicit audit against HubSpot's current feature set (Marketing/
+Sales/Service/Content/Operations Hubs). Three of the eight gaps landed in
+this pass - all built and tested without any schema migration, since the
+generic object model and the CMS blocks' flexible JSON shape already had
+room for everything here. The other five (round-robin meeting assignment,
+TikTok Ads connector, custom theme packaging, real marketplace installs, a
+proper help-desk agent workflow) are still pending - see
+`docs/CHANGELOG.md`'s matching entry and `docs/ROADMAP.md`.
+
+**Quote e-signature capture.** `setQuoteStatus` (quotesService.ts) now
+requires `signedByName` + `signatureDataUrl` when the status being set is
+"accepted" - enforced with the same `ValidationError` every other
+400-mapped validation error in this app already uses, not a new error
+class. `signed_at` is stamped server-side, never client-supplied.
+`signatureDataUrl` is visitor-submitted through a public, unauthenticated
+form (`quotePageRenderer.ts`'s accept flow), so it's validated as an actual
+`data:image/...` URL before being stored or rendered back into an `<img
+src>` - rejecting a `javascript:`/external-URL value masquerading as a
+"signature," the same trust-boundary reasoning `lib/html.ts`'s `safeUrl`
+applies elsewhere (deliberately not reused here - `safeUrl` exists to
+*reject* `data:` URLs for ordinary tenant content, the opposite of what a
+drawn signature needs). The signature pad itself is a plain `<canvas>`
+with hand-rolled pointer/touch listeners - no new npm dependency, same
+"inline dependency-free script" choice as the booking page's own
+client-side JS. New properties (`signed_by_name`, `signed_at`,
+`signature_image`) were added to the `quote` object type's seed
+definition and reach existing tenants through the established
+`backfillObjectTypes` mechanism, same as every other "add a default
+property" change this project has made.
+
+**Product catalog, wired up.** A `product` object type already existed in
+`seedDefaults.ts` - fully seeded, completely unreferenced anywhere in the
+app (no nav link, no UI, confirmed by grep before building anything).
+`Quotes.tsx`'s "add line item" form now offers a picker over the real
+catalog (`api.listRecords("product")`) that pre-fills the existing
+free-text name/price inputs; ad hoc, non-catalog line items still work
+exactly as before. No backend changes were needed - `addLineItem` already
+took plain name/quantity/price values.
+
+**In-editor SEO recommendations.** A pure, dependency-free
+`computeSeoRecommendations({title, metaDescription, blocks})`
+(`apps/web/src/seoRecommendations.ts`) checks title/meta-description
+length, a missing H1-equivalent heading block, images missing alt text,
+and buttons with an empty href - recursing into `columns` and `dynamic`
+blocks' `fallbackBlocks` (never `matchBlocks`, since the fallback is what
+a crawler or first-time visitor actually sees). Surfaced live in
+`Pages.tsx`/`Blog.tsx` as the editor state changes, no save round-trip -
+same "live-computed" posture as every report in this app. `BlogPost` has
+no `metaDescription` column at all (confirmed in schema.prisma) - that
+check is simply skipped for blog posts rather than papering over a column
+that doesn't exist; a real, separately-scoped gap if it's ever worth a
+migration.
+
+**Smart/dynamic content blocks.** The real constraint worth stating
+plainly: visitor identity in this app lives in browser `localStorage`
+(`trackingScript.ts`, key `"nova_visitor_" + tenantSlug`), not a
+server-readable cookie - so a public page's *first* server render can
+never know who the visitor is. The honest implementation is therefore
+two-phase: a new `"dynamic"` block type (`{condition, matchBlocks,
+fallbackBlocks}`, validated with the same one-level nesting guard
+`columns` already established) renders its `fallbackBlocks` visibly by
+default (correct and complete before any JS runs - fine for SEO/first
+paint/JS-disabled visitors) and its `matchBlocks` into an inert
+`<template>`. Only when a page actually has a dynamic block does
+`renderPageHtml` append the tracking script tag plus one small inline
+script that reads `window.nova.visitorId` (now exposed by
+`trackingScript.ts` for exactly this reuse) and POSTs once - batched
+across every dynamic block on the page, not one request each - to a new
+`/public/pages/:tenantSlug/dynamic-content` endpoint. That endpoint looks
+up the visitor's linked Contact (if identified) via the existing
+`TrackingVisitor.recordId`, evaluates each condition with the same
+`matchesCondition` function Lists/lead scoring/SLA rules already share,
+and returns *only* booleans - never the contact's actual property values
+- so a tenant can't fish out a visitor's data through this endpoint.
+`</script>`-escaping on the embedded condition payload stops a
+tenant-authored condition value from breaking out of the inline script.
+Blog posts render a dynamic block's fallback content but never get the
+swap script - an explicitly scoped-out limitation, not an oversight.
+
+**NPS/CSAT survey preset.** NPS is its own question type (`"nps"`, a 0-10
+scale), not a relabeled 1-5 rating - the bucketing (detractors 0-6/
+passives 7-8/promoters 9-10) and score formula (`(%promoters -
+%detractors) * 100`) are genuinely different math from a plain average,
+so `getSurveyResults` gained a dedicated branch rather than overloading
+the existing one; the score is `null` at zero responses, not a
+divide-by-zero. CSAT, by contrast, is built directly on the *existing*
+`rating` (1-5) type - the standard CSAT formula (`% of answers >= 4`) was
+simply added alongside the plain `average` that type already computed,
+since any rating question can be read as a CSAT score, not just ones
+created through the new "New CSAT survey" quick-start button.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

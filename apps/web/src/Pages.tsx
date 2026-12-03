@@ -2,8 +2,35 @@ import { useEffect, useState } from "react";
 import { api, type LandingPageDto, type LeadFormDto, type PageAnalyticsDto, type PageBlockDto, type PageTheme, type VideoDto } from "./api.js";
 import { useSession } from "./session.js";
 import { BlockList } from "./BlockList.js";
+import { computeSeoRecommendations } from "./seoRecommendations.js";
 
 const PAGE_THEMES: PageTheme[] = ["DEFAULT", "DARK", "BOLD", "MINIMAL"];
+
+function SeoPanel({
+  title,
+  metaDescription,
+  blocks,
+}: {
+  title: string;
+  metaDescription?: string | null;
+  blocks: PageBlockDto[];
+}) {
+  const recommendations = computeSeoRecommendations({ title, metaDescription, blocks });
+
+  if (recommendations.length === 0) {
+    return <p className="seo-item-ok">SEO looks good - no recommendations.</p>;
+  }
+
+  return (
+    <div className="seo-panel">
+      {recommendations.map((r, i) => (
+        <p key={i} className={`seo-item seo-item-${r.severity}`}>
+          {r.message}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 function PagePreview({
   pageId,
@@ -269,6 +296,8 @@ export function Pages() {
               </select>
             </label>
           </div>
+
+          <SeoPanel title={selected.title} metaDescription={metaDescription} blocks={blocks} />
 
           <div className="page-editor-columns">
             <div className="page-block-list">

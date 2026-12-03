@@ -2,8 +2,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
-import { createPage, getPublishedPageBySlug, PageSlugConflictError, setPageStatus, updatePageBlocks } from "./pagesService.js";
-import { ValidationError } from "../records/recordsService.js";
+import {
+  createPage,
+  evaluateDynamicContentConditions,
+  getPublishedPageBySlug,
+  PageSlugConflictError,
+  setPageStatus,
+  updatePageBlocks,
+} from "./pagesService.js";
+import { createRecord, ValidationError } from "../records/recordsService.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -97,6 +105,114 @@ describe.skipIf(!dbAvailable)("pages", () => {
           actorId: "test",
         }),
       ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  it("accepts a valid dynamic block, rejects nesting inside columns, rejects nesting inside another dynamic block, and rejects a bad condition", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const page = await createPage(db, { tenantId, slug: "smart", title: "Smart", actorType: "USER", actorId: "test" });
+
+      const valid = await updatePageBlocks(db, {
+        tenantId,
+        pageId: page.id,
+        blocks: [
+          {
+            type: "dynamic",
+            condition: { property: "lifecycle_stage", operator: "equals", value: "customer" },
+            matchBlocks: [{ type: "heading", text: "Welcome back" }],
+            fallbackBlocks: [{ type: "heading", text: "Welcome" }],
+          },
+        ],
+        actorType: "USER",
+        actorId: "test",
+      });
+      expect(valid.blocks).toHaveLength(1);
+
+      // dynamic nested inside columns
+      await expect(
+        updatePageBlocks(db, {
+          tenantId,
+          pageId: page.id,
+          blocks: [
+            {
+              type: "columns",
+              columns: [
+                [{ type: "dynamic", condition: { property: "x", operator: "equals" }, matchBlocks: [], fallbackBlocks: [] }],
+                [],
+              ],
+            },
+          ],
+          actorType: "USER",
+          actorId: "test",
+        }),
+      ).rejects.toThrow(ValidationError);
+
+      // dynamic nested inside another dynamic block's matchBlocks
+      await expect(
+        updatePageBlocks(db, {
+          tenantId,
+          pageId: page.id,
+          blocks: [
+            {
+              type: "dynamic",
+              condition: { property: "x", operator: "equals" },
+              matchBlocks: [{ type: "dynamic", condition: { property: "y", operator: "equals" }, matchBlocks: [], fallbackBlocks: [] }],
+              fallbackBlocks: [],
+            },
+          ],
+          actorType: "USER",
+          actorId: "test",
+        }),
+      ).rejects.toThrow(ValidationError);
+
+      // invalid operator
+      await expect(
+        updatePageBlocks(db, {
+          tenantId,
+          pageId: page.id,
+          blocks: [{ type: "dynamic", condition: { property: "x", operator: "startswith" }, matchBlocks: [], fallbackBlocks: [] }],
+          actorType: "USER",
+          actorId: "test",
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  it("evaluateDynamicContentConditions matches against the visitor's linked record, and matches nothing for an unknown visitor", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      const contact = await createRecord(db, {
+        tenantId,
+        objectTypeId: contactType.id,
+        properties: { lifecycle_stage: "customer" },
+        actorType: "USER",
+        actorId: "test",
+      });
+
+      const visitor = await db.trackingVisitor.create({
+        data: { tenantId, token: "visitor-token-1", recordId: contact.id },
+      });
+
+      const results = await evaluateDynamicContentConditions(db, {
+        tenantId,
+        visitorToken: visitor.token,
+        blocks: [
+          { id: "a", condition: { property: "lifecycle_stage", operator: "equals", value: "customer" } },
+          { id: "b", condition: { property: "lifecycle_stage", operator: "equals", value: "lead" } },
+        ],
+      });
+      expect(results).toEqual({ a: true, b: false });
+
+      const unknownResults = await evaluateDynamicContentConditions(db, {
+        tenantId,
+        visitorToken: "never-seen-token",
+        blocks: [{ id: "a", condition: { property: "lifecycle_stage", operator: "equals", value: "customer" } }],
+      });
+      expect(unknownResults).toEqual({ a: false });
     });
   });
 

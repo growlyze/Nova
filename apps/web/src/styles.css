@@ -430,6 +430,13 @@ button:disabled {
   margin-top: 0.5rem;
 }
 
+.block-dynamic {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.3rem;
+}
+
 .page-block-list {
   flex: 1 1 320px;
   min-width: 0;
@@ -1515,3 +1522,59 @@ button.workflow-action-tile:hover {
   align-items: center;
   gap: 0.4rem;
 }
+
+/* In-editor SEO recommendations (seoRecommendations.ts, added 2026-12-02) -
+   a small live-computed checklist in the Pages/Blog editor, no save or
+   round-trip needed. */
+.seo-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0.75rem 0;
+}
+
+.seo-item {
+  font-size: 0.85rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+}
+
+.seo-item-error {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.seo-item-warning {
+  background: var(--color-warning-bg);
+  color: #8a6d1a;
+}
+
+.seo-item-info {
+  background: var(--color-surface-strong);
+  color: var(--color-text-muted);
+}
+
+.seo-item-ok {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+/* NPS promoter/passive/detractor breakdown (Surveys.tsx, added 2026-12-03)
+   - a plain 3-segment percentage bar, not a charting-library component:
+   three fixed numbers don't need one. */
+.nps-bar {
+  display: flex;
+  height: 0.9rem;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-surface-strong);
+  margin: 0.4rem 0;
+}
+
+.nps-segment {
+  height: 100%;
+}
+
+.nps-detractors { background: var(--color-danger); }
+.nps-passives { background: var(--color-warning-border); }
+.nps-promoters { background: #1a7a4a; }

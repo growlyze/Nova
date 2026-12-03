@@ -1,7 +1,7 @@
 import { Prisma, prisma, withTenant, type TenantDb } from "@nova/db";
 import type { ActorType } from "@prisma/client";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
-import { createRecord, deleteRecord, updateRecord } from "../records/recordsService.js";
+import { createRecord, deleteRecord, updateRecord, ValidationError } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
 
 const LINE_ITEM_LABEL = "line_item_of";
@@ -123,20 +123,54 @@ export async function getPublicQuote(tenantSlug: string, quoteId: string) {
   });
 }
 
+/**
+ * `signedByName`/`signatureDataUrl` are REQUIRED when `status === "accepted"`
+ * - the point of capturing a signature is that acceptance can't happen
+ * without one. Only the public accept flow (publicQuoteRoutes.ts) goes
+ * through this check; the internal app lets a rep set `status` directly via
+ * the generic property-update path (Quotes.tsx -> api.updateRecord) for
+ * recording a verbal/offline agreement, which is a deliberately different,
+ * lower-stakes action than a customer's own signed acceptance.
+ */
 export async function setQuoteStatus(
   db: TenantDb,
   params: {
     tenantId: string;
     quoteId: string;
     status: "draft" | "sent" | "accepted" | "declined";
+    signedByName?: string;
+    signatureDataUrl?: string;
     actorType: ActorType;
     actorId: string;
   },
 ) {
+  if (params.status === "accepted" && (!params.signedByName?.trim() || !params.signatureDataUrl?.trim())) {
+    throw new ValidationError("Accepting a quote requires a typed name and a drawn signature.");
+  }
+  // signatureDataUrl is visitor-submitted (the public accept form's POST
+  // body) and gets rendered back into an <img src> - escapeHtml at render
+  // time stops it breaking out of the attribute, but doesn't stop a
+  // non-image scheme (javascript:, an external tracking URL, ...) being
+  // stored and later loaded as a "signature". Reject anything that isn't
+  // actually an image data URL at the source, same trust boundary
+  // reasoning as lib/html.ts's safeUrl (which this intentionally doesn't
+  // reuse - safeUrl exists specifically to REJECT data: URLs for ordinary
+  // tenant-authored links/images, the opposite of what's needed here).
+  if (params.status === "accepted" && !params.signatureDataUrl!.startsWith("data:image/")) {
+    throw new ValidationError("Signature must be a drawn image, not a link.");
+  }
+
+  const properties: Record<string, unknown> = { status: params.status };
+  if (params.status === "accepted") {
+    properties.signed_by_name = params.signedByName;
+    properties.signature_image = params.signatureDataUrl;
+    properties.signed_at = new Date().toISOString(); // server time, not client-supplied
+  }
+
   return updateRecord(db, {
     tenantId: params.tenantId,
     recordId: params.quoteId,
-    properties: { status: params.status },
+    properties,
     actorType: params.actorType,
     actorId: params.actorId,
   });

@@ -63,6 +63,7 @@ function SurveyEditor({ survey, onChanged }: { survey: SurveyDto; onChanged: () 
             <option value="text">Text</option>
             <option value="rating">Rating (1-5)</option>
             <option value="choice">Multiple choice</option>
+            <option value="nps">NPS (0-10)</option>
           </select>
           {q.type === "choice" && (
             <input
@@ -92,7 +93,29 @@ function SurveyEditor({ survey, onChanged }: { survey: SurveyDto; onChanged: () 
           {results.questions.map((q) => (
             <div key={q.questionId}>
               <strong>{q.text}</strong>
-              {q.type === "rating" && <p>Average: {q.average?.toFixed(2) ?? "n/a"} ({q.responseCount} responses)</p>}
+              {q.type === "rating" && (
+                <p>
+                  Average: {q.average?.toFixed(2) ?? "n/a"} ({q.responseCount} responses)
+                  {q.csatScore != null && <> &middot; CSAT: {q.csatScore}% satisfied (4-5)</>}
+                </p>
+              )}
+              {q.type === "nps" && (
+                <div>
+                  <p>
+                    <strong>NPS score: {q.npsScore ?? "n/a"}</strong> ({q.responseCount} responses)
+                  </p>
+                  {q.responseCount > 0 && (
+                    <div className="nps-bar">
+                      <div className="nps-segment nps-detractors" style={{ width: `${((q.detractors ?? 0) / q.responseCount) * 100}%` }} />
+                      <div className="nps-segment nps-passives" style={{ width: `${((q.passives ?? 0) / q.responseCount) * 100}%` }} />
+                      <div className="nps-segment nps-promoters" style={{ width: `${((q.promoters ?? 0) / q.responseCount) * 100}%` }} />
+                    </div>
+                  )}
+                  <p className="nova-hint">
+                    Detractors: {q.detractors ?? 0} &middot; Passives: {q.passives ?? 0} &middot; Promoters: {q.promoters ?? 0}
+                  </p>
+                </div>
+              )}
               {q.type === "choice" && (
                 <ul className="property-list">
                   {(q.breakdown ?? []).map((b) => (
@@ -156,6 +179,24 @@ export function Surveys() {
     refresh();
   }
 
+  // Quick-start (added 2026-12-03, part of the NPS/CSAT preset) - a CSAT
+  // survey is still just an ordinary one-question "rating" survey (see
+  // surveysService.ts's getSurveyResults for the csatScore math that
+  // applies to any rating question), so this just saves the few clicks of
+  // creating one from scratch with sensible wording already filled in.
+  async function createCsatQuickStart() {
+    try {
+      const survey = await api.createSurvey("Customer satisfaction (CSAT)");
+      await api.setSurveyQuestions(survey.id, [
+        { id: crypto.randomUUID(), text: "How satisfied are you with your experience?", type: "rating" },
+      ]);
+      await refresh();
+      setSelectedId(survey.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create CSAT survey");
+    }
+  }
+
   return (
     <section>
       <h2>Surveys</h2>
@@ -163,6 +204,9 @@ export function Surveys() {
       <form className="inline-form" onSubmit={create}>
         <input placeholder="Survey name" value={name} onChange={(e) => setName(e.target.value)} required />
         <button type="submit">Create survey</button>
+        <button type="button" onClick={createCsatQuickStart}>
+          New CSAT survey
+        </button>
       </form>
       {error && <p className="error">{error}</p>}
 

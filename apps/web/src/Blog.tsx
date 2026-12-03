@@ -2,6 +2,25 @@ import { useEffect, useState } from "react";
 import { api, type BlogPostDto, type LeadFormDto, type PageBlockDto, type VideoDto } from "./api.js";
 import { useSession } from "./session.js";
 import { BlockList } from "./BlockList.js";
+import { computeSeoRecommendations } from "./seoRecommendations.js";
+
+function SeoPanel({ title, blocks }: { title: string; blocks: PageBlockDto[] }) {
+  const recommendations = computeSeoRecommendations({ title, metaDescription: undefined, blocks });
+
+  if (recommendations.length === 0) {
+    return <p className="seo-item-ok">SEO looks good - no recommendations.</p>;
+  }
+
+  return (
+    <div className="seo-panel">
+      {recommendations.map((r, i) => (
+        <p key={i} className={`seo-item seo-item-${r.severity}`}>
+          {r.message}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 export function Blog() {
   const { me } = useSession();
@@ -176,6 +195,8 @@ export function Blog() {
               Save details
             </button>
           </div>
+
+          <SeoPanel title={selected.title} blocks={blocks} />
 
           <BlockList blocks={blocks} onChange={setBlocks} allowColumns forms={forms} videos={videos} />
 

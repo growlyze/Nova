@@ -3,6 +3,7 @@ import type { ActorType, PageTheme } from "@prisma/client";
 import { brand } from "@nova/config";
 import { recordAudit } from "../audit/auditService.js";
 import { ValidationError } from "../records/recordsService.js";
+import { CONDITION_OPERATORS, matchesCondition, type FilterCondition } from "../../lib/conditionMatching.js";
 
 export class PageSlugConflictError extends Error {}
 
@@ -19,7 +20,10 @@ async function withPublicUrl<T extends { slug: string }>(db: TenantDb, tenantId:
 // (apps/web/src/BlockList.tsx) - the one true "layout" block, everything
 // else is still a single flat flow. "html"/"spacer"/"form"/"video" added
 // the same day - see docs/ARCHITECTURE.md -> "CMS page builder depth".
-const BLOCK_TYPES = ["heading", "paragraph", "image", "button", "divider", "spacer", "html", "columns", "form", "video"] as const;
+// "dynamic" added 2026-12-02 - swaps its content by visitor condition
+// (see pageRenderer.ts's renderBlock "dynamic" case and
+// publicPagesRoutes.ts's dynamic-content endpoint for the client-side swap).
+const BLOCK_TYPES = ["heading", "paragraph", "image", "button", "divider", "spacer", "html", "columns", "form", "video", "dynamic"] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
 export interface PageBlock {
@@ -68,6 +72,28 @@ export function validateBlocks(blocks: unknown, depth = 0): PageBlock[] {
       if (height !== undefined && (typeof height !== "number" || height < 0 || height > MAX_SPACER_HEIGHT)) {
         throw new ValidationError(`spacer height must be between 0 and ${MAX_SPACER_HEIGHT}`);
       }
+    }
+    if (type === "dynamic") {
+      // Same one-level-deep rule "columns" uses, and for the same reason -
+      // a dynamic block nested inside columns (or another dynamic block)
+      // buys nothing over a flat page and meaningfully complicates both the
+      // editor and the client-side swap script below.
+      if (depth > 0) {
+        throw new ValidationError("a dynamic block cannot be nested inside columns or another dynamic block");
+      }
+      const condition = (block as { condition?: unknown }).condition;
+      if (typeof condition !== "object" || condition === null) {
+        throw new ValidationError("a dynamic block requires a condition");
+      }
+      const { property, operator } = condition as { property?: unknown; operator?: unknown };
+      if (typeof property !== "string" || !property.trim()) {
+        throw new ValidationError("a dynamic block's condition requires a non-empty property");
+      }
+      if (typeof operator !== "string" || !CONDITION_OPERATORS.includes(operator as (typeof CONDITION_OPERATORS)[number])) {
+        throw new ValidationError(`a dynamic block's condition operator must be one of: ${CONDITION_OPERATORS.join(", ")}`);
+      }
+      validateBlocks((block as { matchBlocks?: unknown }).matchBlocks, depth + 1);
+      validateBlocks((block as { fallbackBlocks?: unknown }).fallbackBlocks, depth + 1);
     }
   }
   return blocks as PageBlock[];
@@ -147,6 +173,33 @@ export async function updatePageTheme(
     data: { theme: params.theme },
   });
   return withPublicUrl(db, params.tenantId, updated);
+}
+
+/**
+ * The public dynamic-content endpoint's one job: given a visitor token and a
+ * batch of {id, condition} pairs lifted straight off the page (see
+ * pageRenderer.ts's renderBlocksToHtmlWithDynamic), return which ones match
+ * this visitor - NEVER the visitor's actual property values, only booleans,
+ * so a public caller can swap DOM content but can't use this endpoint to
+ * exfiltrate CRM data. An unknown/not-yet-identified visitor (no
+ * TrackingVisitor row, or one with no linked record yet) simply matches
+ * nothing - the page's fallback content already covers that case.
+ */
+export async function evaluateDynamicContentConditions(
+  db: TenantDb,
+  params: { tenantId: string; visitorToken: string; blocks: Array<{ id: string; condition: FilterCondition }> },
+): Promise<Record<string, boolean>> {
+  const visitor = await db.trackingVisitor.findUnique({ where: { token: params.visitorToken } });
+  const properties: Record<string, unknown> =
+    visitor && visitor.tenantId === params.tenantId && visitor.recordId
+      ? ((await db.crmRecord.findUnique({ where: { id: visitor.recordId } }))?.properties as Record<string, unknown> | undefined) ?? {}
+      : {};
+
+  const results: Record<string, boolean> = {};
+  for (const block of params.blocks) {
+    results[block.id] = matchesCondition(properties, block.condition);
+  }
+  return results;
 }
 
 /** Every published page's URL, for the per-tenant sitemap. */

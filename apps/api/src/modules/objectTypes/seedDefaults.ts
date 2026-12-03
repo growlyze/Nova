@@ -74,6 +74,11 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "start_time", label: "Start time", fieldType: "DATETIME", isRequired: true },
       { name: "end_time", label: "End time", fieldType: "DATETIME" },
       { name: "location_url", label: "Location / link", fieldType: "URL" },
+      // Stamped by bookSlot() in bookingPagesService.ts - which host (User
+      // id) actually got this meeting and which BookingPage it came from,
+      // so pickRotationHost can count each host's existing load.
+      { name: "host_user_id", label: "Host user ID", fieldType: "TEXT" },
+      { name: "booking_page_id", label: "Booking page ID", fieldType: "TEXT" },
     ],
   },
   {
@@ -183,6 +188,13 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       },
       { name: "expiration_date", label: "Expiration date", fieldType: "DATE" },
       { name: "total_amount", label: "Total amount", fieldType: "NUMBER" },
+      // E-signature capture (added 2026-12-02) - set only by the PUBLIC
+      // accept flow (publicQuoteRoutes.ts -> quotesService.ts's
+      // setQuoteStatus), never user-edited directly, same "service-owned,
+      // not a free-form property" convention as total_amount above.
+      { name: "signed_by_name", label: "Signed by", fieldType: "TEXT" },
+      { name: "signed_at", label: "Signed at", fieldType: "DATETIME" },
+      { name: "signature_image", label: "Signature image", fieldType: "TEXT" },
     ],
   },
   {

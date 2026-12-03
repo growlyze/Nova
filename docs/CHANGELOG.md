@@ -2,6 +2,32 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-03 - HubSpot-parity pass, part 1: quotes, CMS depth, surveys
+
+Ran an explicit audit against HubSpot's current feature set and found Nova
+already covers the large majority of it. Of the 8 real gaps identified,
+these 3 landed in this pass - all without a schema migration:
+
+- Quotes can now be signed (typed name + drawn canvas signature,
+  server-validated as a real image before it's stored or displayed), and
+  the previously-seeded-but-unused Product catalog is wired into the
+  quote line-item picker.
+- The page/blog editor now shows live SEO recommendations (title/meta
+  length, missing heading, images missing alt text, dead CTAs), and pages
+  can include a smart/dynamic content block that shows different content
+  to an identified visitor vs. everyone else.
+- Surveys gained a real NPS question type (0-10, proper promoter/passive/
+  detractor scoring) and a CSAT quick-start preset on the existing 1-5
+  rating type.
+
+Still pending from the same 8-item list: round-robin meeting assignment,
+a TikTok Ads connector, custom theme packaging, real marketplace installs,
+and a proper help-desk agent workflow (queues/assignment/canned replies).
+See docs/ARCHITECTURE.md -> "HubSpot-parity pass: quotes, CMS depth,
+surveys" for the real constraints each of these ran into (visitor identity
+has no server-readable cookie, BlogPost has no metaDescription column,
+etc.) and docs/ROADMAP.md for what's left.
+
 ## 2026-12-02 - Visual workflow builder, default-properties depth
 
 Direct feedback (with a screenshot): Workflows' "Add action" button threw

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { LeadFormDto, PageBlockDto, VideoDto } from "./api.js";
+import { LIST_OPERATORS, type LeadFormDto, type ListOperator, type PageBlockDto, type VideoDto } from "./api.js";
 
 const SIMPLE_BLOCK_TYPES: PageBlockDto["type"][] = ["heading", "paragraph", "image", "button", "divider", "spacer", "html", "form", "video"];
 
@@ -25,6 +25,8 @@ function emptyBlock(type: PageBlockDto["type"]): PageBlockDto {
       return { type, formId: "" };
     case "video":
       return { type, videoId: "" };
+    case "dynamic":
+      return { type, condition: { property: "", operator: "equals", value: "" }, matchBlocks: [], fallbackBlocks: [] };
   }
 }
 
@@ -44,6 +46,11 @@ function emptyBlock(type: PageBlockDto["type"]): PageBlockDto {
  * keyboard, and this is the one place in the app dense enough with
  * interactive children that losing keyboard reorder would be a real
  * regression, not just a style preference.
+ *
+ * "dynamic" (added 2026-12-02) is the other container block type, gated by
+ * the same `allowColumns` flag as "columns" - both share the identical
+ * one-level-deep nesting rule pagesService.ts's validateBlocks enforces
+ * server-side, so neither offers itself (or the other) one level down.
  */
 export function BlockList({
   blocks,
@@ -63,7 +70,7 @@ export function BlockList({
   const [newBlockType, setNewBlockType] = useState<PageBlockDto["type"]>("heading");
   const [newColumnCount, setNewColumnCount] = useState<2 | 3>(2);
 
-  const blockTypes = allowColumns ? [...SIMPLE_BLOCK_TYPES, "columns" as const] : SIMPLE_BLOCK_TYPES;
+  const blockTypes = allowColumns ? [...SIMPLE_BLOCK_TYPES, "columns" as const, "dynamic" as const] : SIMPLE_BLOCK_TYPES;
 
   function update(index: number, next: PageBlockDto) {
     onChange(blocks.map((b, i) => (i === index ? next : b)));
@@ -204,6 +211,59 @@ export function BlockList({
                   />
                 </div>
               ))}
+            </div>
+          )}
+          {block.type === "dynamic" && (
+            <div className="block-dynamic">
+              <span className="nova-hint">Show different content based on the visitor's record:</span>
+              <div className="inline-form">
+                <input
+                  placeholder="Property (e.g. lifecycle_stage)"
+                  value={block.condition.property}
+                  onChange={(e) => update(index, { ...block, condition: { ...block.condition, property: e.target.value } })}
+                />
+                <select
+                  value={block.condition.operator}
+                  onChange={(e) =>
+                    update(index, { ...block, condition: { ...block.condition, operator: e.target.value as ListOperator } })
+                  }
+                >
+                  {LIST_OPERATORS.map((op) => (
+                    <option key={op} value={op}>
+                      {op}
+                    </option>
+                  ))}
+                </select>
+                {!["is_empty", "is_not_empty"].includes(block.condition.operator) && (
+                  <input
+                    placeholder="Value"
+                    value={block.condition.value ?? ""}
+                    onChange={(e) => update(index, { ...block, condition: { ...block.condition, value: e.target.value } })}
+                  />
+                )}
+              </div>
+
+              <span className="nova-hint">Shown when the condition matches:</span>
+              <div className="block-column">
+                <BlockList
+                  blocks={block.matchBlocks}
+                  onChange={(next) => update(index, { ...block, matchBlocks: next })}
+                  allowColumns={false}
+                  forms={forms}
+                  videos={videos}
+                />
+              </div>
+
+              <span className="nova-hint">Shown otherwise (also what search engines and first-time visitors see):</span>
+              <div className="block-column">
+                <BlockList
+                  blocks={block.fallbackBlocks}
+                  onChange={(next) => update(index, { ...block, fallbackBlocks: next })}
+                  allowColumns={false}
+                  forms={forms}
+                  videos={videos}
+                />
+              </div>
             </div>
           )}
         </div>

@@ -488,6 +488,26 @@ part of that explicit list.
 
 ## Next (in rough priority order)
 
+-1. **HubSpot-parity pass, part 2** - ran an explicit audit against HubSpot's
+   current feature set (2026-12-03); 8 real gaps found, 3 landed in part 1
+   (see `docs/CHANGELOG.md` 2026-12-03 and `docs/ARCHITECTURE.md` ->
+   "HubSpot-parity pass: quotes, CMS depth, surveys"). Still pending:
+   - **Round-robin meeting assignment** - `BookingPage` is single-host only
+     (`userId`); needs a `rotationUserIds Json?` column, a fairness+
+     availability picker, and a frontend multi-host selector.
+   - **TikTok Ads connector** - `AdPlatform` enum only has
+     GOOGLE_ADS/FACEBOOK_ADS/LINKEDIN_ADS; needs a migration plus a real
+     `AD_PROVIDERS` entry (OAuth endpoints are easy, blocked on the user's
+     own TikTok developer app credentials same as the existing three).
+   - **Custom theme packaging** - `PageTheme` is a fixed 4-value enum
+     (DEFAULT/DARK/BOLD/MINIMAL); true tenant-defined reusable themes need
+     real schema work beyond that enum.
+   - **Real Marketplace app installs** - `Marketplace.tsx` is browse-only
+     today; needs an actual install/connect flow, not just a listing.
+   - **A proper help-desk agent workflow** - queues, assignment rules,
+     canned replies, and a "my open tickets" view on top of the existing
+     `ticket` object type.
+
 0. **Deploy to the actual Hostinger VPS** - deferred at the user's request in
    favor of finishing more buildable features first (2026-11-20). The local
    build-verification pass proved the Docker images and compose file work;

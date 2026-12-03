@@ -29,10 +29,32 @@ const THEME_VARS: Record<PageTheme, string> = {
  * copy - see blogRenderer.ts. `tenantSlug` is only used by "form"/"video"
  * blocks (added 2026-12-02), which embed a public Nova form/video page by
  * URL - every other block type ignores it, so callers that never use
- * those two block types (none currently do) could in principle pass "". */
+ * those two block types (none currently do) could in principle pass "".
+ * Does NOT emit the client-side swap script for "dynamic" blocks (that's
+ * renderPageHtml-only, below) - a blog post's dynamic block therefore
+ * renders only its fallback content, server-side; see
+ * renderBlocksToHtmlWithDynamic for the variant that also collects the
+ * {id, condition} pairs the swap script needs. */
 export function renderBlocksToHtml(blocks: unknown, tenantSlug: string): string {
   const list = Array.isArray(blocks) ? (blocks as PageBlock[]) : [];
-  return list.map((b) => renderBlock(b, tenantSlug)).join("\n");
+  return list.map((b) => renderBlock(b, tenantSlug, { n: 0 })).join("\n");
+}
+
+export interface DynamicBlockRef {
+  id: string;
+  condition: unknown;
+}
+
+/** Same rendering as renderBlocksToHtml, but also returns the {id,
+ * condition} pairs needed to drive the client-side swap script - used only
+ * by renderPageHtml (Pages, not Blog - see the client-side-swap limitation
+ * noted on renderBlocksToHtml above). */
+export function renderBlocksToHtmlWithDynamic(blocks: unknown, tenantSlug: string): { html: string; dynamicBlocks: DynamicBlockRef[] } {
+  const list = Array.isArray(blocks) ? (blocks as PageBlock[]) : [];
+  const counter = { n: 0 };
+  const dynamicBlocks: DynamicBlockRef[] = [];
+  const html = list.map((b) => renderBlock(b, tenantSlug, counter, dynamicBlocks)).join("\n");
+  return { html, dynamicBlocks };
 }
 
 /**
@@ -44,8 +66,17 @@ export function renderBlocksToHtml(blocks: unknown, tenantSlug: string): string 
  * still tenant-authored, same trust boundary as every other block, just
  * rendered as markup instead of text content - the same thing HubSpot's
  * own "Custom HTML module" does for its paying customers.
+ *
+ * "dynamic" (added 2026-12-02) renders its `fallbackBlocks` visibly (so the
+ * page is complete and correct on first render, before any visitor identity
+ * is known - see docs/ARCHITECTURE.md -> "Smart/dynamic content blocks" for
+ * why a first render can never know the visitor) wrapped in a
+ * data-nova-dynamic="<id>" div, and its `matchBlocks` into an inert
+ * <template data-nova-dynamic-match="<id>">, so the inline swap script
+ * renderPageHtml appends can swap the div's content in-place once the
+ * server tells it the visitor's condition matched - no second page load.
  */
-function renderBlock(block: PageBlock, tenantSlug: string): string {
+function renderBlock(block: PageBlock, tenantSlug: string, dynamicCounter: { n: number }, dynamicBlocks?: DynamicBlockRef[]): string {
   switch (block.type) {
     case "heading": {
       const level = [1, 2, 3, 4].includes(Number(block.level)) ? Number(block.level) : 2;
@@ -68,9 +99,18 @@ function renderBlock(block: PageBlock, tenantSlug: string): string {
     case "columns": {
       const columns = Array.isArray(block.columns) ? (block.columns as PageBlock[][]) : [];
       const cols = columns
-        .map((col) => `<div class="nova-column">${col.map((b) => renderBlock(b, tenantSlug)).join("\n")}</div>`)
+        .map((col) => `<div class="nova-column">${col.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks)).join("\n")}</div>`)
         .join("\n");
       return `<div class="nova-columns" style="--nova-column-count:${columns.length}">${cols}</div>`;
+    }
+    case "dynamic": {
+      const id = `nova-dyn-${dynamicCounter.n++}`;
+      dynamicBlocks?.push({ id, condition: block.condition });
+      const fallbackBlocks = Array.isArray(block.fallbackBlocks) ? (block.fallbackBlocks as PageBlock[]) : [];
+      const matchBlocks = Array.isArray(block.matchBlocks) ? (block.matchBlocks as PageBlock[]) : [];
+      const fallbackHtml = fallbackBlocks.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks)).join("\n");
+      const matchHtml = matchBlocks.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks)).join("\n");
+      return `<div data-nova-dynamic="${id}">${fallbackHtml}</div><template data-nova-dynamic-match="${id}">${matchHtml}</template>`;
     }
     case "form":
       return typeof block.formId === "string" && block.formId
@@ -85,12 +125,50 @@ function renderBlock(block: PageBlock, tenantSlug: string): string {
   }
 }
 
+/** Nova's own hosted pages don't otherwise embed the tracking script at all
+ * (it's normally only for a tenant's own EXTERNAL site - see
+ * trackingScript.ts) - but the dynamic-content swap needs a visitor id, so
+ * when a page has at least one "dynamic" block, the tracking script tag is
+ * added here, scoped to just that page. `</script>` is escaped inside the
+ * JSON payload so a tenant-authored condition value can't break out of the
+ * inline <script> tag. */
+function renderDynamicContentScript(tenantSlug: string, dynamicBlocks: DynamicBlockRef[]): string {
+  if (dynamicBlocks.length === 0) return "";
+  const payload = JSON.stringify(dynamicBlocks).replace(/</g, "\\u003c");
+  const endpoint = JSON.stringify(`${brand.url}/public/pages/${tenantSlug}/dynamic-content`);
+  return `
+<script src="${brand.url}/public/tracking/${encodeURIComponent(tenantSlug)}/t.js"></script>
+<script>
+(function () {
+  var blocks = ${payload};
+  var visitorId = (window.nova && window.nova.visitorId) || null;
+  if (!visitorId) return;
+  fetch(${endpoint}, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitorId: visitorId, blocks: blocks }),
+  })
+    .then(function (res) { return res.ok ? res.json() : {}; })
+    .then(function (results) {
+      Object.keys(results).forEach(function (id) {
+        if (!results[id]) return;
+        var target = document.querySelector('[data-nova-dynamic="' + id + '"]');
+        var tpl = document.querySelector('template[data-nova-dynamic-match="' + id + '"]');
+        if (target && tpl) target.innerHTML = tpl.innerHTML;
+      });
+    })
+    .catch(function () {});
+})();
+</script>`;
+}
+
 export function renderPageHtml(
   page: { title: string; blocks: unknown; metaDescription?: string | null; theme?: PageTheme },
   tenantSlug: string,
   extraCta?: { text: string; href: string },
 ): string {
-  const body = renderBlocksToHtml(page.blocks, tenantSlug);
+  const { html: body, dynamicBlocks } = renderBlocksToHtmlWithDynamic(page.blocks, tenantSlug);
+  const dynamicScript = renderDynamicContentScript(tenantSlug, dynamicBlocks);
   // A/B test variants get one automatically appended call-to-action
   // (abTestsService.ts) - not part of the tenant's own block content, so
   // it's rendered separately rather than injected into `blocks`.
@@ -122,7 +200,7 @@ export function renderPageHtml(
 </style>
 </head>
 <body>
-${body}${ctaHtml}
+${body}${ctaHtml}${dynamicScript}
 </body>
 </html>`;
 }

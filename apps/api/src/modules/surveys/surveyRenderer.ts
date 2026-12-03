@@ -29,6 +29,10 @@ function renderQuestion(q: SurveyQuestion): string {
     const options = [1, 2, 3, 4, 5].map((n) => `<option value="${n}">${n}</option>`).join("");
     return `<label>${escapeHtml(q.text)}<select name="${escapeHtml(name)}"><option value="">Select...</option>${options}</select></label>`;
   }
+  if (q.type === "nps") {
+    const options = Array.from({ length: 11 }, (_, n) => `<option value="${n}">${n}</option>`).join("");
+    return `<label>${escapeHtml(q.text)}<select name="${escapeHtml(name)}"><option value="">Select...</option>${options}</select><span style="font-size:0.8rem;color:#666;display:flex;justify-content:space-between;"><span>Not likely</span><span>Very likely</span></span></label>`;
+  }
   if (q.type === "choice") {
     const options = (q.choices ?? []).map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
     return `<label>${escapeHtml(q.text)}<select name="${escapeHtml(name)}"><option value="">Select...</option>${options}</select></label>`;

@@ -1,8 +1,26 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import { brand } from "@nova/config";
 import { prisma, withTenant } from "@nova/db";
-import { getPublishedPageBySlug, listPublishedPageSlugs, recordPageView } from "./pagesService.js";
+import { CONDITION_OPERATORS } from "../../lib/conditionMatching.js";
+import { evaluateDynamicContentConditions, getPublishedPageBySlug, listPublishedPageSlugs, recordPageView } from "./pagesService.js";
 import { renderPageHtml } from "./pageRenderer.js";
+
+const DynamicContentBodySchema = z.object({
+  visitorId: z.string().min(1),
+  blocks: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        condition: z.object({
+          property: z.string().min(1),
+          operator: z.enum(CONDITION_OPERATORS),
+          value: z.unknown().optional(),
+        }),
+      }),
+    )
+    .max(20),
+});
 
 /**
  * Public, unauthenticated page serving - registered under /public/, the one
@@ -37,6 +55,29 @@ export async function publicPagesRoutes(app: FastifyInstance) {
 
     reply.type("text/html");
     return renderPageHtml(page, tenantSlug);
+  });
+
+  // Backs the inline swap script renderPageHtml appends for pages with at
+  // least one "dynamic" block (see pageRenderer.ts) - evaluates each
+  // {id, condition} pair against this visitor's linked record and returns
+  // only booleans, never actual property values (see
+  // evaluateDynamicContentConditions's doc comment for why).
+  app.post("/public/pages/:tenantSlug/dynamic-content", async (req, reply) => {
+    const { tenantSlug } = req.params as { tenantSlug: string };
+    const parsed = DynamicContentBodySchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Invalid request body" });
+
+    const tenant = await prisma.tenant.findUnique({ where: { slug: tenantSlug } });
+    if (!tenant) return reply.code(404).send("Not found");
+
+    const results = await withTenant(tenant.id, (db) =>
+      evaluateDynamicContentConditions(db, {
+        tenantId: tenant.id,
+        visitorToken: parsed.data.visitorId,
+        blocks: parsed.data.blocks,
+      }),
+    );
+    return results;
   });
 
   // Basic SEO: one sitemap/robots.txt per tenant, listing only its own

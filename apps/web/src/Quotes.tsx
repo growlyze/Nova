@@ -7,6 +7,8 @@ const STATUSES = ["draft", "sent", "accepted", "declined"];
 function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () => void }) {
   const { me } = useSession();
   const [data, setData] = useState<QuoteWithLineItemsDto | null>(null);
+  const [products, setProducts] = useState<CrmRecordDto[]>([]);
+  const [selectedProductId, setSelectedProductId] = useState("");
   const [productName, setProductName] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [unitPrice, setUnitPrice] = useState(0);
@@ -23,13 +25,30 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
 
   useEffect(() => {
     load();
+    api.listRecords("product").then(setProducts).catch(() => setProducts([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteId]);
+
+  // Picking a catalog product pre-fills the free-text name/price inputs
+  // below rather than replacing them - a line item is still just
+  // name+qty+price at add time (addLineItem denormalizes/snapshots it,
+  // same as every other "copy the value in, don't live-join" pattern in
+  // this app), so an ad hoc one-off item with no catalog entry keeps
+  // working exactly as before.
+  function pickProduct(productId: string) {
+    setSelectedProductId(productId);
+    const product = products.find((p) => p.id === productId);
+    if (product) {
+      setProductName(String(product.properties.name ?? product.primaryLabel ?? ""));
+      setUnitPrice(Number(product.properties.unit_price ?? 0));
+    }
+  }
 
   async function addItem(e: FormEvent) {
     e.preventDefault();
     try {
       await api.addQuoteLineItem(quoteId, { productName, quantity, unitPrice });
+      setSelectedProductId("");
       setProductName("");
       setQuantity(1);
       setUnitPrice(0);
@@ -79,6 +98,19 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
         </a>
       </div>
       {error && <p className="error">{error}</p>}
+      {String(data.quote.properties.status ?? "") === "accepted" && !!data.quote.properties.signed_by_name && (
+        <div className="nova-hint">
+          Signed by {String(data.quote.properties.signed_by_name)}
+          {data.quote.properties.signed_at ? ` on ${new Date(String(data.quote.properties.signed_at)).toLocaleString()}` : ""}
+          {!!data.quote.properties.signature_image && (
+            <img
+              src={String(data.quote.properties.signature_image)}
+              alt="Signature"
+              style={{ display: "block", maxWidth: 220, marginTop: "0.4rem", border: "1px solid var(--color-border)", borderRadius: 4 }}
+            />
+          )}
+        </div>
+      )}
       <table>
         <thead>
           <tr>
@@ -114,6 +146,14 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
         </tbody>
       </table>
       <form className="inline-form" onSubmit={addItem}>
+        <select value={selectedProductId} onChange={(e) => pickProduct(e.target.value)}>
+          <option value="">Pick from catalog...</option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.primaryLabel ?? String(p.properties.name ?? "")}
+            </option>
+          ))}
+        </select>
         <input placeholder="Product name" value={productName} onChange={(e) => setProductName(e.target.value)} required />
         <input
           type="number"

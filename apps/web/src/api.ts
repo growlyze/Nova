@@ -166,7 +166,8 @@ export type PageBlockDto =
   | { type: "html"; html: string }
   | { type: "columns"; columns: PageBlockDto[][] }
   | { type: "form"; formId: string }
-  | { type: "video"; videoId: string };
+  | { type: "video"; videoId: string }
+  | { type: "dynamic"; condition: ListFilterCondition; matchBlocks: PageBlockDto[]; fallbackBlocks: PageBlockDto[] };
 
 export interface PageAnalyticsDto {
   pageId: string;
@@ -474,7 +475,7 @@ export interface ConversationDto {
   lastMessage: ConversationMessageDto | null;
 }
 
-export type SurveyQuestionType = "text" | "rating" | "choice";
+export type SurveyQuestionType = "text" | "rating" | "choice" | "nps";
 
 export interface SurveyQuestionDto {
   id: string;
@@ -500,6 +501,11 @@ export interface SurveyResultsDto {
     type: SurveyQuestionType;
     responseCount: number;
     average?: number | null;
+    csatScore?: number | null;
+    npsScore?: number | null;
+    promoters?: number;
+    passives?: number;
+    detractors?: number;
     breakdown?: { value: string; count: number }[];
     textAnswers?: string[];
   }[];

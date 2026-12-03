@@ -30,12 +30,79 @@ function basePage(title: string, body: string): string {
   button { font: inherit; padding: 0.5rem 1.2rem; border: none; border-radius: 6px; cursor: pointer; margin-right: 0.5rem; }
   .accept { background: #1a7a3a; color: #fff; }
   .decline { background: #b3261e; color: #fff; }
+  .accept-panel { display: block; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin-top: 1rem; max-width: 420px; }
+  .accept-panel label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+  .accept-panel input[type="text"] { width: 100%; padding: 0.4rem; margin-bottom: 0.75rem; box-sizing: border-box; }
+  .sig-pad { border: 1px solid #ccc; border-radius: 4px; touch-action: none; cursor: crosshair; display: block; margin-bottom: 0.5rem; }
+  .sig-clear { background: #eee; color: #1a1a1a; padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+  .signature-block img { max-width: 260px; display: block; border: 1px solid #eee; border-radius: 4px; margin-top: 0.3rem; }
 </style>
 </head>
 <body>
 ${body}
 </body>
 </html>`;
+}
+
+/**
+ * Signature pad (added 2026-12-02, for quote e-signature capture) - plain
+ * mouse/touch pointer events on a <canvas>, no new npm dependency (this app
+ * has zero signature-pad libraries, same "dependency-free inline script"
+ * choice as the booking page's timezone-detect script above). On submit,
+ * the canvas is serialized to a PNG data URL into a hidden field - this is
+ * the only reason the accept form needs client-side JS at all; declining
+ * (and the whole rest of this no-JS <form> flow) stays plain HTML.
+ * Client-side "did they actually draw anything" guard is UX-only - the
+ * real requirement (a non-empty signatureDataUrl) is enforced server-side
+ * in quotesService.ts's setQuoteStatus; this isn't legally-binding e-sign
+ * compliance, just real parity with what most quote tools' "accept" flow
+ * actually amounts to.
+ */
+function signaturePadScript(): string {
+  return `<script>(function(){
+  var canvas = document.getElementById('sig-canvas');
+  if (!canvas) return;
+  var ctx = canvas.getContext('2d');
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  var drawing = false, drew = false, last = null;
+
+  function pos(e) {
+    var rect = canvas.getBoundingClientRect();
+    var p = e.touches ? e.touches[0] : e;
+    return { x: p.clientX - rect.left, y: p.clientY - rect.top };
+  }
+  function start(e) { drawing = true; last = pos(e); e.preventDefault(); }
+  function move(e) {
+    if (!drawing) return;
+    var p = pos(e);
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    last = p; drew = true; e.preventDefault();
+  }
+  function end() { drawing = false; }
+
+  canvas.addEventListener('mousedown', start);
+  canvas.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', end);
+  canvas.addEventListener('touchstart', start, { passive: false });
+  canvas.addEventListener('touchmove', move, { passive: false });
+  canvas.addEventListener('touchend', end);
+
+  document.getElementById('sig-clear').addEventListener('click', function() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drew = false;
+  });
+
+  document.getElementById('accept-form').addEventListener('submit', function(e) {
+    if (!drew) {
+      e.preventDefault();
+      alert('Please draw your signature before accepting.');
+      return;
+    }
+    document.getElementById('sig-data').value = canvas.toDataURL('image/png');
+  });
+})();</script>`;
 }
 
 export function renderQuotePageHtml(params: { tenantSlug: string; quoteId: string; quote: QuoteLike; lineItems: LineItemLike[] }): string {
@@ -49,11 +116,28 @@ export function renderQuotePageHtml(params: { tenantSlug: string; quoteId: strin
     .join("");
 
   const base = `/public/quotes/${encodeURIComponent(params.tenantSlug)}/${encodeURIComponent(params.quoteId)}`;
-  const actions =
-    status === "sent"
-      ? `<form method="POST" action="${base}/respond"><input type="hidden" name="action" value="accept" /><button type="submit" class="accept">Accept</button></form>
-<form method="POST" action="${base}/respond"><input type="hidden" name="action" value="decline" /><button type="submit" class="decline">Decline</button></form>`
-      : "";
+  let actions = "";
+  if (status === "sent") {
+    actions = `<div class="accept-panel">
+<form method="POST" action="${base}/respond" id="accept-form">
+<input type="hidden" name="action" value="accept" />
+<input type="hidden" name="signatureDataUrl" id="sig-data" />
+<label for="signedByName">Type your full name</label>
+<input type="text" name="signedByName" id="signedByName" required />
+<label>Draw your signature</label>
+<canvas id="sig-canvas" class="sig-pad" width="360" height="120"></canvas>
+<button type="button" id="sig-clear" class="sig-clear">Clear</button>
+<button type="submit" class="accept">Accept &amp; sign</button>
+</form>
+${signaturePadScript()}
+</div>
+<form method="POST" action="${base}/respond"><input type="hidden" name="action" value="decline" /><button type="submit" class="decline">Decline</button></form>`;
+  } else if (status === "accepted" && props.signed_by_name) {
+    actions = `<div class="signature-block">
+<p><strong>Signed by:</strong> ${escapeHtml(props.signed_by_name)}${props.signed_at ? ` on ${escapeHtml(new Date(String(props.signed_at)).toLocaleString())}` : ""}</p>
+${props.signature_image ? `<img src="${escapeHtml(props.signature_image)}" alt="Signature" />` : ""}
+</div>`;
+  }
 
   return basePage(
     params.quote.primaryLabel ?? "Quote",

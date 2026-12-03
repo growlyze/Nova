@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { withTenant } from "@nova/db";
 import { getPublicQuote, setQuoteStatus } from "./quotesService.js";
+import { ValidationError } from "../records/recordsService.js";
 import { renderQuotePageHtml, renderQuoteResponseHtml } from "./quotePageRenderer.js";
 
 /**
@@ -35,22 +36,34 @@ export async function publicQuoteRoutes(app: FastifyInstance) {
       const result = await getPublicQuote(tenantSlug, quoteId);
       if (!result) return reply.code(404).send("Not found");
 
-      const body = (req.body ?? {}) as { action?: string };
+      const body = (req.body ?? {}) as { action?: string; signedByName?: string; signatureDataUrl?: string };
       const status = body.action === "accept" ? "accepted" : body.action === "decline" ? "declined" : null;
       reply.type("text/html");
       if (!status) {
         return reply.code(400).send(renderQuoteResponseHtml({ title: "Quote", message: "Invalid response." }));
       }
 
-      await withTenant(result.tenantId, (db) =>
-        setQuoteStatus(db, {
-          tenantId: result.tenantId,
-          quoteId,
-          status,
-          actorType: "SYSTEM",
-          actorId: `quote_response:${quoteId}`,
-        }),
-      );
+      try {
+        await withTenant(result.tenantId, (db) =>
+          setQuoteStatus(db, {
+            tenantId: result.tenantId,
+            quoteId,
+            status,
+            signedByName: body.signedByName,
+            signatureDataUrl: body.signatureDataUrl,
+            actorType: "SYSTEM",
+            actorId: `quote_response:${quoteId}`,
+          }),
+        );
+      } catch (err) {
+        // Same "re-render the same HTML flow with a message" pattern as
+        // publicBookingPageRoutes.ts - a ValidationError propagating to
+        // server.ts's generic handler would otherwise serve a visitor raw
+        // JSON in place of this page.
+        const message = err instanceof ValidationError ? err.message : "Something went wrong recording your response. Please try again.";
+        return reply.code(400).send(renderQuoteResponseHtml({ title: result.quote.primaryLabel ?? "Quote", message }));
+      }
+
       return renderQuoteResponseHtml({
         title: result.quote.primaryLabel ?? "Quote",
         message: status === "accepted" ? "Thanks - this quote has been accepted." : "This quote has been marked as declined.",

@@ -5,10 +5,12 @@ import { processPendingWebhookDeliveries } from "./modules/webhooks/webhookDeliv
 import { processSlaRules } from "./modules/sla/slaService.js";
 import { processAllDueSocialPosts } from "./modules/social/socialPostsService.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
+import { backfillDefaultTicketPipelines } from "./modules/helpdesk/helpDeskService.js";
 
 const app = await buildServer();
 
 await backfillObjectTypes().catch((err) => app.log.error({ err }, "object type backfill failed"));
+await backfillDefaultTicketPipelines().catch((err) => app.log.error({ err }, "default ticket pipeline backfill failed"));
 
 app
   .listen({ port: env.apiPort, host: "0.0.0.0" })

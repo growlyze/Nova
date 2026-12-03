@@ -883,6 +883,71 @@ one stayed untouched, and running the poller a second time left the
 escalated ticket's `updatedAt` unchanged - proof the idempotency check
 prevents a duplicate write.
 
+## Help desk agent workflow
+
+`modules/helpdesk/` - queues, assignment rules, canned replies, and a "my
+open tickets" view, closing the gap that tickets previously had zero
+staff-facing workflow (only the generic Object Workspace, identical to any
+other object type, and the customer-facing portal in `modules/portal/`).
+
+**Queues reuse the existing Pipeline system rather than a new model.**
+`pipelinesService.ts` already seeds `pipeline_id`/`stage_id` as plain
+TEXT properties on any object type and provides generic
+create/list/move-to-stage operations - there is nothing queue-specific
+about a Kanban board of records grouped by stage. Every tenant gets one
+default "Support" pipeline (New / Open / Waiting on customer / Closed),
+created idempotently by `ensureDefaultTicketPipeline` (skips creation if
+the tenant already has any pipeline for `ticket`) - at signup for new
+tenants, and via a one-time boot-time sweep
+(`backfillDefaultTicketPipelines`, registered in `index.ts` alongside
+`backfillObjectTypes`) for tenants that existed before this feature
+shipped. A second, bespoke "queue" model would have duplicated
+Pipeline/PipelineStage for no reason.
+
+**Assignment is least-loaded, not strict round-robin** - the same
+reasoning as the round-robin meeting-assignment feature
+(`bookingPagesService.ts`'s `pickRotationHost`): alternating turns in a
+fixed order can hand the next ticket to someone already overloaded,
+while picking whoever currently has the fewest open tickets self-corrects
+regardless of history. `TicketAssignmentRule` (its own Prisma model, not
+a `CrmRecord` - it's tenant configuration, not a business record, same
+category as `SlaRule`) holds an ordered list of conditions
+(`lib/conditionMatching.ts`'s shared operator vocabulary, same as
+Lists/Lead Scoring/SLA/Dynamic Content) each with a candidate pool
+(`assigneeUserIds`). `assignTicket` evaluates active rules in `order`,
+first match wins, then counts each candidate's current open-ticket load
+and assigns to the lowest. A ticket matching no rule is left unassigned
+rather than erroring - silence, not a thrown error, is the correct
+outcome when a tenant simply hasn't configured routing for some case yet.
+Load-counting fetches by `owner_id` at the database level (a clean JSON-
+path equality filter) and then checks "not closed" in application code
+via `matchesCondition` - there's no clean Prisma JSON-path "not equals"
+shape, and an absent `status` has to read as "open" (there is no stored
+ENUM default in this model), which `matchesCondition`'s `not_equals`
+already encodes correctly without a special case.
+
+**Staff-facing ticket replies mirror `portalService.ts`'s customer-facing
+flow rather than extending it.** Both write through the same
+`ticket`/`ticket_reply` object types and the same `"reply_to"`
+association label, so either side's reply thread is just "every
+association off this ticket whose other end is a `ticket_reply`." The
+staff side (`helpDeskService.ts`'s `addStaffTicketReply`) has no
+contact-ownership check - any staff member in the tenant can reply to
+any ticket, there's no "this ticket belongs to this rep" concept - and
+stamps `author_type: "staff"` instead of `"customer"`, which is what lets
+either UI tell the two kinds of reply apart when rendering the thread.
+A customer-filed ticket (`portalService.ts`'s `createPortalTicket`) gets
+the same default-pipeline placement and auto-assignment call as a
+staff-created one, so it doesn't skip the queue just because it came in
+through the portal.
+
+Canned replies (`canned_reply` object type: `title`, `body`) are managed
+entirely through the existing generic `/records/canned_reply` CRUD - no
+dedicated routes, following this codebase's "a reusable snippet is just
+a record" convention (same as `page_theme`/`product`). The reply composer
+loads them to prefill (not auto-send) the textarea, so a canned reply is
+always a starting point a rep can edit, never a blind auto-send.
+
 ## Surveys
 
 `modules/surveys/` - same no-JS embeddable `<form>` pattern as lead

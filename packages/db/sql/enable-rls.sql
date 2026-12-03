@@ -20,7 +20,7 @@ BEGIN
       'PermissionSet', 'Team', 'TeamMembership', 'List', 'ListMembership',
       'SavedReport', 'LeadForm', 'BookingPage', 'ObjectPermission',
       'Conversation', 'ConversationMessage', 'ScoringRule',
-      'KnowledgeBaseArticle', 'SlaRule', 'Survey', 'SurveyResponse',
+      'KnowledgeBaseArticle', 'SlaRule', 'TicketAssignmentRule', 'Survey', 'SurveyResponse',
       'EmailBlast', 'PageView', 'PageAbTest',
       'Dashboard', 'Playbook', 'BlogPost',
       'FieldPermission', 'EmailSuppression', 'CustomReport',

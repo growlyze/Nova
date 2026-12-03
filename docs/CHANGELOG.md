@@ -2,6 +2,42 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-03 - Help desk agent workflow
+
+Tickets previously had zero staff-facing workflow (only the generic Object
+Workspace, same as any other object type, plus a customer-facing portal).
+Added a real agent workflow: queues, assignment rules, canned replies, and a
+"my open tickets" view.
+
+- **Queues** reuse the existing generic Pipeline system (no new model) - a
+  default "Support" pipeline (New / Open / Waiting on customer / Closed) is
+  created for every tenant, idempotently, at signup and via a one-time boot
+  backfill for existing tenants.
+- **Assignment rules** (`TicketAssignmentRule`, new Prisma model + migration
+  `add_ticket_assignment_rules`) evaluate in order, first active match
+  wins; within that rule's candidate pool, the ticket goes to whoever
+  currently has the fewest open tickets (least-loaded, same reasoning as
+  the round-robin meeting-assignment feature), not strict alternation.
+  Unmatched tickets are left unassigned rather than erroring.
+- **Canned replies** are a new `canned_reply` object type managed through
+  the existing generic record CRUD - no dedicated routes.
+- The staff-facing reply flow (`modules/helpdesk/helpDeskService.ts`)
+  mirrors the customer-facing portal's ticket/reply pattern (same
+  `ticket_reply` object type and `"reply_to"` association), but with no
+  contact-ownership check and `author_type: "staff"`. A customer-filed
+  portal ticket now also gets the default pipeline placement and
+  auto-assignment a staff-created one gets.
+- New `ticket.status`/`owner_id`/`pipeline_id`/`stage_id` properties
+  reach existing tenants via the existing object-type backfill mechanism.
+- New frontend page `HelpDesk.tsx` ("My open tickets" / "Queues" /
+  "Canned replies" / "Assignment rules" tabs, plus a ticket detail panel
+  with the full reply thread and a canned-reply-assisted composer), added
+  to the Service nav group.
+
+See `docs/ARCHITECTURE.md` -> "Help desk agent workflow" for the design
+reasoning (why queues reuse pipelines, why assignment is least-loaded, and
+the staff-vs-portal reply split).
+
 ## 2026-12-03 - Slack notifications (real Marketplace install)
 
 The Marketplace's "Connected apps" section previously listed Slack as a

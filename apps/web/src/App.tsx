@@ -21,6 +21,7 @@ import { Quotes } from "./Quotes.js";
 import { LeadScoring } from "./LeadScoring.js";
 import { KnowledgeBase } from "./KnowledgeBase.js";
 import { SlaRules } from "./SlaRules.js";
+import { HelpDesk } from "./HelpDesk.js";
 import { Surveys } from "./Surveys.js";
 import { EmailBlasts } from "./EmailBlasts.js";
 import { AbTests } from "./AbTests.js";
@@ -87,6 +88,7 @@ export default function App() {
               <Route path="lead-scoring" element={<LeadScoring />} />
               <Route path="knowledge-base" element={<KnowledgeBase />} />
               <Route path="sla-rules" element={<SlaRules />} />
+              <Route path="help-desk" element={<HelpDesk />} />
               <Route path="surveys" element={<Surveys />} />
               <Route path="email-blasts" element={<EmailBlasts />} />
               <Route path="ab-tests" element={<AbTests />} />

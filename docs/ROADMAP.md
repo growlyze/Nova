@@ -495,12 +495,13 @@ part of that explicit list.
    surveys", "Round-robin meeting assignment", "Ad platform integrations
    (scaffolded)" for the TikTok connector, and "Custom theme packaging").
    Two related, separately-queued items were raised by the user after the
-   original 8-item audit (not part of it). One is done: Slack notifications
-   (2026-12-03) is Marketplace's first real, non-blocked install - see
-   `docs/ARCHITECTURE.md` -> "Slack notifications". Still pending:
-   - **A proper help-desk agent workflow** - queues, assignment rules,
-     canned replies, and a "my open tickets" view on top of the existing
-     `ticket` object type.
+   original 8-item audit (not part of it) - both are now done: Slack
+   notifications (2026-12-03), Marketplace's first real, non-blocked
+   install (see `docs/ARCHITECTURE.md` -> "Slack notifications"), and the
+   help desk agent workflow (2026-12-03) - queues, assignment rules,
+   canned replies, and a "my open tickets" view on top of the existing
+   `ticket` object type (see `docs/ARCHITECTURE.md` -> "Help desk agent
+   workflow"). Nothing left pending from this list.
 
 0. **Deploy to the actual Hostinger VPS** - deferred at the user's request in
    favor of finishing more buildable features first (2026-11-20). The local

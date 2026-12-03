@@ -57,6 +57,7 @@ const EXPECTED_TENANT_SCOPED_TABLES = [
   "ScoringRule",
   "KnowledgeBaseArticle",
   "SlaRule",
+  "TicketAssignmentRule",
   "Survey",
   "SurveyResponse",
   "EmailBlast",

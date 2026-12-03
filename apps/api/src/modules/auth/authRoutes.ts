@@ -4,6 +4,7 @@ import { prisma, withTenant } from "@nova/db";
 import { hashPassword, signSession, verifyPassword } from "../../lib/auth.js";
 import { slugify, randomSuffix } from "../../lib/slug.js";
 import { seedDefaultObjectTypes } from "../objectTypes/seedDefaults.js";
+import { ensureDefaultTicketPipeline } from "../helpdesk/helpDeskService.js";
 import { recordAudit } from "../audit/auditService.js";
 import { requireSession } from "../../plugins/auth.js";
 import { verifyInviteToken } from "../users/usersService.js";
@@ -59,6 +60,7 @@ export async function authRoutes(app: FastifyInstance) {
         },
       });
       await seedDefaultObjectTypes(db, tenant.id);
+      await ensureDefaultTicketPipeline(db, tenant.id);
       await recordAudit(db, {
         tenantId: tenant.id,
         actorType: "USER",

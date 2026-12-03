@@ -541,6 +541,22 @@ export interface SlaRuleDto {
   isActive: boolean;
 }
 
+export interface TicketAssignmentRuleDto {
+  id: string;
+  name: string;
+  order: number;
+  conditionProperty: string;
+  conditionOperator: ListOperator;
+  conditionValue: string | null;
+  assigneeUserIds: string[];
+  isActive: boolean;
+}
+
+export interface TicketDetailDto {
+  ticket: CrmRecordDto;
+  replies: (CrmRecordDto & { objectTypeId: string })[];
+}
+
 export interface ScoringRuleDto {
   id: string;
   propertyName: string;
@@ -985,6 +1001,28 @@ export const api = {
   setSlaRuleActive: (ruleId: string, isActive: boolean) =>
     request<SlaRuleDto>(`/sla-rules/${ruleId}`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
   deleteSlaRule: (ruleId: string) => request<void>(`/sla-rules/${ruleId}`, { method: "DELETE" }),
+  listTicketAssignmentRules: () => request<TicketAssignmentRuleDto[]>("/ticket-assignment-rules"),
+  createTicketAssignmentRule: (data: {
+    name: string;
+    order: number;
+    conditionProperty: string;
+    conditionOperator: ListOperator;
+    conditionValue?: string;
+    assigneeUserIds: string[];
+  }) => request<TicketAssignmentRuleDto>("/ticket-assignment-rules", { method: "POST", body: JSON.stringify(data) }),
+  setTicketAssignmentRuleActive: (ruleId: string, isActive: boolean) =>
+    request<TicketAssignmentRuleDto>(`/ticket-assignment-rules/${ruleId}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  deleteTicketAssignmentRule: (ruleId: string) => request<void>(`/ticket-assignment-rules/${ruleId}`, { method: "DELETE" }),
+  listMyOpenTickets: () => request<CrmRecordDto[]>("/help-desk/my-tickets"),
+  getStaffTicketDetail: (ticketId: string) => request<TicketDetailDto>(`/help-desk/tickets/${ticketId}`),
+  createStaffTicket: (data: { subject: string; description?: string; priority?: string }) =>
+    request<CrmRecordDto>("/help-desk/tickets", { method: "POST", body: JSON.stringify(data) }),
+  addStaffTicketReply: (ticketId: string, body: string) =>
+    request<CrmRecordDto>(`/help-desk/tickets/${ticketId}/reply`, { method: "POST", body: JSON.stringify({ body }) }),
+  setTicketStatus: (ticketId: string, status: "open" | "pending" | "closed") =>
+    request<CrmRecordDto>(`/help-desk/tickets/${ticketId}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  setTicketOwner: (ticketId: string, ownerId: string) =>
+    request<CrmRecordDto>(`/help-desk/tickets/${ticketId}/owner`, { method: "PATCH", body: JSON.stringify({ ownerId }) }),
   listSurveys: () => request<SurveyDto[]>("/surveys"),
   createSurvey: (name: string) => request<SurveyDto>("/surveys", { method: "POST", body: JSON.stringify({ name }) }),
   setSurveyQuestions: (surveyId: string, questions: SurveyQuestionDto[]) =>

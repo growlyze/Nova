@@ -102,11 +102,15 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     ],
   },
   {
-    // Needed no new infrastructure, same as meetings: a ticket pipeline
-    // (New / Waiting on contact / Closed, say) uses the exact same
-    // Pipeline/PipelineStage machinery as a deal pipeline - create one via
-    // POST /pipelines with objectTypeName "ticket" like any other object
-    // type. There is nothing ticket-specific in the codebase at all.
+    // The help desk agent workflow (added 2026-12-03) builds on this with
+    // no new object-level infrastructure, same as meetings: a ticket
+    // pipeline (New / Open / Waiting on customer / Closed) uses the exact
+    // same Pipeline/PipelineStage machinery as a deal pipeline - see
+    // helpDeskService.ts's ensureDefaultTicketPipeline. `status`/`owner_id`
+    // have no stored default (no ENUM default concept in this model, see
+    // the ObjectTypeDef interface above) - absent means "open"/unassigned
+    // everywhere this is read. See docs/ARCHITECTURE.md -> "Help desk
+    // agent workflow".
     name: "ticket",
     label: "Ticket",
     pluralLabel: "Tickets",
@@ -119,6 +123,15 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
         fieldType: "ENUM",
         options: { choices: ["low", "medium", "high"] },
       },
+      {
+        name: "status",
+        label: "Status",
+        fieldType: "ENUM",
+        options: { choices: ["open", "pending", "closed"] },
+      },
+      { name: "owner_id", label: "Owner", fieldType: "TEXT" },
+      { name: "pipeline_id", label: "Pipeline", fieldType: "TEXT" },
+      { name: "stage_id", label: "Stage", fieldType: "TEXT" },
     ],
   },
   {
@@ -256,6 +269,19 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
         fieldType: "ENUM",
         options: { choices: ["customer", "staff"] },
       },
+    ],
+  },
+  {
+    // Reusable help desk reply snippets - managed entirely through the
+    // generic /records/canned_reply CRUD, no dedicated routes. The reply
+    // composer in HelpDesk.tsx loads these to prefill (not auto-send) the
+    // textarea.
+    name: "canned_reply",
+    label: "Canned reply",
+    pluralLabel: "Canned replies",
+    properties: [
+      { name: "title", label: "Title", fieldType: "TEXT", isRequired: true },
+      { name: "body", label: "Body", fieldType: "TEXT", isRequired: true },
     ],
   },
 ];

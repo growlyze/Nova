@@ -121,6 +121,7 @@ model Tenant {
   scoringRules           ScoringRule[]
   knowledgeBaseArticles  KnowledgeBaseArticle[]
   slaRules               SlaRule[]
+  ticketAssignmentRules  TicketAssignmentRule[]
   surveys                Survey[]
   surveyResponses        SurveyResponse[]
   emailBlasts            EmailBlast[]
@@ -1516,6 +1517,27 @@ model SlaRule {
   thresholdHours    Int
   actionProperty    String
   actionValue       String
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+}
+
+/// Help desk ticket assignment rules - same shape as SlaRule (tenant-scoped
+/// condition config, not a CrmRecord) but for routing instead of escalation:
+/// `order` is evaluation priority (first active match wins) and
+/// `assigneeUserIds` is the candidate pool helpDeskService.ts's assignTicket
+/// round-robins across (least-loaded pick, not strict alternation - same
+/// reasoning as bookingPagesService.ts's pickRotationHost). Always scoped to
+/// the "ticket" object type, so unlike SlaRule there's no objectTypeId.
+model TicketAssignmentRule {
+  id                String   @id @default(uuid())
+  tenantId          String
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name              String
+  order             Int
+  conditionProperty String
+  conditionOperator String
+  conditionValue    String?
+  assigneeUserIds   Json
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
 }

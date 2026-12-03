@@ -6,6 +6,7 @@ import { createMagicLinkToken } from "../../lib/portalAuth.js";
 import { brand } from "@nova/config";
 import { createRecord } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
+import { assignTicket, ensureDefaultTicketPipeline } from "../helpdesk/helpDeskService.js";
 
 /** Thrown instead of returning null - mapped to a clean 404 by the route
  * layer, same "don't confirm existence to someone who shouldn't see it"
@@ -137,11 +138,21 @@ export async function createPortalTicket(
   return withTenant(tenantId, async (db) => {
     const ticketType = await getObjectTypeByName(db, tenantId, "ticket");
     const actorId = `portal:${contactId}`;
+    // Same default "Support" pipeline/queue a staff-created ticket lands in
+    // (helpDeskService.ts) - a customer-filed ticket shouldn't skip the
+    // queue just because it didn't come through the staff UI.
+    const pipeline = await ensureDefaultTicketPipeline(db, tenantId);
+    const firstStage = pipeline.stages[0];
 
     const ticket = await createRecord(db, {
       tenantId,
       objectTypeId: ticketType.id,
-      properties: { subject: params.subject, description: params.description },
+      properties: {
+        subject: params.subject,
+        description: params.description,
+        pipeline_id: pipeline.id,
+        ...(firstStage ? { stage_id: firstStage.id } : {}),
+      },
       actorType: "SYSTEM",
       actorId,
     });
@@ -157,7 +168,10 @@ export async function createPortalTicket(
       actorId,
     });
 
-    return ticket;
+    // Auto-assignment (helpDeskService.ts's assignTicket) applies the same
+    // way to a customer-filed ticket as a staff-created one - leaves it
+    // unassigned rather than throwing if no rule matches.
+    return assignTicket(db, { tenantId, ticketId: ticket.id });
   });
 }
 

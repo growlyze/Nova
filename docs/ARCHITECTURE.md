@@ -2397,15 +2397,16 @@ requirement, not a speculative one.
 
 ## HubSpot-parity pass: quotes, CMS depth, surveys
 
-Added 2026-12-03, the first installment of an 8-item gap list drawn up
-after an explicit audit against HubSpot's current feature set (Marketing/
-Sales/Service/Content/Operations Hubs). Three of the eight gaps landed in
-this pass - all built and tested without any schema migration, since the
-generic object model and the CMS blocks' flexible JSON shape already had
-room for everything here. The other five (round-robin meeting assignment,
-TikTok Ads connector, custom theme packaging, real marketplace installs, a
-proper help-desk agent workflow) are still pending - see
-`docs/CHANGELOG.md`'s matching entry and `docs/ROADMAP.md`.
+Added 2026-12-03, an 8-item gap list drawn up after an explicit audit
+against HubSpot's current feature set (Marketing/Sales/Service/Content/
+Operations Hubs). The first three gaps landed without any schema
+migration, since the generic object model and the CMS blocks' flexible
+JSON shape already had room for everything there. Round-robin meeting
+assignment (below) needed one - the only migration in this entire pass.
+The remaining four (TikTok Ads connector, custom theme packaging, real
+marketplace installs, a proper help-desk agent workflow) are still
+pending - see `docs/CHANGELOG.md`'s matching entries and
+`docs/ROADMAP.md`.
 
 **Quote e-signature capture.** `setQuoteStatus` (quotesService.ts) now
 requires `signedByName` + `signatureDataUrl` when the status being set is
@@ -2488,6 +2489,33 @@ divide-by-zero. CSAT, by contrast, is built directly on the *existing*
 simply added alongside the plain `average` that type already computed,
 since any rating question can be read as a CSAT score, not just ones
 created through the new "New CSAT survey" quick-start button.
+
+**Round-robin meeting assignment.** `BookingPage` gained one nullable
+column, `rotationUserIds Json?` (the only migration in this pass) - a
+list of User ids to rotate across, with `null`/empty meaning "single
+host," today's unchanged behavior. The existing `userId` column stays the
+page's owner/creator; it's not necessarily a booking host once rotation
+is on. Picking a host is two-stage, split for testability:
+`pickRotationHost` (pure, no I/O) takes a candidate list plus two maps -
+who's actually available at this exact slot, and how many meetings each
+candidate already has *from this specific booking page* - and returns the
+available candidate with the lowest load, ties broken by original array
+order. Load is counted via a Prisma JSON-path filter on the `meeting`
+object type's `host_user_id`/`booking_page_id` properties (the same
+`properties: {path: [...], equals: ...}` pattern `pipelinesService.ts`
+already uses for stage-scoped counts), not a dedicated counter column -
+one query per candidate is cheap at realistic team sizes and needs no new
+write path to keep in sync. This is deliberately NOT strict alternation:
+a strict "whoever's turn it is" scheme either books an unavailable host's
+turn to nobody or silently skips them with no record of why - "lowest
+load among who's actually free right now" self-corrects for exactly that
+case without extra bookkeeping. A candidate with no connected Google
+Calendar is excluded from both the availability check and the
+public-facing slot list (`getAvailableSlots` now unions per-host free
+slots rather than querying one calendar) - one host's broken calendar
+connection doesn't take the whole page down; the page's public slot list
+only 503s if every rotation host is unconnected, matching the single-host
+page's existing behavior.
 
 ## Deployment target
 

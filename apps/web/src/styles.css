@@ -684,6 +684,21 @@ button.hub-nav-tab:hover {
   color: var(--color-text);
 }
 
+.rotation-hosts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.rotation-hosts legend {
+  font-weight: 600;
+  padding: 0 0.3rem;
+}
+
 .association-list {
   list-style: none;
   padding: 0;

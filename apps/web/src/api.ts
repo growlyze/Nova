@@ -562,6 +562,7 @@ export interface BookingPageDto {
   hostTimezone: string;
   bookingUrl: string;
   createdAt: string;
+  rotationUserIds: string[] | null;
 }
 
 export interface FormAnalyticsDto {
@@ -942,7 +943,7 @@ export const api = {
   deleteLeadForm: (formId: string) => request<void>(`/lead-forms/${formId}`, { method: "DELETE" }),
   getFormAnalytics: (formId: string) => request<FormAnalyticsDto>(`/lead-forms/${formId}/analytics`),
   listBookingPages: () => request<BookingPageDto[]>("/booking-pages"),
-  createBookingPage: (data: { name: string; durationMinutes?: number; hostTimezone?: string }) =>
+  createBookingPage: (data: { name: string; durationMinutes?: number; hostTimezone?: string; rotationUserIds?: string[] }) =>
     request<BookingPageDto>("/booking-pages", { method: "POST", body: JSON.stringify(data) }),
   updateBookingPageTimezone: (pageId: string, hostTimezone: string) =>
     request<void>(`/booking-pages/${pageId}/timezone`, { method: "PATCH", body: JSON.stringify({ hostTimezone }) }),

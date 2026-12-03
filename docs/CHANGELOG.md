@@ -2,6 +2,25 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-03 - HubSpot-parity pass, part 2: round-robin meeting assignment
+
+Booking pages can now rotate bookings across a team instead of always
+going to one host: pick who's in the pool, and each new booking goes to
+whoever's both free at that slot and has the fewest existing meetings from
+that page - not strict alternation, since that would hand an unavailable
+host's turn to nobody. A host with no connected Google Calendar is skipped
+rather than breaking the page for everyone else. The one migration in this
+entire HubSpot-parity pass: a nullable `rotationUserIds` column on
+`BookingPage`; everything else (which host got which meeting, and which
+page it came from) is tracked via two properties already seeded on the
+`meeting` object type. See docs/ARCHITECTURE.md -> "HubSpot-parity pass:
+quotes, CMS depth, surveys" -> "Round-robin meeting assignment" for the
+fairness algorithm.
+
+Still pending from the same 8-item list: a TikTok Ads connector, custom
+theme packaging, real marketplace installs, and a proper help-desk agent
+workflow. See docs/ROADMAP.md.
+
 ## 2026-12-03 - HubSpot-parity pass, part 1: quotes, CMS depth, surveys
 
 Ran an explicit audit against HubSpot's current feature set and found Nova

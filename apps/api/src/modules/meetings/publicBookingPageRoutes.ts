@@ -31,10 +31,11 @@ export async function publicBookingPageRoutes(app: FastifyInstance) {
 
     reply.type("text/html");
     try {
+      const rotationUserIds = Array.isArray(result.page.rotationUserIds) ? (result.page.rotationUserIds as string[]) : [];
       const slots = await withTenant(result.tenantId, (db) =>
         getAvailableSlots(db, {
           tenantId: result.tenantId,
-          userId: result.page.userId,
+          hostUserIds: rotationUserIds.length > 0 ? rotationUserIds : [result.page.userId],
           durationMinutes: result.page.durationMinutes,
           hostTimezone: result.page.hostTimezone,
         }),

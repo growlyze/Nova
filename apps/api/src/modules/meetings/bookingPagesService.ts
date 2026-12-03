@@ -32,7 +32,14 @@ function assertValidTimeZone(timeZone: string): void {
 
 export async function createBookingPage(
   db: TenantDb,
-  params: { tenantId: string; userId: string; name: string; durationMinutes?: number; hostTimezone?: string },
+  params: {
+    tenantId: string;
+    userId: string;
+    name: string;
+    durationMinutes?: number;
+    hostTimezone?: string;
+    rotationUserIds?: string[];
+  },
 ) {
   if (params.hostTimezone) assertValidTimeZone(params.hostTimezone);
   return db.bookingPage.create({
@@ -42,6 +49,7 @@ export async function createBookingPage(
       name: params.name,
       durationMinutes: params.durationMinutes ?? 30,
       hostTimezone: params.hostTimezone ?? "UTC",
+      rotationUserIds: params.rotationUserIds?.length ? params.rotationUserIds : undefined,
     },
   });
 }
@@ -123,25 +131,79 @@ export function computeAvailableSlots(params: {
   return slots;
 }
 
+/**
+ * Picks who gets a rotation booking: the available candidate (per
+ * `availability`) with the lowest existing load (per `loadCounts`), ties
+ * broken by original array order. Pure/no I/O so it's directly unit-
+ * testable without mocking the calendar or DB - the availability check and
+ * load count are both computed by the caller first. Returns null if no
+ * candidate is available (caller should treat that as "slot unavailable",
+ * same as the single-host path's existing SlotUnavailableError).
+ */
+export function pickRotationHost(params: {
+  candidates: string[];
+  availability: Record<string, boolean>;
+  loadCounts: Record<string, number>;
+}): string | null {
+  const available = params.candidates.filter((id) => params.availability[id]);
+  if (available.length === 0) return null;
+  return available.reduce((best, id) => ((params.loadCounts[id] ?? 0) < (params.loadCounts[best] ?? 0) ? id : best));
+}
+
 /** One Google freebusy call for the whole window, not one per candidate
- * slot - cheaper and avoids ~50+ API calls per page view. */
+ * slot - cheaper and avoids ~50+ API calls per page view. For a rotation
+ * page (multiple hostUserIds), a slot is in the final result if ANY host
+ * is free for it - computed per-host then unioned, since the goal is
+ * showing the visitor every time *someone* on the team can meet, not just
+ * the one host they'd have gotten pre-rotation. A host with no connected
+ * calendar is treated as having zero free slots rather than failing the
+ * whole request - only rethrown if EVERY host is unconnected (preserves
+ * the single-host page's existing 503 behavior). */
 export async function getAvailableSlots(
   db: TenantDb,
-  params: { tenantId: string; userId: string; durationMinutes: number; hostTimezone?: string },
+  params: { tenantId: string; hostUserIds: string[]; durationMinutes: number; hostTimezone?: string },
 ): Promise<Slot[]> {
   const hostTimezone = params.hostTimezone ?? "UTC";
   const now = new Date();
   const rangeEnd = new Date(now.getTime() + DAYS_AHEAD * 24 * 3600_000);
 
-  const { busy } = await checkAvailability(db, {
-    tenantId: params.tenantId,
-    userId: params.userId,
-    startISO: now.toISOString(),
-    endISO: rangeEnd.toISOString(),
-  });
-  const busyIntervals = busy.map((b) => ({ start: new Date(b.start).getTime(), end: new Date(b.end).getTime() }));
+  const seen = new Set<string>();
+  const slots: Slot[] = [];
+  let notConnectedCount = 0;
 
-  return computeAvailableSlots({ now, durationMinutes: params.durationMinutes, hostTimezone, busyIntervals });
+  for (const userId of params.hostUserIds) {
+    let busyIntervals: { start: number; end: number }[];
+    try {
+      const { busy } = await checkAvailability(db, {
+        tenantId: params.tenantId,
+        userId,
+        startISO: now.toISOString(),
+        endISO: rangeEnd.toISOString(),
+      });
+      busyIntervals = busy.map((b) => ({ start: new Date(b.start).getTime(), end: new Date(b.end).getTime() }));
+    } catch (err) {
+      if (err instanceof CalendarNotConnectedError) {
+        notConnectedCount++;
+        continue;
+      }
+      throw err;
+    }
+
+    const hostSlots = computeAvailableSlots({ now, durationMinutes: params.durationMinutes, hostTimezone, busyIntervals });
+    for (const slot of hostSlots) {
+      if (!seen.has(slot.startISO)) {
+        seen.add(slot.startISO);
+        slots.push(slot);
+      }
+    }
+  }
+
+  if (notConnectedCount === params.hostUserIds.length) {
+    throw new CalendarNotConnectedError("No host on this booking page has a connected calendar yet.");
+  }
+
+  slots.sort((a, b) => a.startISO.localeCompare(b.startISO));
+  return slots;
 }
 
 /**
@@ -177,6 +239,79 @@ async function findOrCreateContactByEmail(
   return created.id;
 }
 
+async function countMeetingsForHost(
+  db: TenantDb,
+  params: { tenantId: string; objectTypeId: string; pageId: string; userId: string },
+): Promise<number> {
+  return db.crmRecord.count({
+    where: {
+      tenantId: params.tenantId,
+      objectTypeId: params.objectTypeId,
+      properties: { path: ["booking_page_id"], equals: params.pageId },
+      AND: [{ properties: { path: ["host_user_id"], equals: params.userId } }],
+    },
+  });
+}
+
+/**
+ * Picks which host actually gets this booking. Single-host pages (no
+ * `rotationUserIds`) keep today's behavior exactly - `page.userId` is the
+ * only candidate. Rotation pages re-check availability per candidate (a
+ * host with no connected calendar is simply excluded, not a hard error -
+ * only one host configuration being broken shouldn't take the whole page
+ * down) and pick the least-loaded available one. Load is "how many
+ * meetings this host already has from this specific page" - not a strict
+ * alternating turn order, because a strict turn would hand an unavailable
+ * host's turn to nobody instead of the next person who can actually meet.
+ */
+async function assignHost(
+  db: TenantDb,
+  params: { tenantId: string; page: { id: string; userId: string; rotationUserIds: unknown }; startISO: string; endISO: string },
+): Promise<string> {
+  const rotationUserIds = Array.isArray(params.page.rotationUserIds) ? (params.page.rotationUserIds as string[]) : [];
+  const candidates = rotationUserIds.length > 0 ? rotationUserIds : [params.page.userId];
+
+  if (candidates.length === 1) {
+    const { isFree } = await checkAvailability(db, {
+      tenantId: params.tenantId,
+      userId: candidates[0],
+      startISO: params.startISO,
+      endISO: params.endISO,
+    });
+    if (!isFree) throw new SlotUnavailableError("That time is no longer available - please pick another slot.");
+    return candidates[0];
+  }
+
+  const availability: Record<string, boolean> = {};
+  for (const userId of candidates) {
+    try {
+      const { isFree } = await checkAvailability(db, { tenantId: params.tenantId, userId, startISO: params.startISO, endISO: params.endISO });
+      availability[userId] = isFree;
+    } catch (err) {
+      if (err instanceof CalendarNotConnectedError) {
+        availability[userId] = false;
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  const meetingType = await getObjectTypeByName(db, params.tenantId, "meeting");
+  const loadCounts: Record<string, number> = {};
+  for (const userId of candidates) {
+    loadCounts[userId] = await countMeetingsForHost(db, {
+      tenantId: params.tenantId,
+      objectTypeId: meetingType.id,
+      pageId: params.page.id,
+      userId,
+    });
+  }
+
+  const picked = pickRotationHost({ candidates, availability, loadCounts });
+  if (!picked) throw new SlotUnavailableError("That time is no longer available - please pick another slot.");
+  return picked;
+}
+
 export async function bookSlot(params: {
   tenantId: string;
   pageId: string;
@@ -191,15 +326,7 @@ export async function bookSlot(params: {
 
     // Re-check right before booking: the page may have been open a while,
     // or two visitors raced for the same slot.
-    const { isFree } = await checkAvailability(db, {
-      tenantId: params.tenantId,
-      userId: page.userId,
-      startISO: params.startISO,
-      endISO,
-    });
-    if (!isFree) {
-      throw new SlotUnavailableError("That time is no longer available - please pick another slot.");
-    }
+    const hostUserId = await assignHost(db, { tenantId: params.tenantId, page, startISO: params.startISO, endISO });
 
     const contactId = await findOrCreateContactByEmail(db, {
       tenantId: params.tenantId,
@@ -212,7 +339,13 @@ export async function bookSlot(params: {
     const meeting = await createRecord(db, {
       tenantId: params.tenantId,
       objectTypeId: meetingType.id,
-      properties: { title: `Meeting with ${params.visitorName}`, start_time: params.startISO, end_time: endISO },
+      properties: {
+        title: `Meeting with ${params.visitorName}`,
+        start_time: params.startISO,
+        end_time: endISO,
+        host_user_id: hostUserId,
+        booking_page_id: page.id,
+      },
       actorType: "SYSTEM",
       actorId,
     });
@@ -230,7 +363,7 @@ export async function bookSlot(params: {
 
     const event = await createEvent(db, {
       tenantId: params.tenantId,
-      userId: page.userId,
+      userId: hostUserId,
       summary: `Meeting with ${params.visitorName}`,
       startISO: params.startISO,
       endISO,

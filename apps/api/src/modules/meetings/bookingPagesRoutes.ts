@@ -9,6 +9,7 @@ const CreateBody = z.object({
   name: z.string().min(1),
   durationMinutes: z.number().int().min(5).max(480).optional(),
   hostTimezone: z.string().min(1).optional(),
+  rotationUserIds: z.array(z.string()).max(20).optional(),
 });
 
 const UpdateTimezoneBody = z.object({
@@ -37,6 +38,7 @@ export async function bookingPagesRoutes(app: FastifyInstance) {
         name: body.name,
         durationMinutes: body.durationMinutes,
         hostTimezone: body.hostTimezone,
+        rotationUserIds: body.rotationUserIds,
       });
       const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
       return { created, tenant };

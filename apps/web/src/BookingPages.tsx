@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type BookingPageDto } from "./api.js";
+import { api, type BookingPageDto, type UserDto } from "./api.js";
 
 // Full IANA zone list from the browser, not a hardcoded shortlist - same
 // source bookingPageRenderer.ts uses server-side.
@@ -8,9 +8,11 @@ const BROWSER_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function BookingPages() {
   const [pages, setPages] = useState<BookingPageDto[]>([]);
+  const [users, setUsers] = useState<UserDto[]>([]);
   const [name, setName] = useState("");
   const [durationMinutes, setDurationMinutes] = useState(30);
   const [hostTimezone, setHostTimezone] = useState(BROWSER_TIMEZONE);
+  const [rotationUserIds, setRotationUserIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   async function refresh() {
@@ -24,15 +26,26 @@ export function BookingPages() {
 
   useEffect(() => {
     refresh();
+    api.listUsers().then(setUsers).catch(() => setUsers([]));
   }, []);
+
+  function userLabel(userId: string): string {
+    const user = users.find((u) => u.id === userId);
+    return user ? user.name || user.email : userId;
+  }
+
+  function toggleRotationUser(userId: string) {
+    setRotationUserIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]));
+  }
 
   async function create(e: FormEvent) {
     e.preventDefault();
     setError(null);
     try {
-      await api.createBookingPage({ name, durationMinutes, hostTimezone });
+      await api.createBookingPage({ name, durationMinutes, hostTimezone, rotationUserIds });
       setName("");
       setDurationMinutes(30);
+      setRotationUserIds([]);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create booking page");
@@ -82,6 +95,20 @@ export function BookingPages() {
         </select>
         <button type="submit">Create booking page</button>
       </form>
+      <fieldset className="rotation-hosts">
+        <legend>Round-robin between</legend>
+        <p>Leave all unchecked to keep this page single-host (booked by you).</p>
+        {users.map((u) => (
+          <label key={u.id} className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={rotationUserIds.includes(u.id)}
+              onChange={() => toggleRotationUser(u.id)}
+            />
+            {u.name || u.email}
+          </label>
+        ))}
+      </fieldset>
       {error && <p className="error">{error}</p>}
 
       <h3>Your booking pages</h3>
@@ -90,6 +117,9 @@ export function BookingPages() {
           <strong>
             {p.name} <span className="property-type">({p.durationMinutes} min)</span>
           </strong>
+          {p.rotationUserIds && p.rotationUserIds.length > 0 && (
+            <p>Rotates between: {p.rotationUserIds.map(userLabel).join(", ")}</p>
+          )}
           <p>
             <a href={p.bookingUrl} target="_blank" rel="noreferrer">
               Open booking link

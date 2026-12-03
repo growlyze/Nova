@@ -1384,6 +1384,12 @@ model BookingPage {
   // to (see bookingPagesService.ts -> getAvailableSlots). Defaults to UTC
   // for pages created before this field existed.
   hostTimezone    String   @default("UTC")
+  // Nullable JSON array of User ids to round-robin bookings across. `null`
+  // (or an empty array, normalized to null at write time) means "single
+  // host" - the existing `userId` behavior, unchanged. `userId` stays the
+  // page OWNER/creator even when rotation is on; it is not necessarily one
+  // of the rotation hosts. See bookingPagesService.ts -> pickRotationHost.
+  rotationUserIds Json?
   createdAt       DateTime @default(now())
 }
 

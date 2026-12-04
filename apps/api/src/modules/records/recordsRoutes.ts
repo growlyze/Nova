@@ -6,6 +6,7 @@ import { assertFieldsEditable, getViewFieldRules, redactProperties, requireObjec
 import { resolveRecordViewer } from "../../lib/recordViewer.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from "./recordsService.js";
+import { getPropertyHistory } from "./propertyHistoryService.js";
 import { FilterConfigSchema } from "../../lib/conditionMatching.js";
 
 const ListQuery = z.object({
@@ -141,6 +142,25 @@ export async function recordsRoutes(app: FastifyInstance) {
         actorId: session.userId,
       }),
     );
+  });
+
+  // Same nesting/auth shape as trackingRoutes.ts's GET
+  // /records/:objectTypeName/:id/timeline.
+  app.get("/records/:objectTypeName/:id/property-history/:propertyName", async (req) => {
+    const session = requireSession(req);
+    const { objectTypeName, id, propertyName } = req.params as {
+      objectTypeName: string;
+      id: string;
+      propertyName: string;
+    };
+    const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "view" });
+    return withTenant(session.tenantId, async (db) => {
+      const viewer = await resolveRecordViewer(db, session);
+      await getRecord(db, session.tenantId, id, viewer); // visibility-gated, throws 404 if not visible
+      const changes = await getPropertyHistory(db, { tenantId: session.tenantId, recordId: id, propertyName });
+      return { propertyName, changes };
+    });
   });
 
   app.delete("/records/:objectTypeName/:id", async (req, reply) => {

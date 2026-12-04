@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
-import { enablePropertyUniqueness, PropertyConflictError } from "./propertiesService.js";
+import { enablePropertyUniqueness, PropertyConflictError, updateProperty } from "./propertiesService.js";
 import { createRecord } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 
@@ -86,6 +86,56 @@ describe("enablePropertyUniqueness (retrofit)", () => {
         where: { objectTypeId_name: { objectTypeId: companyType.id, name: "domain" } },
       });
       expect(updated?.isUnique).toBe(true);
+    });
+  });
+});
+
+describe("updateProperty", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (dbAvailable && tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it.skipIf(!dbAvailable)("updates label, group, and isPinned on an existing property", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, async (db) => {
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      const updated = await updateProperty(db, {
+        tenantId,
+        objectTypeId: contactType.id,
+        propertyName: "phone",
+        label: "Mobile phone",
+        group: "Contact details",
+        isPinned: true,
+      });
+      expect(updated.label).toBe("Mobile phone");
+      expect(updated.group).toBe("Contact details");
+      expect(updated.isPinned).toBe(true);
+    });
+  });
+
+  it.skipIf(!dbAvailable)("clears group back to ungrouped when passed null", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, async (db) => {
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      await updateProperty(db, { tenantId, objectTypeId: contactType.id, propertyName: "email", group: null });
+      const updated = await db.propertyDefinition.findUnique({
+        where: { objectTypeId_name: { objectTypeId: contactType.id, name: "email" } },
+      });
+      expect(updated?.group).toBeNull();
+      // isPinned untouched since it wasn't passed.
+      expect(updated?.isPinned).toBe(true);
+    });
+  });
+
+  it.skipIf(!dbAvailable)("throws for a property that doesn't exist on this object type", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, async (db) => {
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      await expect(
+        updateProperty(db, { tenantId, objectTypeId: contactType.id, propertyName: "nope", label: "x" }),
+      ).rejects.toThrow();
     });
   });
 });

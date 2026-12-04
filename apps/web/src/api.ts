@@ -137,6 +137,13 @@ export interface PropertyDefinitionDto {
   isUnique?: boolean;
   isRequired?: boolean;
   options?: { choices?: string[] } | null;
+  group?: string | null;
+  isPinned?: boolean;
+}
+
+export interface PropertyHistoryDto {
+  propertyName: string;
+  changes: { value: unknown; changedAt: string; actorLabel: string }[];
 }
 
 export interface ObjectTypeDto {
@@ -1181,6 +1188,8 @@ export const api = {
     request<AssociationDto[]>(`/records/${objectType}/${recordId}/associations`),
   getRecordTimeline: (objectType: string, recordId: string) =>
     request<TimelineEntryDto[]>(`/records/${objectType}/${recordId}/timeline`),
+  getPropertyHistory: (objectType: string, recordId: string, propertyName: string) =>
+    request<PropertyHistoryDto>(`/records/${objectType}/${recordId}/property-history/${propertyName}`),
   getTrackingSnippet: () => request<TrackingSnippetDto>("/tracking/snippet"),
   createAssociation: (data: {
     fromRecordId: string;
@@ -1193,10 +1202,28 @@ export const api = {
     request<ObjectTypeDto>("/object-types", { method: "POST", body: JSON.stringify(data) }),
   createProperty: (
     objectTypeName: string,
-    data: { name: string; label: string; fieldType: string; isUnique?: boolean; isRequired?: boolean; options?: unknown },
+    data: {
+      name: string;
+      label: string;
+      fieldType: string;
+      isUnique?: boolean;
+      isRequired?: boolean;
+      options?: unknown;
+      group?: string | null;
+      isPinned?: boolean;
+    },
   ) =>
     request<PropertyDefinitionDto>(`/object-types/${objectTypeName}/properties`, {
       method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updateProperty: (
+    objectTypeName: string,
+    propertyName: string,
+    data: { label?: string; group?: string | null; isPinned?: boolean },
+  ) =>
+    request<PropertyDefinitionDto>(`/object-types/${objectTypeName}/properties/${propertyName}`, {
+      method: "PATCH",
       body: JSON.stringify(data),
     }),
   listWorkflows: () => request<WorkflowDto[]>("/workflows"),

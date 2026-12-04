@@ -2,6 +2,32 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-04 - Property groups, pinned properties, and change history
+
+HubSpot-parity gap: every object type's record-detail page was one flat,
+undifferentiated list of every property, with no "most important fields
+first" treatment and no way to see what a field used to be.
+
+- `PropertyDefinition` gained `group` (nullable, null = "Other") and
+  `isPinned` - purely record-detail display metadata, read nowhere else,
+  so no per-object-type branching anywhere.
+- `ObjectWorkspace.tsx`'s `RecordDetail` now shows an always-visible "Key
+  properties" panel (the pinned ones) plus a grouped, collapsible "All
+  properties" section for the rest - same form, same Save button, just
+  reorganized.
+- New per-property "History" disclosure, fetched on expand, showing every
+  real change to that one property (value, who, when) - derived entirely
+  from the existing `AuditLog` trail via new
+  `propertyHistoryService.ts`/`GET
+  /records/:objectType/:id/property-history/:propertyName`. No new
+  storage.
+- Seed defaults assign sensible groups/pins per built-in object type.
+  Settings' object-type cards gained an inline "Edit" affordance per
+  property (label/group/isPinned only) via a new narrow `PATCH
+  /object-types/:name/properties/:propertyName`.
+- See `docs/ARCHITECTURE.md` -> "Property groups, pinned properties, and
+  change history" for the backfill/customization-safety details.
+
 ## 2026-12-04 - Marketing landing page
 
 A brand-new visitor used to land straight on the bare signup/login form

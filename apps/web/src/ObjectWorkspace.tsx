@@ -11,6 +11,7 @@ import {
   type ListOperator,
   type ObjectTypeDto,
   type PropertyDefinitionDto,
+  type PropertyHistoryDto,
   type TeamDto,
   type UserDto,
 } from "./api.js";
@@ -712,6 +713,106 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
   );
 }
 
+/** Same relative-time convention as Home.tsx's timeAgo - duplicated rather
+ * than extracted into a shared util, since it's a single six-line function
+ * and this codebase has no existing shared-utils module to put it in. */
+function timeAgo(iso: string): string {
+  const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+function formatHistoryValue(property: PropertyDefinitionDto, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "(empty)";
+  if (property.fieldType === "BOOLEAN") return value === true || value === "true" ? "Yes" : "No";
+  return String(value);
+}
+
+/**
+ * Per-property change history (added 2026-12-04, see
+ * docs/ARCHITECTURE.md -> "Property change history") - fetched only once
+ * expanded, not eagerly for every property on page load. Built from the
+ * existing AuditLog trail; see propertyHistoryService.ts.
+ */
+function PropertyHistoryDisclosure({
+  objectTypeName,
+  recordId,
+  property,
+}: {
+  objectTypeName: string;
+  recordId: string;
+  property: PropertyDefinitionDto;
+}) {
+  const [open, setOpen] = useState(false);
+  const [history, setHistory] = useState<PropertyHistoryDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && !history) {
+      try {
+        setHistory(await api.getPropertyHistory(objectTypeName, recordId, property.name));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load history");
+      }
+    }
+  }
+
+  return (
+    <div className="property-history">
+      <button type="button" className="property-history-toggle" onClick={toggle}>
+        History
+      </button>
+      {open && (
+        <div className="property-history-panel">
+          {error && <p className="error">{error}</p>}
+          {!error && !history && <p className="nova-hint">Loading...</p>}
+          {history && history.changes.length === 0 && <p className="nova-hint">No changes yet.</p>}
+          {history && history.changes.length > 0 && (
+            <ul className="property-history-list">
+              {history.changes.map((c, i) => (
+                <li key={i}>
+                  {formatHistoryValue(property, c.value)} &mdash; {c.actorLabel} &mdash; {timeAgo(c.changedAt)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PropertyField({
+  objectTypeName,
+  recordId,
+  property,
+  value,
+  onChange,
+  users,
+}: {
+  objectTypeName: string;
+  recordId: string;
+  property: PropertyDefinitionDto;
+  value: string;
+  onChange: (value: string) => void;
+  users: UserDto[];
+}) {
+  return (
+    <label className="record-detail-field">
+      <span>{property.label}</span>
+      <PropertyInput property={property} value={value} onChange={onChange} users={users} />
+      <PropertyHistoryDisclosure objectTypeName={objectTypeName} recordId={recordId} property={property} />
+    </label>
+  );
+}
+
 function RecordDetail({
   objectType,
   recordId,
@@ -817,6 +918,24 @@ function RecordDetail({
     }
   }
 
+  // HubSpot-style "Key properties" + grouped "All properties" layout
+  // (added 2026-12-04, see PropertyDefinition.group/isPinned in
+  // schema.prisma) - purely a reorganization of the same fields/form,
+  // driven entirely by each property's own group/isPinned metadata, so it
+  // works identically for every object type with no special-casing here.
+  const pinnedProperties = useMemo(() => objectType.properties.filter((p) => p.isPinned), [objectType.properties]);
+  const groupedProperties = useMemo(() => {
+    const groups = new Map<string, PropertyDefinitionDto[]>();
+    for (const p of objectType.properties) {
+      if (p.isPinned) continue;
+      const groupName = p.group ?? "Other";
+      const list = groups.get(groupName);
+      if (list) list.push(p);
+      else groups.set(groupName, [p]);
+    }
+    return [...groups.entries()];
+  }, [objectType.properties]);
+
   if (loadError) return <p className="error">{loadError}</p>;
   if (!record) return <p>Loading...</p>;
 
@@ -829,17 +948,47 @@ function RecordDetail({
       {actionError && <p className="error">{actionError}</p>}
 
       <form className="record-detail-form" onSubmit={save}>
-        {objectType.properties.map((p) => (
-          <label key={p.id} className="record-detail-field">
-            <span>{p.label}</span>
-            <PropertyInput
-              property={p}
-              value={edited[p.name] ?? ""}
-              onChange={(v) => setEdited((prev) => ({ ...prev, [p.name]: v }))}
-              users={users}
-            />
-          </label>
-        ))}
+        {pinnedProperties.length > 0 && (
+          <section className="record-detail-key-panel">
+            <h3>Key properties</h3>
+            <div className="record-detail-key-grid">
+              {pinnedProperties.map((p) => (
+                <PropertyField
+                  key={p.id}
+                  objectTypeName={objectType.name}
+                  recordId={recordId}
+                  property={p}
+                  value={edited[p.name] ?? ""}
+                  onChange={(v) => setEdited((prev) => ({ ...prev, [p.name]: v }))}
+                  users={users}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        <details className="record-detail-all-properties" open={pinnedProperties.length === 0}>
+          <summary>All properties</summary>
+          {groupedProperties.map(([groupName, props]) => (
+            <div className="record-detail-group" key={groupName}>
+              <h4>{groupName}</h4>
+              <div className="record-detail-group-grid">
+                {props.map((p) => (
+                  <PropertyField
+                    key={p.id}
+                    objectTypeName={objectType.name}
+                    recordId={recordId}
+                    property={p}
+                    value={edited[p.name] ?? ""}
+                    onChange={(v) => setEdited((prev) => ({ ...prev, [p.name]: v }))}
+                    users={users}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </details>
+
         <VisibilityPicker teams={teams} value={visibleTeamId} onChange={setVisibleTeamId} />
         <button type="submit">Save</button>
         <button type="button" className="danger-button" onClick={remove}>

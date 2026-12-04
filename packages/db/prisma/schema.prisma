@@ -322,6 +322,15 @@ model PropertyDefinition {
   isUnique   Boolean   @default(false)
   isRequired Boolean   @default(false)
   options    Json?     // enum choices, min/max, regex, etc.
+  /// Record-detail layout metadata (added 2026-12-04, see
+  /// docs/ARCHITECTURE.md -> "Property groups and pinned properties"):
+  /// `group` buckets a property under a named heading in the "All
+  /// properties" section (null = "Other"); `isPinned` promotes it into the
+  /// always-visible "Key properties" summary at the top. Purely cosmetic -
+  /// never read by validation/workflow/filter code, only by the record
+  /// detail UI - so there is no per-object-type branching anywhere else.
+  group      String?
+  isPinned   Boolean   @default(false)
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 

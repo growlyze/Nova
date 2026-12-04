@@ -662,9 +662,8 @@ button.hub-nav-tab:hover {
 
 .record-detail-form {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: 1.25rem;
   margin-bottom: 1.5rem;
 }
 
@@ -674,6 +673,69 @@ button.hub-nav-tab:hover {
   font-size: 0.8rem;
   color: var(--color-text-muted);
   gap: 0.25rem;
+}
+
+/* HubSpot-style "Key properties" + grouped "All properties" record-detail
+   layout (added 2026-12-04) - see RecordDetail in ObjectWorkspace.tsx and
+   PropertyDefinition.group/isPinned in schema.prisma. */
+.record-detail-key-panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  padding: 1.25rem 1.5rem;
+}
+
+.record-detail-key-panel h3 {
+  margin: 0 0 0.75rem;
+}
+
+.record-detail-key-grid,
+.record-detail-group-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem 1.25rem;
+}
+
+.record-detail-all-properties summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+
+.record-detail-group {
+  margin: 1rem 0;
+}
+
+.record-detail-group h4 {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+  margin: 0 0 0.5rem;
+}
+
+.property-history-toggle {
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+  text-align: left;
+  width: fit-content;
+}
+
+.property-history-panel {
+  margin-top: 0.2rem;
+}
+
+.property-history-list {
+  margin: 0.2rem 0 0;
+  padding-left: 1rem;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
 }
 
 .checkbox-field {

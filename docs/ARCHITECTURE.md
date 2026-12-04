@@ -2892,6 +2892,53 @@ Visually, it's built entirely from the existing design-token system in
 new colors, no new font, no new npm dependency. New classes are prefixed
 `landing-` so they can't collide with any in-app page's styles.
 
+## Property groups, pinned properties, and change history
+
+Two small additions to `PropertyDefinition` (added 2026-12-04) close a
+real HubSpot-parity gap: `group` (nullable string, null = "Other") and
+`isPinned` (boolean). Both are purely record-detail display metadata -
+never read by validation, workflow triggers, filters, or anything else -
+so there is no per-object-type branching anywhere in application code;
+every object type (built-in or tenant-created) gets the same generic
+layout purely from its own properties' `group`/`isPinned` values.
+
+`ObjectWorkspace.tsx`'s `RecordDetail` reads this to render a HubSpot-style
+layout instead of one flat property list: a "Key properties" panel always
+visible at the top (every `isPinned` property), then an "All properties"
+disclosure (collapsed by default only when there's at least one pinned
+property, otherwise expanded) grouping the rest under their `group`
+heading, ungrouped ones under "Other". It's the same `edited` state, the
+same `PropertyInput`, and the same single Save button as before - a visual
+reorganization of the existing form, not a new editing model.
+
+Seed defaults (`seedDefaults.ts`) assign sensible groups/pins per built-in
+object type (e.g. contact: "Contact information", email/phone pinned).
+`backfillObjectTypesForTenant` only sets `group`/`isPinned` on a *newly
+created* property, same create-once posture as every other field it
+backfills - an already-existing property's metadata is never resynced on
+server boot, since a tenant may have since customized it via Settings'
+`ObjectTypeCard` (new inline "Edit" affordance per property, calling the
+new narrow `PATCH /object-types/:name/properties/:propertyName` ->
+`updateProperty`, which only ever touches `label`/`group`/`isPinned` -
+`fieldType`/`name`/`isUnique`/`isRequired` stay create-time-only, same
+reasoning as `enablePropertyUniqueness` needing its own careful retrofit
+path instead of a bare update).
+
+**Property change history** reuses the existing `AuditLog` trail - no new
+storage. `propertyHistoryService.ts`'s `getPropertyHistory` walks every
+`record.create`/`record.update` entry for a record in order and emits one
+change each time a single property's value actually differs from what it
+was last seen as (the create entry's value counts as the first change,
+*if* the property was set at creation - a property that's never been
+touched correctly produces zero history, not a false "created with null"
+entry). Returned most-recent-first via `GET
+/records/:objectType/:id/property-history/:propertyName`, and surfaced as
+a small "History" disclosure under each property field in `RecordDetail`,
+fetched only when expanded (not eagerly for every property on load).
+Actor labels resolve `ActorType.USER` to the user's current name (or
+"Unknown user" if since deleted), `AI`/an `ai:`-prefixed actor id to "AI
+Assistant", and `SYSTEM`/`"system"` to "System".
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -29,6 +29,8 @@ export async function createProperty(
     isUnique?: boolean;
     isRequired?: boolean;
     options?: unknown;
+    group?: string | null;
+    isPinned?: boolean;
   },
 ) {
   const property = await db.propertyDefinition.create({
@@ -41,6 +43,8 @@ export async function createProperty(
       isUnique: false, // always created non-unique; use enablePropertyUniqueness to turn it on
       isRequired: params.isRequired ?? false,
       options: params.options as object | undefined,
+      group: params.group ?? null,
+      isPinned: params.isPinned ?? false,
     },
   });
 
@@ -49,6 +53,43 @@ export async function createProperty(
   }
 
   return property;
+}
+
+/**
+ * Narrow update for an existing property - only the record-detail layout
+ * metadata (group/isPinned) plus label. Deliberately does NOT allow
+ * changing fieldType/name/isUnique/isRequired here - those have real data
+ * implications elsewhere (validation, PropertyUniqueValue, existing
+ * record data) that this app doesn't yet support migrating safely; see
+ * enablePropertyUniqueness/disablePropertyUniqueness above for how
+ * carefully isUnique specifically has to be handled.
+ */
+export async function updateProperty(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    objectTypeId: string;
+    propertyName: string;
+    label?: string;
+    group?: string | null;
+    isPinned?: boolean;
+  },
+) {
+  const data: { label?: string; group?: string | null; isPinned?: boolean } = {};
+  if (params.label !== undefined) data.label = params.label;
+  if (params.group !== undefined) data.group = params.group;
+  if (params.isPinned !== undefined) data.isPinned = params.isPinned;
+
+  const result = await db.propertyDefinition.updateMany({
+    where: { tenantId: params.tenantId, objectTypeId: params.objectTypeId, name: params.propertyName },
+    data,
+  });
+  if (result.count === 0) {
+    throw new Error(`Property "${params.propertyName}" does not exist on this object type`);
+  }
+  return db.propertyDefinition.findFirstOrThrow({
+    where: { tenantId: params.tenantId, objectTypeId: params.objectTypeId, name: params.propertyName },
+  });
 }
 
 /**

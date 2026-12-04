@@ -32,6 +32,11 @@ export async function backfillObjectTypesForTenant(db: TenantDb, tenantId: strin
       continue;
     }
 
+    // Create-once, same as every field here: a tenant may have since
+    // customized group/isPinned via Settings (added 2026-12-04, see
+    // PropertyDefinition.group/isPinned), so an existing property's seed
+    // values are never resynced on top of that - only brand-new
+    // properties get the seed def's group/isPinned at creation time.
     const existingPropertyNames = new Set(existing.properties.map((p) => p.name));
     for (const prop of def.properties) {
       if (existingPropertyNames.has(prop.name)) continue;
@@ -45,6 +50,8 @@ export async function backfillObjectTypesForTenant(db: TenantDb, tenantId: strin
           isUnique: prop.isUnique ?? false,
           isRequired: prop.isRequired ?? false,
           options: prop.options ?? undefined,
+          group: prop.group ?? null,
+          isPinned: prop.isPinned ?? false,
         },
       });
     }

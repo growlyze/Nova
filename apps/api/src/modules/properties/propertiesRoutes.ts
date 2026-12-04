@@ -3,7 +3,7 @@ import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
-import { createProperty, disablePropertyUniqueness, enablePropertyUniqueness } from "./propertiesService.js";
+import { createProperty, disablePropertyUniqueness, enablePropertyUniqueness, updateProperty } from "./propertiesService.js";
 
 const FieldTypeEnum = z.enum([
   "TEXT",
@@ -27,6 +27,14 @@ const CreatePropertyBody = z.object({
   isUnique: z.boolean().optional(),
   isRequired: z.boolean().optional(),
   options: z.unknown().optional(),
+  group: z.string().min(1).nullable().optional(),
+  isPinned: z.boolean().optional(),
+});
+
+const UpdatePropertyBody = z.object({
+  label: z.string().min(1).optional(),
+  group: z.string().min(1).nullable().optional(),
+  isPinned: z.boolean().optional(),
 });
 
 export async function propertiesRoutes(app: FastifyInstance) {
@@ -79,4 +87,21 @@ export async function propertiesRoutes(app: FastifyInstance) {
       return { ok: true };
     },
   );
+
+  // Narrow edit (label/group/isPinned only) - see updateProperty's doc
+  // comment for why fieldType/name/isUnique/isRequired aren't editable here.
+  app.patch("/object-types/:objectTypeName/properties/:propertyName", async (req) => {
+    const session = requireSession(req);
+    const { objectTypeName, propertyName } = req.params as { objectTypeName: string; propertyName: string };
+    const body = UpdatePropertyBody.parse(req.body);
+    return withTenant(session.tenantId, async (db) => {
+      const objectType = await getObjectTypeByName(db, session.tenantId, objectTypeName);
+      return updateProperty(db, {
+        tenantId: session.tenantId,
+        objectTypeId: objectType.id,
+        propertyName,
+        ...body,
+      });
+    });
+  });
 }

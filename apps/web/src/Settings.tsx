@@ -10,6 +10,7 @@ import {
   type ObjectPermissionRule,
   type ObjectTypeDto,
   type PermissionSetDto,
+  type PropertyDefinitionDto,
   type TeamDto,
   type UserDto,
 } from "./api.js";
@@ -786,20 +787,98 @@ function ObjectsTab() {
   );
 }
 
+/**
+ * Edit affordance for an existing property's record-detail layout
+ * metadata (group/isPinned/label) - added 2026-12-04 alongside Key
+ * properties/All properties in ObjectWorkspace.tsx's RecordDetail. Only
+ * these three fields are editable here; see updateProperty's doc comment
+ * in propertiesService.ts for why fieldType/name/isUnique/isRequired
+ * aren't (they have real data implications this app doesn't yet migrate
+ * safely).
+ */
+function PropertyRow({
+  objectTypeName,
+  property,
+  onChanged,
+}: {
+  objectTypeName: string;
+  property: PropertyDefinitionDto;
+  onChanged: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState(property.label);
+  const [group, setGroup] = useState(property.group ?? "");
+  const [isPinned, setIsPinned] = useState(!!property.isPinned);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.updateProperty(objectTypeName, property.name, { label, group: group || null, isPinned });
+      setEditing(false);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update property");
+    }
+  }
+
+  if (!editing) {
+    return (
+      <li>
+        {property.label} <span className="property-type">({property.fieldType})</span>
+        {property.isPinned && <span className="role-badge">pinned</span>}
+        {property.group && <span className="nova-hint"> &middot; {property.group}</span>}{" "}
+        <button type="button" className="link-button" onClick={() => setEditing(true)}>
+          Edit
+        </button>
+      </li>
+    );
+  }
+
+  return (
+    <li>
+      <form className="inline-form" onSubmit={save}>
+        <input placeholder="Label" value={label} onChange={(e) => setLabel(e.target.value)} required />
+        <input placeholder="Group (e.g. Contact information)" value={group} onChange={(e) => setGroup(e.target.value)} />
+        <label className="checkbox-field">
+          <input type="checkbox" checked={isPinned} onChange={(e) => setIsPinned(e.target.checked)} />
+          Pinned (key property)
+        </label>
+        <button type="submit">Save</button>
+        <button type="button" onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      </form>
+      {error && <p className="error">{error}</p>}
+    </li>
+  );
+}
+
 function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; onChanged: () => void }) {
   const [propName, setPropName] = useState("");
   const [propLabel, setPropLabel] = useState("");
   const [fieldType, setFieldType] = useState("TEXT");
+  const [propGroup, setPropGroup] = useState("");
+  const [propPinned, setPropPinned] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function addProperty(e: FormEvent) {
     e.preventDefault();
     setError(null);
     try {
-      await api.createProperty(objectType.name, { name: propName, label: propLabel, fieldType });
+      await api.createProperty(objectType.name, {
+        name: propName,
+        label: propLabel,
+        fieldType,
+        group: propGroup || null,
+        isPinned: propPinned,
+      });
       setPropName("");
       setPropLabel("");
       setFieldType("TEXT");
+      setPropGroup("");
+      setPropPinned(false);
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add property");
@@ -813,9 +892,7 @@ function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; 
       </strong>
       <ul className="property-list">
         {objectType.properties.map((p) => (
-          <li key={p.id}>
-            {p.label} <span className="property-type">({p.fieldType})</span>
-          </li>
+          <PropertyRow key={p.id} objectTypeName={objectType.name} property={p} onChanged={onChanged} />
         ))}
       </ul>
       <form className="inline-form" onSubmit={addProperty}>
@@ -828,6 +905,11 @@ function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; 
             </option>
           ))}
         </select>
+        <input placeholder="Group (optional)" value={propGroup} onChange={(e) => setPropGroup(e.target.value)} />
+        <label className="checkbox-field">
+          <input type="checkbox" checked={propPinned} onChange={(e) => setPropPinned(e.target.checked)} />
+          Pinned
+        </label>
         <button type="submit">Add property</button>
       </form>
       {error && <p className="error">{error}</p>}

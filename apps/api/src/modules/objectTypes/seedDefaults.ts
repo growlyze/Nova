@@ -11,6 +11,11 @@ interface ObjectTypeDef {
     isUnique?: boolean;
     isRequired?: boolean;
     options?: { choices: string[] };
+    /// Record-detail layout (see PropertyDefinition.group/isPinned in
+    /// schema.prisma) - group buckets it under a heading in "All
+    /// properties", isPinned promotes it into "Key properties" up top.
+    group?: string;
+    isPinned?: boolean;
   }>;
 }
 
@@ -29,10 +34,10 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Contact",
     pluralLabel: "Contacts",
     properties: [
-      { name: "first_name", label: "First name", fieldType: "TEXT" },
-      { name: "last_name", label: "Last name", fieldType: "TEXT" },
-      { name: "email", label: "Email", fieldType: "EMAIL", isUnique: true },
-      { name: "phone", label: "Phone", fieldType: "PHONE" },
+      { name: "first_name", label: "First name", fieldType: "TEXT", group: "Contact information" },
+      { name: "last_name", label: "Last name", fieldType: "TEXT", group: "Contact information" },
+      { name: "email", label: "Email", fieldType: "EMAIL", isUnique: true, group: "Contact information", isPinned: true },
+      { name: "phone", label: "Phone", fieldType: "PHONE", group: "Contact information", isPinned: true },
       // UTM/source attribution (added 2026-12-02) - set automatically by
       // trackingService.ts's identifyVisitor and leadFormsService.ts's
       // submitLeadForm, never user-entered directly (same "computed, not
@@ -42,8 +47,8 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       // same first-touch/last-touch distinction most marketing attribution
       // tools draw. See docs/ARCHITECTURE.md -> "UTM/source attribution on
       // Contacts".
-      { name: "original_utm_source", label: "Original source", fieldType: "TEXT" },
-      { name: "latest_utm_source", label: "Latest source", fieldType: "TEXT" },
+      { name: "original_utm_source", label: "Original source", fieldType: "TEXT", group: "Attribution" },
+      { name: "latest_utm_source", label: "Latest source", fieldType: "TEXT", group: "Attribution" },
     ],
   },
   {
@@ -51,19 +56,20 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Company",
     pluralLabel: "Companies",
     properties: [
-      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true },
-      { name: "domain", label: "Domain", fieldType: "TEXT", isUnique: true },
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Company information", isPinned: true },
+      { name: "domain", label: "Domain", fieldType: "TEXT", isUnique: true, group: "Company information" },
       // Target Accounts / ABM (added 2026-12-04) - plain properties, no new
       // object type or schema needed. targetAccountsService.ts reads these
       // directly; toggled from TargetAccounts.tsx via the ordinary generic
       // PATCH /records/company/:id route, same as any other property. See
       // docs/ARCHITECTURE.md -> "Target accounts (ABM)".
-      { name: "is_target_account", label: "Target account", fieldType: "BOOLEAN" },
+      { name: "is_target_account", label: "Target account", fieldType: "BOOLEAN", group: "Target accounts", isPinned: true },
       {
         name: "target_account_tier",
         label: "Target account tier",
         fieldType: "ENUM",
         options: { choices: ["Tier 1", "Tier 2", "Tier 3"] },
+        group: "Target accounts",
       },
     ],
   },
@@ -72,9 +78,9 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Deal",
     pluralLabel: "Deals",
     properties: [
-      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true },
-      { name: "amount", label: "Amount", fieldType: "NUMBER" },
-      { name: "close_date", label: "Close date", fieldType: "DATE" },
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Deal information", isPinned: true },
+      { name: "amount", label: "Amount", fieldType: "NUMBER", group: "Deal information", isPinned: true },
+      { name: "close_date", label: "Close date", fieldType: "DATE", group: "Deal information", isPinned: true },
     ],
   },
   {
@@ -82,15 +88,15 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Meeting",
     pluralLabel: "Meetings",
     properties: [
-      { name: "title", label: "Title", fieldType: "TEXT", isRequired: true },
-      { name: "start_time", label: "Start time", fieldType: "DATETIME", isRequired: true },
-      { name: "end_time", label: "End time", fieldType: "DATETIME" },
-      { name: "location_url", label: "Location / link", fieldType: "URL" },
+      { name: "title", label: "Title", fieldType: "TEXT", isRequired: true, group: "Meeting details", isPinned: true },
+      { name: "start_time", label: "Start time", fieldType: "DATETIME", isRequired: true, group: "Meeting details", isPinned: true },
+      { name: "end_time", label: "End time", fieldType: "DATETIME", group: "Meeting details", isPinned: true },
+      { name: "location_url", label: "Location / link", fieldType: "URL", group: "Meeting details" },
       // Stamped by bookSlot() in bookingPagesService.ts - which host (User
       // id) actually got this meeting and which BookingPage it came from,
       // so pickRotationHost can count each host's existing load.
-      { name: "host_user_id", label: "Host user ID", fieldType: "TEXT" },
-      { name: "booking_page_id", label: "Booking page ID", fieldType: "TEXT" },
+      { name: "host_user_id", label: "Host user ID", fieldType: "TEXT", group: "Booking" },
+      { name: "booking_page_id", label: "Booking page ID", fieldType: "TEXT", group: "Booking" },
     ],
   },
   {
@@ -102,15 +108,17 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Campaign",
     pluralLabel: "Campaigns",
     properties: [
-      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true },
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Campaign information", isPinned: true },
       {
         name: "status",
         label: "Status",
         fieldType: "ENUM",
         options: { choices: ["draft", "active", "completed"] },
+        group: "Campaign information",
+        isPinned: true,
       },
-      { name: "start_date", label: "Start date", fieldType: "DATE" },
-      { name: "budget", label: "Budget", fieldType: "NUMBER" },
+      { name: "start_date", label: "Start date", fieldType: "DATE", group: "Campaign information" },
+      { name: "budget", label: "Budget", fieldType: "NUMBER", group: "Campaign information", isPinned: true },
     ],
   },
   {
@@ -127,23 +135,27 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Ticket",
     pluralLabel: "Tickets",
     properties: [
-      { name: "subject", label: "Subject", fieldType: "TEXT", isRequired: true },
-      { name: "description", label: "Description", fieldType: "TEXT" },
+      { name: "subject", label: "Subject", fieldType: "TEXT", isRequired: true, group: "Ticket information", isPinned: true },
+      { name: "description", label: "Description", fieldType: "TEXT", group: "Ticket information" },
       {
         name: "priority",
         label: "Priority",
         fieldType: "ENUM",
         options: { choices: ["low", "medium", "high"] },
+        group: "Pipeline",
+        isPinned: true,
       },
       {
         name: "status",
         label: "Status",
         fieldType: "ENUM",
         options: { choices: ["open", "pending", "closed"] },
+        group: "Pipeline",
+        isPinned: true,
       },
-      { name: "owner_id", label: "Owner", fieldType: "TEXT" },
-      { name: "pipeline_id", label: "Pipeline", fieldType: "TEXT" },
-      { name: "stage_id", label: "Stage", fieldType: "TEXT" },
+      { name: "owner_id", label: "Owner", fieldType: "TEXT", group: "Pipeline" },
+      { name: "pipeline_id", label: "Pipeline", fieldType: "TEXT", group: "Pipeline" },
+      { name: "stage_id", label: "Stage", fieldType: "TEXT", group: "Pipeline" },
     ],
   },
   {
@@ -155,27 +167,31 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Task",
     pluralLabel: "Tasks",
     properties: [
-      { name: "subject", label: "Subject", fieldType: "TEXT", isRequired: true },
+      { name: "subject", label: "Subject", fieldType: "TEXT", isRequired: true, group: "Task information", isPinned: true },
       {
         name: "task_type",
         label: "Type",
         fieldType: "ENUM",
         options: { choices: ["call", "email", "todo"] },
+        group: "Task information",
       },
       {
         name: "status",
         label: "Status",
         fieldType: "ENUM",
         options: { choices: ["not_started", "in_progress", "completed"] },
+        group: "Assignment",
+        isPinned: true,
       },
       {
         name: "priority",
         label: "Priority",
         fieldType: "ENUM",
         options: { choices: ["low", "medium", "high"] },
+        group: "Assignment",
       },
-      { name: "due_date", label: "Due date", fieldType: "DATE" },
-      { name: "assigned_to_user_id", label: "Assigned to", fieldType: "USER" },
+      { name: "due_date", label: "Due date", fieldType: "DATE", group: "Task information", isPinned: true },
+      { name: "assigned_to_user_id", label: "Assigned to", fieldType: "USER", group: "Assignment" },
     ],
   },
   {
@@ -187,10 +203,10 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Product",
     pluralLabel: "Products",
     properties: [
-      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true },
-      { name: "sku", label: "SKU", fieldType: "TEXT", isUnique: true },
-      { name: "unit_price", label: "Unit price", fieldType: "NUMBER" },
-      { name: "description", label: "Description", fieldType: "TEXT" },
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Product information", isPinned: true },
+      { name: "sku", label: "SKU", fieldType: "TEXT", isUnique: true, group: "Product information", isPinned: true },
+      { name: "unit_price", label: "Unit price", fieldType: "NUMBER", group: "Product information", isPinned: true },
+      { name: "description", label: "Description", fieldType: "TEXT", group: "Product information" },
     ],
   },
   {
@@ -209,12 +225,12 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Page theme",
     pluralLabel: "Page themes",
     properties: [
-      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true },
-      { name: "bg_color", label: "Background color", fieldType: "TEXT" },
-      { name: "fg_color", label: "Text color", fieldType: "TEXT" },
-      { name: "accent_color", label: "Accent color", fieldType: "TEXT" },
-      { name: "accent_fg_color", label: "Accent text color", fieldType: "TEXT" },
-      { name: "font_family", label: "Font", fieldType: "TEXT" },
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Theme", isPinned: true },
+      { name: "bg_color", label: "Background color", fieldType: "TEXT", group: "Theme" },
+      { name: "fg_color", label: "Text color", fieldType: "TEXT", group: "Theme" },
+      { name: "accent_color", label: "Accent color", fieldType: "TEXT", group: "Theme" },
+      { name: "accent_fg_color", label: "Accent text color", fieldType: "TEXT", group: "Theme" },
+      { name: "font_family", label: "Font", fieldType: "TEXT", group: "Theme" },
     ],
   },
   {
@@ -228,22 +244,24 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Quote",
     pluralLabel: "Quotes",
     properties: [
-      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true },
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Quote information", isPinned: true },
       {
         name: "status",
         label: "Status",
         fieldType: "ENUM",
         options: { choices: ["draft", "sent", "accepted", "declined"] },
+        group: "Quote information",
+        isPinned: true,
       },
-      { name: "expiration_date", label: "Expiration date", fieldType: "DATE" },
-      { name: "total_amount", label: "Total amount", fieldType: "NUMBER" },
+      { name: "expiration_date", label: "Expiration date", fieldType: "DATE", group: "Quote information" },
+      { name: "total_amount", label: "Total amount", fieldType: "NUMBER", group: "Quote information", isPinned: true },
       // E-signature capture (added 2026-12-02) - set only by the PUBLIC
       // accept flow (publicQuoteRoutes.ts -> quotesService.ts's
       // setQuoteStatus), never user-edited directly, same "service-owned,
       // not a free-form property" convention as total_amount above.
-      { name: "signed_by_name", label: "Signed by", fieldType: "TEXT" },
-      { name: "signed_at", label: "Signed at", fieldType: "DATETIME" },
-      { name: "signature_image", label: "Signature image", fieldType: "TEXT" },
+      { name: "signed_by_name", label: "Signed by", fieldType: "TEXT", group: "Signature" },
+      { name: "signed_at", label: "Signed at", fieldType: "DATETIME", group: "Signature" },
+      { name: "signature_image", label: "Signature image", fieldType: "TEXT", group: "Signature" },
     ],
   },
   {
@@ -255,10 +273,10 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Quote line item",
     pluralLabel: "Quote line items",
     properties: [
-      { name: "product_name", label: "Product", fieldType: "TEXT", isRequired: true },
-      { name: "quantity", label: "Quantity", fieldType: "NUMBER", isRequired: true },
-      { name: "unit_price", label: "Unit price", fieldType: "NUMBER", isRequired: true },
-      { name: "line_total", label: "Line total", fieldType: "NUMBER" },
+      { name: "product_name", label: "Product", fieldType: "TEXT", isRequired: true, group: "Line item", isPinned: true },
+      { name: "quantity", label: "Quantity", fieldType: "NUMBER", isRequired: true, group: "Line item" },
+      { name: "unit_price", label: "Unit price", fieldType: "NUMBER", isRequired: true, group: "Line item" },
+      { name: "line_total", label: "Line total", fieldType: "NUMBER", group: "Line item", isPinned: true },
     ],
   },
   {
@@ -273,13 +291,14 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Ticket reply",
     pluralLabel: "Ticket replies",
     properties: [
-      { name: "body", label: "Body", fieldType: "TEXT", isRequired: true },
-      { name: "author_name", label: "Author name", fieldType: "TEXT" },
+      { name: "body", label: "Body", fieldType: "TEXT", isRequired: true, group: "Reply", isPinned: true },
+      { name: "author_name", label: "Author name", fieldType: "TEXT", group: "Reply" },
       {
         name: "author_type",
         label: "Author type",
         fieldType: "ENUM",
         options: { choices: ["customer", "staff"] },
+        group: "Reply",
       },
     ],
   },
@@ -292,8 +311,8 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     label: "Canned reply",
     pluralLabel: "Canned replies",
     properties: [
-      { name: "title", label: "Title", fieldType: "TEXT", isRequired: true },
-      { name: "body", label: "Body", fieldType: "TEXT", isRequired: true },
+      { name: "title", label: "Title", fieldType: "TEXT", isRequired: true, group: "Reply", isPinned: true },
+      { name: "body", label: "Body", fieldType: "TEXT", isRequired: true, group: "Reply" },
     ],
   },
 ];
@@ -320,6 +339,8 @@ export async function createObjectTypeFromDef(db: TenantDb, tenantId: string, de
         isUnique: prop.isUnique ?? false,
         isRequired: prop.isRequired ?? false,
         options: prop.options ?? undefined,
+        group: prop.group ?? null,
+        isPinned: prop.isPinned ?? false,
       },
     });
   }

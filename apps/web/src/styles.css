@@ -1479,6 +1479,26 @@ a.home-stat-card:hover {
   margin-bottom: 0.4rem;
 }
 
+/* Workflow execution transparency (added 2026-12-04) - the per-run step
+   trace shown when a row in WorkflowBuilder.tsx's History tab is expanded. */
+.workflow-run-step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: var(--color-surface-sunken, var(--color-bg));
+  border-radius: var(--radius-md);
+}
+
+.workflow-run-step-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
 /* Visual workflow builder (WorkflowBuilder.tsx, added 2026-12-02) - a
    vertical connected canvas, same spirit as BlockList.tsx's CMS builder:
    a trigger card, a line, each step as its own card, a line, repeat. */

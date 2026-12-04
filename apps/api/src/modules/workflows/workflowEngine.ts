@@ -10,6 +10,7 @@ import { assertPublicHttpUrl } from "../../lib/urlSafety.js";
 import { safeFetch } from "../../lib/safeFetch.js";
 import { runSandboxedCode } from "../../lib/sandboxedCodeRunner.js";
 import { getDecryptedSlackWebhookUrl, SlackNotConnectedError, SlackRequestFailedError } from "../slack/slackIntegrationService.js";
+import { recordWorkflowRun, summarizeSkipReason, summarizeStepAction, type WorkflowRunStepInput } from "./workflowRunsService.js";
 
 export type TriggerEvent = "record_created" | "property_changed" | "association_created";
 
@@ -365,6 +366,12 @@ export async function evaluateTriggers(
   for (const workflow of workflows) {
     if (!matchesTriggerConfig(event, workflow.triggerConfig, ctx)) continue;
 
+    // Collected alongside (not instead of) the recordAudit calls below -
+    // see workflowRunsService.ts's recordWorkflowRun doc comment. Built up
+    // across the whole action loop and written once at the end, so the
+    // run's overall status can be derived from the complete step list.
+    const runSteps: WorkflowRunStepInput[] = [];
+
     for (const action of workflow.actions) {
       try {
         if (!(await actionConditionMatches(db, action, ctx))) {
@@ -376,6 +383,13 @@ export async function evaluateTriggers(
             objectType: ctx.objectTypeId,
             recordId: ctx.recordId,
             after: { actionType: action.actionType, condition: action.condition },
+          });
+          runSteps.push({
+            actionId: action.id,
+            actionType: action.actionType,
+            order: action.order,
+            status: "SKIPPED",
+            summary: summarizeSkipReason(action.condition as unknown as FilterCondition),
           });
           continue;
         }
@@ -389,7 +403,15 @@ export async function evaluateTriggers(
           recordId: ctx.recordId,
           after: { config: action.config, scopeConfig: action.scopeConfig },
         });
+        runSteps.push({
+          actionId: action.id,
+          actionType: action.actionType,
+          order: action.order,
+          status: "RAN",
+          summary: summarizeStepAction(action.actionType, action.config as Record<string, unknown>),
+        });
       } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : String(err);
         await recordAudit(db, {
           tenantId: ctx.tenantId,
           actorType: "SYSTEM",
@@ -397,9 +419,25 @@ export async function evaluateTriggers(
           action: "workflow.action.failed",
           objectType: ctx.objectTypeId,
           recordId: ctx.recordId,
-          after: { actionType: action.actionType, error: err instanceof Error ? err.message : String(err) },
+          after: { actionType: action.actionType, error: errorMessage },
+        });
+        runSteps.push({
+          actionId: action.id,
+          actionType: action.actionType,
+          order: action.order,
+          status: "FAILED",
+          summary: summarizeStepAction(action.actionType, action.config as Record<string, unknown>),
+          errorMessage,
         });
       }
     }
+
+    await recordWorkflowRun(db, {
+      tenantId: ctx.tenantId,
+      workflowId: workflow.id,
+      objectType: objectType.name,
+      recordId: ctx.recordId,
+      steps: runSteps,
+    });
   }
 }

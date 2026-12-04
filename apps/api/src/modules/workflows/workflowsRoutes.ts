@@ -14,6 +14,7 @@ import {
   setWorkflowActive,
   updateWorkflowAction,
 } from "./workflowsService.js";
+import { getWorkflowRun, listWorkflowRuns } from "./workflowRunsService.js";
 
 const TriggerEventEnum = z.enum(["record_created", "property_changed", "association_created"]);
 
@@ -107,6 +108,21 @@ export async function workflowsRoutes(app: FastifyInstance) {
     return withTenant(session.tenantId, (db) =>
       reorderWorkflowActions(db, { tenantId: session.tenantId, workflowId, actionIds, actorType: "USER", actorId: session.userId }),
     );
+  });
+
+  app.get("/workflows/:workflowId/runs", async (req) => {
+    const session = requireSession(req);
+    const { workflowId } = req.params as { workflowId: string };
+    const { limit, offset } = z
+      .object({ limit: z.coerce.number().int().positive().optional(), offset: z.coerce.number().int().min(0).optional() })
+      .parse(req.query);
+    return withTenant(session.tenantId, (db) => listWorkflowRuns(db, { tenantId: session.tenantId, workflowId, limit, offset }));
+  });
+
+  app.get("/workflows/:workflowId/runs/:runId", async (req) => {
+    const session = requireSession(req);
+    const { workflowId, runId } = req.params as { workflowId: string; runId: string };
+    return withTenant(session.tenantId, (db) => getWorkflowRun(db, { tenantId: session.tenantId, workflowId, runId }));
   });
 
   app.patch("/workflows/:workflowId/active", async (req) => {

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   api,
@@ -9,6 +9,10 @@ import {
   type ScopeConfigDto,
   type WorkflowActionDto,
   type WorkflowDto,
+  type WorkflowRunDetailDto,
+  type WorkflowRunStatus,
+  type WorkflowRunStepStatus,
+  type WorkflowRunSummaryDto,
 } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
@@ -89,6 +93,7 @@ export function WorkflowBuilder() {
   const [error, setError] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const [editingName, setEditingName] = useState(false);
+  const [tab, setTab] = useState<"builder" | "history">("builder");
 
   // null = canvas only; otherwise the add/edit panel is open.
   const [editor, setEditor] = useState<{ mode: "new" | "edit"; actionId?: string } | null>(null);
@@ -190,6 +195,18 @@ export function WorkflowBuilder() {
       </div>
       {error && <p className="error">{error}</p>}
 
+      <div className="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "builder"} className={tab === "builder" ? "active" : ""} onClick={() => setTab("builder")}>
+          Builder
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "history"} className={tab === "history" ? "active" : ""} onClick={() => setTab("history")}>
+          History
+        </button>
+      </div>
+
+      {tab === "history" ? (
+        <WorkflowHistory workflowId={workflow.id} />
+      ) : (
       <div className="workflow-canvas">
         <div className="workflow-node workflow-trigger-node">
           <span className="workflow-node-icon" aria-hidden="true">
@@ -255,7 +272,170 @@ export function WorkflowBuilder() {
           </button>
         )}
       </div>
+      )}
     </section>
+  );
+}
+
+function timeAgo(iso: string): string {
+  const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+const RUN_STATUS_META: Record<WorkflowRunStatus, { label: string; pillClass: string }> = {
+  SUCCESS: { label: "Success", pillClass: "status-pill-1" },
+  PARTIAL_FAILURE: { label: "Partial failure", pillClass: "status-pill-3" },
+  SKIPPED: { label: "Skipped", pillClass: "status-pill-0" },
+  FAILED: { label: "Failed", pillClass: "status-pill-2" },
+};
+
+const STEP_STATUS_META: Record<WorkflowRunStepStatus, { label: string; pillClass: string }> = {
+  RAN: { label: "Ran", pillClass: "status-pill-1" },
+  SKIPPED: { label: "Skipped", pillClass: "status-pill-0" },
+  FAILED: { label: "Failed", pillClass: "status-pill-2" },
+};
+
+/**
+ * Workflow execution transparency (added 2026-12-04, see
+ * docs/ARCHITECTURE.md -> "Workflow execution transparency") - a run-by-run
+ * trace of every time this workflow actually fired, backed by the
+ * WorkflowRun/WorkflowRunStep rows workflowEngine.ts now writes alongside its
+ * existing AuditLog entries. A run's own step list is fetched lazily, on
+ * first expand, and cached in `details` - the list view only needs the
+ * summary fields listWorkflowRuns already returns.
+ */
+function WorkflowHistory({ workflowId }: { workflowId: string }) {
+  const [runs, setRuns] = useState<WorkflowRunSummaryDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, WorkflowRunDetailDto>>({});
+  const [detailLoading, setDetailLoading] = useState<string | null>(null);
+
+  const PAGE_SIZE = 25;
+
+  async function loadPage(offset: number) {
+    setLoading(true);
+    try {
+      const page = await api.listWorkflowRuns(workflowId, { limit: PAGE_SIZE, offset });
+      setRuns((prev) => (offset === 0 ? page.runs : [...prev, ...page.runs]));
+      setTotal(page.total);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load run history");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setRuns([]);
+    setExpandedRunId(null);
+    setDetails({});
+    loadPage(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workflowId]);
+
+  async function toggleExpand(runId: string) {
+    if (expandedRunId === runId) {
+      setExpandedRunId(null);
+      return;
+    }
+    setExpandedRunId(runId);
+    if (details[runId]) return;
+    setDetailLoading(runId);
+    try {
+      const detail = await api.getWorkflowRun(workflowId, runId);
+      setDetails((prev) => ({ ...prev, [runId]: detail }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load run details");
+    } finally {
+      setDetailLoading(null);
+    }
+  }
+
+  if (loading && runs.length === 0) return <p>Loading...</p>;
+  if (error && runs.length === 0) return <p className="error">{error}</p>;
+
+  if (runs.length === 0) {
+    return <p className="empty-state">No runs yet - this workflow hasn't fired. Once its trigger matches a record, each run will show up here.</p>;
+  }
+
+  return (
+    <div className="workflow-history">
+      {error && <p className="error">{error}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>Record</th>
+            <th>Status</th>
+            <th>Steps</th>
+            <th>Started</th>
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((run) => {
+            const meta = RUN_STATUS_META[run.status];
+            const detail = details[run.id];
+            const isExpanded = expandedRunId === run.id;
+            return (
+              <Fragment key={run.id}>
+                <tr className="clickable-row" onClick={() => toggleExpand(run.id)}>
+                  <td>
+                    {run.recordLabel ? (
+                      <Link to={`/objects/${run.objectType}/${run.recordId}`} onClick={(e) => e.stopPropagation()}>
+                        {run.recordLabel}
+                      </Link>
+                    ) : (
+                      <span className="nova-hint">Deleted record</span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={`status-pill ${meta.pillClass}`}>{meta.label}</span>
+                  </td>
+                  <td>{run.stepCount}</td>
+                  <td>{timeAgo(run.startedAt)}</td>
+                </tr>
+                {isExpanded && (
+                  <tr>
+                    <td colSpan={4}>
+                      {detailLoading === run.id && <p>Loading steps...</p>}
+                      {detail && (
+                        <ul className="workflow-run-step-list">
+                          {detail.steps.map((step) => {
+                            const stepMeta = STEP_STATUS_META[step.status];
+                            return (
+                              <li key={step.id}>
+                                <span className={`status-pill ${stepMeta.pillClass}`}>{stepMeta.label}</span>
+                                <span>{step.summary}</span>
+                                {step.errorMessage && <span className="error">{step.errorMessage}</span>}
+                              </li>
+                            );
+                          })}
+                          {detail.steps.length === 0 && <li className="nova-hint">This workflow had no steps to run.</li>}
+                        </ul>
+                      )}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+      {runs.length < total && (
+        <button type="button" onClick={() => loadPage(runs.length)} disabled={loading}>
+          {loading ? "Loading..." : "Load more"}
+        </button>
+      )}
+    </div>
   );
 }
 

@@ -2,6 +2,23 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-04 - Workflow execution transparency
+
+HubSpot-switcher complaint: a workflow's enrollment history says it ran, not
+*why* each action did or didn't fire.
+
+- New `WorkflowRun`/`WorkflowRunStep` models, written additively alongside
+  the `AuditLog` rows `workflowEngine.ts` already wrote for every action
+  outcome - one run per matched enrollment, one ordered step per action
+  attempted, with a derived `SUCCESS`/`PARTIAL_FAILURE`/`SKIPPED`/`FAILED`
+  status.
+- `GET /workflows/:workflowId/runs` (paginated) and `GET
+  /workflows/:workflowId/runs/:runId` (full step trace).
+- `WorkflowBuilder.tsx` gained a "Builder" / "History" tab - History lists
+  runs with a status pill and record link, expandable to each step's
+  plain-language summary and, on failure, its exact error message.
+- See docs/ARCHITECTURE.md -> "Workflow execution transparency".
+
 ## 2026-12-04 - Property groups, pinned properties, and change history
 
 HubSpot-parity gap: every object type's record-detail page was one flat,

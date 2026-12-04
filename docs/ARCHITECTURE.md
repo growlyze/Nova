@@ -1770,6 +1770,46 @@ a contact created with `lead_source: "referral"` came out with
 `tier` property at all, proving the action was genuinely skipped, not
 run with an empty value.
 
+## Workflow execution transparency (added 2026-12-04)
+
+The single most common complaint from teams switching off HubSpot: a
+workflow's history view tells you an enrollment happened, but not *why* a
+given action did or didn't run - you're left guessing from the record's
+current state. This closes that gap without any new infrastructure, by
+surfacing the engine's own existing decisions rather than reconstructing
+them after the fact.
+
+`evaluateTriggers()` in `workflowEngine.ts` already wrote an `AuditLog` row
+for every action outcome (`workflow.action.skipped` / `workflow.action.<type>`
+/ `workflow.action.failed`) - that was always the source of truth, but it
+was generic (shared with every other kind of audit entry) and never grouped
+by "this one time the workflow fired." Two new models, `WorkflowRun` and
+`WorkflowRunStep`, are written **additively** alongside those same audit
+rows (not instead of them) - one `WorkflowRun` per matched enrollment, with
+one ordered `WorkflowRunStep` per action attempted. `WorkflowRunStep`
+intentionally has no FK to `WorkflowAction` (just a plain, nullable
+`actionId`) - an action can later be edited or removed
+(`updateWorkflowAction`/`removeWorkflowAction` in `workflowsService.ts`)
+while a past run's trace must stay exactly as it was; `actionType` and a
+plain-language `summary` are captured as values at run time, not looked up
+live.
+
+A run's `status` is derived once its whole step list is known: `SUCCESS` if
+every step `RAN`, `FAILED` if every non-skipped step `FAILED`,
+`PARTIAL_FAILURE` for a mix of `RAN` and `FAILED`, `SKIPPED` if every step's
+own if/then condition didn't match (or the workflow has no actions at all).
+`WorkflowBuilder.tsx` gained a "Builder" / "History" tab - History lists
+runs newest-first (record, status pill, step count, time), and expanding one
+lazily fetches its full step trace (`GET
+/workflows/:workflowId/runs/:runId`), each step showing its plain-language
+summary and, for a failure, the exact error message that was caught.
+
+`recordId` on `WorkflowRun` is deliberately a plain string, not a
+`CrmRecord` relation - the record a workflow ran against can be deleted
+later, and history must survive that (same reasoning `AuditLog.recordId`
+already uses). The run list/detail endpoints look the record up by id to
+show a clickable label, falling back to "Deleted record" when it's gone.
+
 ## Workflow webhook actions (Operations Hub parity)
 
 A fifth action type, `call_webhook` (added 2026-12-01), closing a real

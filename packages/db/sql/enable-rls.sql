@@ -13,7 +13,7 @@ BEGIN
     SELECT unnest(ARRAY[
       'User', 'ObjectTypeDefinition', 'PropertyDefinition', 'CrmRecord',
       'AssociationDefinition', 'Association', 'PropertyUniqueValue',
-      'Pipeline', 'WorkflowDefinition', 'AuditLog', 'RollupDefinition',
+      'Pipeline', 'WorkflowDefinition', 'WorkflowRun', 'AuditLog', 'RollupDefinition',
       'EmailSequence', 'EmailSequenceEnrollment', 'EmailSendLog',
       'AssistantMessage', 'LandingPage', 'CalendarConnection', 'Subscription',
       'ApiToken', 'WebhookSubscription', 'WebhookDeliveryLog', 'IncomingWebhookEndpoint',
@@ -87,5 +87,16 @@ CREATE POLICY tenant_isolation ON "EmailSequenceStep" USING (
     SELECT 1 FROM "EmailSequence" s
     WHERE s.id = "EmailSequenceStep"."sequenceId"
       AND s."tenantId" = current_setting('app.tenant_id', true)
+  )
+);
+
+ALTER TABLE "WorkflowRunStep" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "WorkflowRunStep" FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON "WorkflowRunStep";
+CREATE POLICY tenant_isolation ON "WorkflowRunStep" USING (
+  EXISTS (
+    SELECT 1 FROM "WorkflowRun" r
+    WHERE r.id = "WorkflowRunStep"."runId"
+      AND r."tenantId" = current_setting('app.tenant_id', true)
   )
 );

@@ -95,6 +95,7 @@ model Tenant {
   propertyUniqueVals  PropertyUniqueValue[]
   auditLogs           AuditLog[]
   workflows           WorkflowDefinition[]
+  workflowRuns        WorkflowRun[]
   rollupDefs          RollupDefinition[]
   emailSequences      EmailSequence[]
   emailEnrollments    EmailSequenceEnrollment[]
@@ -482,6 +483,7 @@ model WorkflowDefinition {
   updatedAt        DateTime @updatedAt
 
   actions WorkflowAction[]
+  runs    WorkflowRun[]
 }
 
 model WorkflowAction {
@@ -499,6 +501,69 @@ model WorkflowAction {
   condition   Json?
 
   @@unique([workflowId, order])
+}
+
+enum WorkflowRunStatus {
+  SUCCESS
+  PARTIAL_FAILURE
+  SKIPPED
+  FAILED
+}
+
+enum WorkflowRunStepStatus {
+  RAN
+  SKIPPED
+  FAILED
+}
+
+/// Workflow execution transparency (added 2026-12-04, see
+/// docs/ARCHITECTURE.md -> "Workflow execution transparency"): one row per
+/// matched enrollment of a WorkflowDefinition against a triggering record.
+/// Written by workflowEngine.ts's evaluateTriggers ADDITIVELY, alongside
+/// (not instead of) the AuditLog rows it already wrote - AuditLog stays the
+/// system of record; this exists only so the "History" tab on a workflow can
+/// render a per-run trace without reconstructing it from generic audit rows.
+/// status is derived once every step for this run is known: SUCCESS if every
+/// step RAN, FAILED if every non-skipped step FAILED, PARTIAL_FAILURE if a
+/// mix of RAN and FAILED steps occurred, SKIPPED if the workflow's trigger
+/// matched but every step's own condition did not (or it has no actions).
+model WorkflowRun {
+  id         String             @id @default(uuid())
+  tenantId   String
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflowId String
+  workflow   WorkflowDefinition @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  objectType String
+  recordId   String
+  status     WorkflowRunStatus
+  startedAt  DateTime           @default(now())
+  finishedAt DateTime?
+
+  steps WorkflowRunStep[]
+
+  @@index([tenantId, workflowId, startedAt])
+  @@index([tenantId, recordId])
+}
+
+/// One row per action attempted within a WorkflowRun, in the order it ran.
+/// actionId is NOT a relation (intentionally nullable, no FK) - a
+/// WorkflowAction can later be edited or deleted (updateWorkflowAction /
+/// removeWorkflowAction in workflowsService.ts) while this history must stay
+/// immutable, so actionType and summary are captured as plain values at run
+/// time rather than looked up live.
+model WorkflowRunStep {
+  id           String                @id @default(uuid())
+  runId        String
+  run          WorkflowRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  actionId     String?
+  actionType   String
+  order        Int
+  status       WorkflowRunStepStatus
+  summary      String
+  errorMessage String?
+  createdAt    DateTime              @default(now())
+
+  @@index([runId, order])
 }
 
 /// Every mutation - human or AI-initiated - is recorded here. This is the

@@ -838,6 +838,34 @@ export interface WorkflowDto {
   actions: WorkflowActionDto[];
 }
 
+export type WorkflowRunStatus = "SUCCESS" | "PARTIAL_FAILURE" | "SKIPPED" | "FAILED";
+export type WorkflowRunStepStatus = "RAN" | "SKIPPED" | "FAILED";
+
+export interface WorkflowRunSummaryDto {
+  id: string;
+  objectType: string;
+  recordId: string;
+  recordLabel: string | null;
+  status: WorkflowRunStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  stepCount: number;
+}
+
+export interface WorkflowRunStepDto {
+  id: string;
+  actionId: string | null;
+  actionType: string;
+  order: number;
+  status: WorkflowRunStepStatus;
+  summary: string;
+  errorMessage: string | null;
+}
+
+export interface WorkflowRunDetailDto extends WorkflowRunSummaryDto {
+  steps: WorkflowRunStepDto[];
+}
+
 export interface EmailSequenceStepDto {
   id: string;
   order: number;
@@ -1248,6 +1276,14 @@ export const api = {
   deleteWorkflow: (workflowId: string) => request<void>(`/workflows/${workflowId}`, { method: "DELETE" }),
   setWorkflowActive: (workflowId: string, isActive: boolean) =>
     request<WorkflowDto>(`/workflows/${workflowId}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  listWorkflowRuns: (workflowId: string, params?: { limit?: number; offset?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const qs = query.toString();
+    return request<{ runs: WorkflowRunSummaryDto[]; total: number }>(`/workflows/${workflowId}/runs${qs ? `?${qs}` : ""}`);
+  },
+  getWorkflowRun: (workflowId: string, runId: string) => request<WorkflowRunDetailDto>(`/workflows/${workflowId}/runs/${runId}`),
   listSequences: () => request<EmailSequenceDto[]>("/sequences"),
   createSequence: (data: { name: string; objectType: string }) =>
     request<EmailSequenceDto>("/sequences", { method: "POST", body: JSON.stringify(data) }),

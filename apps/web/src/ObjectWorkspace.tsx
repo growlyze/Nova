@@ -17,6 +17,7 @@ import {
 } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 import { RecordTimeline } from "./RecordTimeline.js";
+import { EngagementComposer } from "./EngagementComposer.js";
 
 const PAGE_SIZE = 50;
 
@@ -840,6 +841,7 @@ function RecordDetail({
   const [assocOptions, setAssocOptions] = useState<CrmRecordDto[]>([]);
   const [assocRecordId, setAssocRecordId] = useState("");
   const [assocLabel, setAssocLabel] = useState("");
+  const [timelineRefreshKey, setTimelineRefreshKey] = useState(0);
 
   async function load() {
     try {
@@ -1040,7 +1042,15 @@ function RecordDetail({
         </button>
       </form>
 
-      <RecordTimeline objectType={objectType.name} recordId={recordId} />
+      <EngagementComposer
+        objectType={objectType.name}
+        recordId={recordId}
+        onLogged={() => {
+          load();
+          setTimelineRefreshKey((k) => k + 1);
+        }}
+      />
+      <RecordTimeline objectType={objectType.name} recordId={recordId} refreshKey={timelineRefreshKey} />
     </section>
   );
 }

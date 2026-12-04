@@ -9,6 +9,9 @@ const KIND_ICON: Record<TimelineEntryDto["kind"], string> = {
   audit: "\u{1F4DD}", // memo
   document_view: "\u{1F4C4}", // page facing up
   video_view: "\u{1F3A5}", // movie camera
+  note: "\u{1F5D2}\u{FE0F}", // spiral note pad
+  task: "\u{2611}\u{FE0F}", // check box with check
+  meeting: "\u{1F4C5}", // calendar
 };
 
 /**
@@ -17,9 +20,12 @@ const KIND_ICON: Record<TimelineEntryDto["kind"], string> = {
  * all in one place. Nothing like this existed anywhere in the app before
  * 2026-12-02 (see trackingService.ts's getRecordTimeline) - CallActivity
  * and EmailSendLog both already had a recordId link, but nothing rendered
- * them. Read-only; lives directly below Associations in ObjectWorkspace.tsx.
+ * them. Mostly read-only - manual entries (notes, logged calls, quick-logged
+ * tasks/meetings) are created by EngagementComposer, rendered directly
+ * above this in ObjectWorkspace.tsx's RecordDetail, which bumps
+ * `refreshKey` to make this refetch after a successful log.
  */
-export function RecordTimeline({ objectType, recordId }: { objectType: string; recordId: string }) {
+export function RecordTimeline({ objectType, recordId, refreshKey }: { objectType: string; recordId: string; refreshKey?: number }) {
   const [entries, setEntries] = useState<TimelineEntryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,7 +38,7 @@ export function RecordTimeline({ objectType, recordId }: { objectType: string; r
     return () => {
       cancelled = true;
     };
-  }, [objectType, recordId]);
+  }, [objectType, recordId, refreshKey]);
 
   return (
     <section className="record-timeline">

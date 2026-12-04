@@ -1,0 +1,128 @@
+import type { TenantDb } from "@nova/db";
+import type { ActorType } from "@prisma/client";
+import { recordAudit } from "../audit/auditService.js";
+import { createRecord } from "../records/recordsService.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { createAssociation } from "../associations/associationsService.js";
+
+export type EngagementInput =
+  | { type: "note"; body: string }
+  | { type: "call"; direction: "INBOUND" | "OUTBOUND"; durationSeconds?: number; notes?: string }
+  | { type: "task"; subject: string; dueDate?: string }
+  | { type: "meeting"; title: string; startTime: string };
+
+/**
+ * Manual engagement logging (added 2026-12-05, see docs/ARCHITECTURE.md ->
+ * "Manual engagement logging"): lets a rep log a Note / Call / Task /
+ * Meeting directly from any record's detail page, generically, with no
+ * per-object-type branching - the one thing every HubSpot object page has
+ * that this app's generic RecordDetail (ObjectWorkspace.tsx) didn't.
+ *
+ * Deliberately reuses existing machinery instead of inventing parallel
+ * storage for each type:
+ * - "note" writes the one genuinely new model, `Note`.
+ * - "call" writes a plain `CallActivity` row - the same model the real
+ *   Twilio-backed calling feature already writes, just created directly
+ *   instead of via a live call (see `fromNumber`/`toNumber` placeholders
+ *   below - a manually logged call usually has no real caller-id to record).
+ * - "task"/"meeting" are NOT new models at all - `task` and `meeting` are
+ *   already full object types. Logging one is just `createRecord` + the
+ *   existing `createAssociation` linking it back to the record you're on,
+ *   so it shows up anywhere else associations already render (and still
+ *   fires any workflow a tenant has wired to "task created"/"meeting
+ *   created", exactly as if it had been created the long way).
+ *
+ * The one piece that needed new wiring: a quick-logged task/meeting creates
+ * a *different* CrmRecord, so none of its own AuditLog/CallActivity/Note
+ * rows are scoped to the record you were actually viewing - without
+ * something extra, it would be invisible in that record's own Activity
+ * timeline until you went digging through Associations. recordAudit's
+ * "engagement.logged" entry below, scoped to the ORIGINATING record's id,
+ * is that something extra - trackingService.ts's getRecordTimeline()
+ * recognizes this specific action and renders it as its own "task"/"meeting"
+ * timeline entry (see its doc comment) instead of a generic audit line.
+ */
+export async function logEngagement(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    objectType: string;
+    recordId: string;
+    actorType: ActorType;
+    actorId: string;
+    input: EngagementInput;
+  },
+) {
+  const { tenantId, recordId, actorType, actorId, input } = params;
+
+  if (input.type === "note") {
+    return db.note.create({
+      data: { tenantId, recordId, body: input.body, authorType: actorType, authorId: actorId },
+    });
+  }
+
+  if (input.type === "call") {
+    return db.callActivity.create({
+      data: {
+        tenantId,
+        recordId,
+        direction: input.direction,
+        // A manually logged call usually has no real phone numbers to show -
+        // these columns are NOT NULL (unlike notes/durationSeconds), so a
+        // clear placeholder beats a fake-looking blank string.
+        fromNumber: "Manually logged",
+        toNumber: "Manually logged",
+        status: "COMPLETED",
+        durationSeconds: input.durationSeconds,
+        notes: input.notes,
+        createdBy: actorId,
+      },
+    });
+  }
+
+  // task / meeting: create the record the normal way, associate it back to
+  // the record this was logged from, then make sure that shows up in THAT
+  // record's own timeline (see doc comment above).
+  const objectTypeName = input.type;
+  const objectType = await getObjectTypeByName(db, tenantId, objectTypeName);
+  const originObjectType = await getObjectTypeByName(db, tenantId, params.objectType);
+
+  const properties: Record<string, unknown> =
+    input.type === "task"
+      ? { subject: input.subject, ...(input.dueDate ? { due_date: input.dueDate } : {}) }
+      : { title: input.title, start_time: input.startTime };
+  const primaryLabel = input.type === "task" ? input.subject : input.title;
+
+  const created = await createRecord(db, {
+    tenantId,
+    objectTypeId: objectType.id,
+    properties,
+    primaryLabel,
+    actorType,
+    actorId,
+  });
+
+  const label = input.type === "task" ? "Task" : "Meeting";
+  await createAssociation(db, {
+    tenantId,
+    fromRecordId: recordId,
+    toRecordId: created.id,
+    fromObjectType: originObjectType.name,
+    toObjectType: objectTypeName,
+    label,
+    actorType,
+    actorId,
+  });
+
+  await recordAudit(db, {
+    tenantId,
+    actorType,
+    actorId,
+    action: "engagement.logged",
+    objectType: params.objectType,
+    recordId,
+    after: { kind: input.type, summary: `${label} logged: "${primaryLabel}"`, linkedRecordId: created.id },
+  });
+
+  return created;
+}

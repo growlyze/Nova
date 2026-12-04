@@ -170,7 +170,7 @@ export function getTrackingSnippet(tenantSlug: string): string {
 
 export interface TimelineEntry {
   id: string;
-  kind: "page_view" | "identify" | "email" | "call" | "audit" | "document_view" | "video_view";
+  kind: "page_view" | "identify" | "email" | "call" | "audit" | "document_view" | "video_view" | "note" | "task" | "meeting";
   createdAt: Date;
   summary: string;
   details?: Record<string, unknown>;
@@ -184,13 +184,15 @@ export interface TimelineEntry {
  * can reliably name a record: website tracking events (via
  * TrackingVisitor.recordId, once identified), sent emails (open/click
  * state included), calls, and the general audit trail (covers record
- * creation/updates, including ones made via a lead form or workflow).
- * Live-computed, never cached or paginated beyond `take` - same philosophy
- * as every other report in this app (see pagesService.ts's
- * getPageAnalytics).
+ * creation/updates, including ones made via a lead form or workflow). Also
+ * includes manually logged engagements (added 2026-12-05, see
+ * engagementsService.ts) - Notes directly, and quick-logged tasks/meetings
+ * via their own "engagement.logged" audit entries. Live-computed, never
+ * cached or paginated beyond `take` - same philosophy as every other report
+ * in this app (see pagesService.ts's getPageAnalytics).
  */
 export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId: string, take = 100): Promise<TimelineEntry[]> {
-  const [trackingEvents, emails, calls, auditEntries, documentViews, videoViews] = await Promise.all([
+  const [trackingEvents, emails, calls, auditEntries, documentViews, videoViews, notes] = await Promise.all([
     db.trackingEvent.findMany({
       where: { tenantId, visitor: { recordId } },
       orderBy: { createdAt: "desc" },
@@ -214,6 +216,7 @@ export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId
       orderBy: { createdAt: "desc" },
       take,
     }),
+    db.note.findMany({ where: { tenantId, recordId }, orderBy: { createdAt: "desc" }, take }),
   ]);
 
   const entries: TimelineEntry[] = [
@@ -235,17 +238,39 @@ export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId
       id: c.id,
       kind: "call",
       createdAt: c.createdAt,
-      summary: `${c.direction === "INBOUND" ? "Inbound" : "Outbound"} call, ${c.status.toLowerCase()}${c.durationSeconds ? ` (${c.durationSeconds}s)` : ""}`,
-      details: { status: c.status, durationSeconds: c.durationSeconds, recordingUrl: c.recordingUrl },
+      summary: `${c.direction === "INBOUND" ? "Inbound" : "Outbound"} call, ${c.status.toLowerCase()}${c.durationSeconds ? ` (${c.durationSeconds}s)` : ""}${c.notes ? ` - ${c.notes}` : ""}`,
+      details: { status: c.status, durationSeconds: c.durationSeconds, recordingUrl: c.recordingUrl, notes: c.notes },
+    })),
+    ...notes.map((n): TimelineEntry => ({
+      id: n.id,
+      kind: "note",
+      createdAt: n.createdAt,
+      summary: n.body.length > 140 ? `${n.body.slice(0, 140)}…` : n.body,
     })),
     ...auditEntries
-      .filter((a) => a.action !== "record.update") // too noisy at field-level granularity for a glance-able feed; full detail stays in the Audit log view
+      // "record.update" is too noisy at field-level granularity for a
+      // glance-able feed (full detail stays in each property's own History
+      // disclosure); "engagement.logged" entries get their own richer
+      // kind/summary below instead of the generic one-liner every other
+      // audit action gets here (see engagementsService.ts's doc comment).
+      .filter((a) => a.action !== "record.update" && a.action !== "engagement.logged")
       .map((a): TimelineEntry => ({
         id: a.id,
         kind: "audit",
         createdAt: a.createdAt,
         summary: a.action.replace(/[._]/g, " "),
       })),
+    ...auditEntries
+      .filter((a) => a.action === "engagement.logged")
+      .map((a): TimelineEntry => {
+        const after = a.after as { kind: "task" | "meeting"; summary: string } | null;
+        return {
+          id: a.id,
+          kind: after?.kind ?? "audit",
+          createdAt: a.createdAt,
+          summary: after?.summary ?? "Logged an engagement",
+        };
+      }),
     ...documentViews.map((v): TimelineEntry => ({
       id: v.id,
       kind: "document_view",

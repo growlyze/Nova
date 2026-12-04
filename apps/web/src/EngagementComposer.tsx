@@ -1,0 +1,164 @@
+import { useState, type FormEvent } from "react";
+import { api, type EngagementInput } from "./api.js";
+
+type EngagementType = EngagementInput["type"];
+
+const TYPE_LABEL: Record<EngagementType, string> = {
+  note: "Note",
+  call: "Call",
+  task: "Task",
+  meeting: "Meeting",
+};
+
+/**
+ * Manual engagement logging (added 2026-12-05, see docs/ARCHITECTURE.md ->
+ * "Manual engagement logging") - a row of buttons above RecordTimeline in
+ * ObjectWorkspace.tsx's RecordDetail, one per engagement type. Clicking one
+ * expands its own small inline form (same expand/collapse interaction as
+ * PropertyHistoryDisclosure); only one is open at a time. Generic across
+ * every object type - nothing here branches on `objectType`.
+ */
+export function EngagementComposer({
+  objectType,
+  recordId,
+  onLogged,
+}: {
+  objectType: string;
+  recordId: string;
+  onLogged: () => void;
+}) {
+  const [open, setOpen] = useState<EngagementType | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [noteBody, setNoteBody] = useState("");
+  const [callDirection, setCallDirection] = useState<"OUTBOUND" | "INBOUND">("OUTBOUND");
+  const [callDuration, setCallDuration] = useState("");
+  const [callNotes, setCallNotes] = useState("");
+  const [taskSubject, setTaskSubject] = useState("");
+  const [taskDueDate, setTaskDueDate] = useState("");
+  const [meetingTitle, setMeetingTitle] = useState("");
+  const [meetingStart, setMeetingStart] = useState("");
+
+  function toggle(type: EngagementType) {
+    setOpen((current) => (current === type ? null : type));
+    setError(null);
+  }
+
+  function resetForms() {
+    setNoteBody("");
+    setCallDirection("OUTBOUND");
+    setCallDuration("");
+    setCallNotes("");
+    setTaskSubject("");
+    setTaskDueDate("");
+    setMeetingTitle("");
+    setMeetingStart("");
+  }
+
+  async function submit(e: FormEvent, input: EngagementInput) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await api.logEngagement(objectType, recordId, input);
+      resetForms();
+      setOpen(null);
+      onLogged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to log this");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="engagement-composer">
+      <div className="tabs" role="tablist">
+        {(Object.keys(TYPE_LABEL) as EngagementType[]).map((type) => (
+          <button
+            key={type}
+            type="button"
+            role="tab"
+            aria-selected={open === type}
+            className={open === type ? "active" : ""}
+            onClick={() => toggle(type)}
+          >
+            {TYPE_LABEL[type]}
+          </button>
+        ))}
+      </div>
+      {error && <p className="error">{error}</p>}
+
+      {open === "note" && (
+        <form className="engagement-composer-form" onSubmit={(e) => submit(e, { type: "note", body: noteBody })}>
+          <textarea
+            placeholder="Write a note..."
+            value={noteBody}
+            onChange={(e) => setNoteBody(e.target.value)}
+            required
+          />
+          <button type="submit" disabled={submitting || !noteBody.trim()}>
+            Log note
+          </button>
+        </form>
+      )}
+
+      {open === "call" && (
+        <form
+          className="inline-form engagement-composer-form"
+          onSubmit={(e) =>
+            submit(e, {
+              type: "call",
+              direction: callDirection,
+              durationSeconds: callDuration ? Number(callDuration) : undefined,
+              notes: callNotes || undefined,
+            })
+          }
+        >
+          <select value={callDirection} onChange={(e) => setCallDirection(e.target.value as "OUTBOUND" | "INBOUND")}>
+            <option value="OUTBOUND">Outbound</option>
+            <option value="INBOUND">Inbound</option>
+          </select>
+          <input
+            type="number"
+            min="0"
+            placeholder="Duration (seconds)"
+            value={callDuration}
+            onChange={(e) => setCallDuration(e.target.value)}
+          />
+          <input placeholder="What did you discuss?" value={callNotes} onChange={(e) => setCallNotes(e.target.value)} />
+          <button type="submit" disabled={submitting}>
+            Log call
+          </button>
+        </form>
+      )}
+
+      {open === "task" && (
+        <form
+          className="inline-form engagement-composer-form"
+          onSubmit={(e) => submit(e, { type: "task", subject: taskSubject, dueDate: taskDueDate || undefined })}
+        >
+          <input placeholder="Task subject" value={taskSubject} onChange={(e) => setTaskSubject(e.target.value)} required />
+          <input type="date" value={taskDueDate} onChange={(e) => setTaskDueDate(e.target.value)} />
+          <button type="submit" disabled={submitting || !taskSubject.trim()}>
+            Create task
+          </button>
+        </form>
+      )}
+
+      {open === "meeting" && (
+        <form
+          className="inline-form engagement-composer-form"
+          onSubmit={(e) => submit(e, { type: "meeting", title: meetingTitle, startTime: new Date(meetingStart).toISOString() })}
+        >
+          <input placeholder="Meeting title" value={meetingTitle} onChange={(e) => setMeetingTitle(e.target.value)} required />
+          <input type="datetime-local" value={meetingStart} onChange={(e) => setMeetingStart(e.target.value)} required />
+          <button type="submit" disabled={submitting || !meetingTitle.trim() || !meetingStart}>
+            Create meeting
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

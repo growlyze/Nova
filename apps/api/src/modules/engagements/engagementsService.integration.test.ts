@@ -1,0 +1,143 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { withTenant } from "@nova/db";
+import { isDbAvailable } from "../../test/dbAvailable.js";
+import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { createRecord } from "../records/recordsService.js";
+import { getRecordTimeline } from "../tracking/trackingService.js";
+import { listAssociationsForRecord } from "../associations/associationsService.js";
+import { logEngagement } from "./engagementsService.js";
+
+const dbAvailable = await isDbAvailable();
+
+describe.skipIf(!dbAvailable)("manual engagement logging", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  async function createContact(db: Parameters<typeof createRecord>[0]) {
+    const contactType = await getObjectTypeByName(db, tenantId, "contact");
+    return createRecord(db, {
+      tenantId,
+      objectTypeId: contactType.id,
+      properties: { first_name: "Jane", last_name: "Doe" },
+      primaryLabel: "Jane Doe",
+      actorType: "USER",
+      actorId: "u1",
+    });
+  }
+
+  it("logs a note and shows its body in the record's timeline", async () => {
+    tenantId = await createTestTenant();
+    const timeline = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "note", body: "Called to follow up, very interested." },
+      });
+      return getRecordTimeline(db, tenantId, contact.id);
+    });
+
+    const note = timeline.find((e) => e.kind === "note");
+    expect(note).toBeDefined();
+    expect(note!.summary).toContain("Called to follow up");
+  });
+
+  it("truncates a long note's summary", async () => {
+    tenantId = await createTestTenant();
+    const longBody = "x".repeat(200);
+    const timeline = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "note", body: longBody },
+      });
+      return getRecordTimeline(db, tenantId, contact.id);
+    });
+
+    const note = timeline.find((e) => e.kind === "note");
+    expect(note!.summary.length).toBeLessThan(longBody.length);
+    expect(note!.summary.endsWith("…")).toBe(true);
+  });
+
+  it("logs a manual call with direction, duration, and notes", async () => {
+    tenantId = await createTestTenant();
+    const timeline = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "call", direction: "OUTBOUND", durationSeconds: 300, notes: "Discussed pricing" },
+      });
+      return getRecordTimeline(db, tenantId, contact.id);
+    });
+
+    const call = timeline.find((e) => e.kind === "call");
+    expect(call).toBeDefined();
+    expect(call!.summary).toContain("Outbound call");
+    expect(call!.summary).toContain("300s");
+    expect(call!.summary).toContain("Discussed pricing");
+  });
+
+  it("logs a task, associates it with the origin record, and shows it in the origin's timeline", async () => {
+    tenantId = await createTestTenant();
+    const { contactId, taskId } = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      const created = await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "task", subject: "Follow up next week", dueDate: "2026-12-12" },
+      });
+      return { contactId: contact.id, taskId: created.id };
+    });
+
+    const [timeline, associations] = await withTenant(tenantId, (db) =>
+      Promise.all([getRecordTimeline(db, tenantId, contactId), listAssociationsForRecord(db, tenantId, contactId)]),
+    );
+
+    const taskEntry = timeline.find((e) => e.kind === "task");
+    expect(taskEntry).toBeDefined();
+    expect(taskEntry!.summary).toContain("Follow up next week");
+
+    const association = associations.find((a) => a.toRecordId === taskId || a.fromRecordId === taskId);
+    expect(association).toBeDefined();
+    expect(association!.label).toBe("Task");
+  });
+
+  it("logs a meeting, associates it with the origin record, and shows it in the origin's timeline", async () => {
+    tenantId = await createTestTenant();
+    const { contactId } = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "meeting", title: "Intro call", startTime: "2026-12-10T15:00:00.000Z" },
+      });
+      return { contactId: contact.id };
+    });
+
+    const timeline = await withTenant(tenantId, (db) => getRecordTimeline(db, tenantId, contactId));
+    const meetingEntry = timeline.find((e) => e.kind === "meeting");
+    expect(meetingEntry).toBeDefined();
+    expect(meetingEntry!.summary).toContain("Intro call");
+  });
+});

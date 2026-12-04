@@ -2,6 +2,26 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-05 - Manual engagement logging
+
+HubSpot-parity gap: every object's record page was missing the one thing
+every HubSpot object page has - a way to log a Note, a Call, a Task, or a
+Meeting directly from the record you're looking at. The activity timeline
+was entirely automatic/read-only before this.
+
+- New `Note` model; `CallActivity` gained a `notes` column for manually
+  logged calls (direction/duration/what-was-discussed, no live Twilio call
+  involved).
+- Quick-logging a Task or Meeting reuses the existing `task`/`meeting`
+  object types and associations outright - no new models for those two.
+- New `EngagementComposer.tsx` (Note/Call/Task/Meeting buttons) rendered
+  above the record timeline in every object's detail page, generically,
+  with zero per-object-type branching.
+- `GET .../timeline` now also surfaces manually logged entries, including a
+  quick-logged task/meeting showing up on the record it was logged *from*,
+  not just the new task/meeting's own page.
+- See docs/ARCHITECTURE.md -> "Manual engagement logging".
+
 ## 2026-12-04 - Workflow execution transparency
 
 HubSpot-switcher complaint: a workflow's enrollment history says it ran, not

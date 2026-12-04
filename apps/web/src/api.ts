@@ -190,11 +190,17 @@ export interface TrackingSnippetDto {
 
 export interface TimelineEntryDto {
   id: string;
-  kind: "page_view" | "identify" | "email" | "call" | "audit" | "document_view" | "video_view";
+  kind: "page_view" | "identify" | "email" | "call" | "audit" | "document_view" | "video_view" | "note" | "task" | "meeting";
   createdAt: string;
   summary: string;
   details?: Record<string, unknown>;
 }
+
+export type EngagementInput =
+  | { type: "note"; body: string }
+  | { type: "call"; direction: "INBOUND" | "OUTBOUND"; durationSeconds?: number; notes?: string }
+  | { type: "task"; subject: string; dueDate?: string }
+  | { type: "meeting"; title: string; startTime: string };
 
 export interface AbTestDto {
   id: string;
@@ -1216,6 +1222,11 @@ export const api = {
     request<AssociationDto[]>(`/records/${objectType}/${recordId}/associations`),
   getRecordTimeline: (objectType: string, recordId: string) =>
     request<TimelineEntryDto[]>(`/records/${objectType}/${recordId}/timeline`),
+  // Response shape varies by input.type (a Note, a CallActivity, or a new
+  // CrmRecordDto for task/meeting) - callers only need to know it succeeded,
+  // then refresh the timeline/associations they already have loaded.
+  logEngagement: (objectType: string, recordId: string, input: EngagementInput) =>
+    request<unknown>(`/records/${objectType}/${recordId}/engagements`, { method: "POST", body: JSON.stringify(input) }),
   getPropertyHistory: (objectType: string, recordId: string, propertyName: string) =>
     request<PropertyHistoryDto>(`/records/${objectType}/${recordId}/property-history/${propertyName}`),
   getTrackingSnippet: () => request<TrackingSnippetDto>("/tracking/snippet"),

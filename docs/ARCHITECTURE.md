@@ -1770,6 +1770,64 @@ a contact created with `lead_source: "referral"` came out with
 `tier` property at all, proving the action was genuinely skipped, not
 run with an empty value.
 
+## Manual engagement logging (added 2026-12-05)
+
+Every HubSpot object page has a row of Note/Call/Task/Email/Meeting buttons
+above its activity timeline, letting a rep log what actually happened - a
+call that took place outside the app, a thought worth recording, a quick
+task or meeting - directly from the record they're looking at. Nothing like
+this existed anywhere in this app: `RecordTimeline.tsx`
+(`getRecordTimeline()` in `trackingService.ts`) was entirely read-only,
+assembled only from automatic sources (website tracking, sent emails, real
+Twilio calls, the generic audit trail). There was no way for a human to put
+anything into it.
+
+`EngagementComposer.tsx`, rendered above `RecordTimeline` in
+`ObjectWorkspace.tsx`'s `RecordDetail`, closes that gap with a Note / Call /
+Task / Meeting button row (Email is deliberately left out of this pass - a
+one-off "send one email to this record" composer needs real send
+infrastructure beyond what `emailSender.ts` offers today, which only sends
+as part of an `EmailSequence` step; a fast-follow, not bundled here).
+Genuinely new, and entirely generic (zero `objectType.name === ...`
+branching anywhere in this feature - it works identically whether you're on
+a contact, a deal, or a custom object):
+
+- **Note** is the one engagement type with nothing to reuse - a new `Note`
+  model (`recordId` is a plain string, not a `CrmRecord` relation, same
+  reasoning as `AuditLog.recordId`/`CallActivity.recordId`: a note must
+  outlive the record it was written about). `getRecordTimeline()` now
+  queries it directly alongside its other sources.
+- **Call** reuses the existing `CallActivity` model outright - the real
+  Twilio-backed calling feature (`callingService.ts`) already writes one row
+  per call; a manually logged call just writes the same row directly
+  (`status: "COMPLETED"`, placeholder `fromNumber`/`toNumber` since a call
+  that happened on someone's cell phone has no real caller-id to record) via
+  a new `notes` column, so "what was discussed" has somewhere to live that a
+  Twilio-tracked call never needed.
+- **Task** and **Meeting** aren't new models at all - `task` and `meeting`
+  are already full object types. Quick-logging one is just the existing
+  `createRecord` + the existing `createAssociation` linking it back to the
+  record you're on - it even still fires any workflow a tenant has wired to
+  that object type's `record_created` trigger, exactly as if the task/meeting
+  had been created the long way through its own object page.
+
+All four live behind one new endpoint,
+`POST /records/:objectTypeName/:id/engagements`
+(`engagementsService.ts`/`engagementsRoutes.ts`), gated the same way as
+every other record route (`requireObjectAction` + the record's own
+visibility rules via `resolveRecordViewer`/`getRecord`, not just tenant
+membership).
+
+The one piece that needed new wiring: quick-logging a task/meeting creates a
+*different* CrmRecord, so none of its own rows are scoped to the record you
+were actually viewing - without something extra, it would stay invisible in
+that record's own Activity timeline until you went and found it under
+Associations. The fix is a `recordAudit` call scoped to the *originating*
+record's id with `action: "engagement.logged"` and a rich `after.summary`;
+`getRecordTimeline()` recognizes that one action specially and renders it
+with its own `"task"`/`"meeting"` kind and icon instead of the generic
+one-line audit entry every other action gets reduced to there.
+
 ## Workflow execution transparency (added 2026-12-04)
 
 The single most common complaint from teams switching off HubSpot: a

@@ -139,6 +139,7 @@ model Tenant {
   socialAccountConnections SocialAccountConnection[]
   socialPosts            SocialPost[]
   callActivities         CallActivity[]
+  notes                  Note[]
   twilioConnection       TwilioConnection?
   slackIntegration       SlackIntegration?
   quickBooksConnection   QuickBooksConnection?
@@ -994,10 +995,37 @@ model CallActivity {
   status          CallStatus @default(QUEUED)
   durationSeconds Int?
   recordingUrl    String?
+  /// Free-text summary of what was discussed - only ever set by a manually
+  /// logged call (engagementsService.ts's logManualCall), never by a real
+  /// Twilio-backed call (placeCall/recordInboundCall never pass this).
+  notes           String?
   externalCallSid String?
   createdBy       String
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+
+  @@index([tenantId, recordId])
+}
+
+/// Manual engagement logging (added 2026-12-05, see docs/ARCHITECTURE.md ->
+/// "Manual engagement logging"): a free-text note a rep attaches directly to
+/// a record, the one engagement type with no existing object/model to reuse
+/// (unlike a manually-logged call, which is just another CallActivity row,
+/// or a quick-logged task/meeting, which is just another CrmRecord).
+/// recordId is deliberately a plain string, not a CrmRecord relation - same
+/// reasoning as AuditLog.recordId and CallActivity.recordId: a note must
+/// outlive the record it was written about being deleted later.
+model Note {
+  id         String    @id @default(uuid())
+  tenantId   String
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recordId   String
+  body       String
+  authorType ActorType
+  authorId   String
+  createdAt  DateTime  @default(now())
+
+  @@index([tenantId, recordId])
 }
 
 /// Sales Hub "Documents" (added 2026-12-01) - upload a deck/PDF

@@ -101,6 +101,7 @@ import { customTablesRoutes } from "./modules/customTables/customTablesRoutes.js
 import { publicCustomTablesRoutes } from "./modules/customTables/publicCustomTablesRoutes.js";
 import { CustomTableNameConflictError } from "./modules/customTables/customTablesService.js";
 import { trackingRoutes } from "./modules/tracking/trackingRoutes.js";
+import { engagementsRoutes } from "./modules/engagements/engagementsRoutes.js";
 import { homeRoutes } from "./modules/home/homeRoutes.js";
 import { publicTrackingRoutes } from "./modules/tracking/publicTrackingRoutes.js";
 import { publicEmailTrackingRoutes } from "./modules/email/publicEmailTrackingRoutes.js";
@@ -304,6 +305,7 @@ export async function buildServer() {
   await app.register(customTablesRoutes);
   await app.register(publicCustomTablesRoutes);
   await app.register(trackingRoutes);
+  await app.register(engagementsRoutes);
   await app.register(homeRoutes);
   await app.register(publicEmailTrackingRoutes);
   await app.register(reportsRoutes);

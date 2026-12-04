@@ -6,6 +6,7 @@ const KIND_ICON: Record<TimelineEntryDto["kind"], string> = {
   identify: "✨", // sparkles
   email: "✉️", // envelope
   call: "☎️", // phone
+  sms: "\u{1F4AC}", // speech balloon
   audit: "\u{1F4DD}", // memo
   document_view: "\u{1F4C4}", // page facing up
   video_view: "\u{1F3A5}", // movie camera

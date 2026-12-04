@@ -88,6 +88,8 @@ import { socialRoutes } from "./modules/social/socialRoutes.js";
 import { publicSocialCallbackRoutes } from "./modules/social/publicSocialCallbackRoutes.js";
 import { callingRoutes, publicCallingWebhookRoutes } from "./modules/calling/callingRoutes.js";
 import { TwilioNotConnectedError, TwilioNotConfiguredError } from "./modules/calling/callingService.js";
+import { smsRoutes, publicSmsWebhookRoutes } from "./modules/sms/smsRoutes.js";
+import { SmsOptedOutError } from "./modules/sms/smsService.js";
 import { slackRoutes } from "./modules/slack/slackRoutes.js";
 import { SlackNotConnectedError, SlackRequestFailedError } from "./modules/slack/slackIntegrationService.js";
 import { ExternalProviderNotConfiguredError } from "./lib/externalOAuth.js";
@@ -163,7 +165,8 @@ export async function buildServer() {
       error instanceof AbTestSlugConflictError ||
       error instanceof UserAlreadyExistsError ||
       error instanceof LastOwnerError ||
-      error instanceof CustomTableNameConflictError
+      error instanceof CustomTableNameConflictError ||
+      error instanceof SmsOptedOutError
     ) {
       return reply.code(409).send({ error: error.message });
     }
@@ -296,6 +299,8 @@ export async function buildServer() {
   await app.register(publicSocialCallbackRoutes);
   await app.register(callingRoutes);
   await app.register(publicCallingWebhookRoutes);
+  await app.register(smsRoutes);
+  await app.register(publicSmsWebhookRoutes);
   await app.register(slackRoutes);
   await app.register(salesDocumentsRoutes);
   await app.register(publicSalesDocumentRoutes);

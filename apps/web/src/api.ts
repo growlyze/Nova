@@ -190,7 +190,7 @@ export interface TrackingSnippetDto {
 
 export interface TimelineEntryDto {
   id: string;
-  kind: "page_view" | "identify" | "email" | "call" | "audit" | "document_view" | "video_view" | "note" | "task" | "meeting";
+  kind: "page_view" | "identify" | "email" | "call" | "sms" | "audit" | "document_view" | "video_view" | "note" | "task" | "meeting";
   createdAt: string;
   summary: string;
   details?: Record<string, unknown>;
@@ -296,6 +296,20 @@ export interface CallActivityDto {
   status: "QUEUED" | "RINGING" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "NO_ANSWER";
   durationSeconds: number | null;
   recordingUrl: string | null;
+  createdAt: string;
+}
+
+export type SmsStatus = "QUEUED" | "SENT" | "DELIVERED" | "FAILED" | "UNDELIVERED" | "RECEIVED";
+
+export interface SmsMessageDto {
+  id: string;
+  recordId: string | null;
+  direction: "INBOUND" | "OUTBOUND";
+  fromNumber: string;
+  toNumber: string;
+  body: string;
+  status: SmsStatus;
+  errorCode: string | null;
   createdAt: string;
 }
 
@@ -1227,6 +1241,9 @@ export const api = {
   // then refresh the timeline/associations they already have loaded.
   logEngagement: (objectType: string, recordId: string, input: EngagementInput) =>
     request<unknown>(`/records/${objectType}/${recordId}/engagements`, { method: "POST", body: JSON.stringify(input) }),
+  listSms: (objectType: string, recordId: string) => request<SmsMessageDto[]>(`/records/${objectType}/${recordId}/sms`),
+  sendSms: (objectType: string, recordId: string, input: { toNumber: string; body: string }) =>
+    request<SmsMessageDto>(`/records/${objectType}/${recordId}/sms`, { method: "POST", body: JSON.stringify(input) }),
   getPropertyHistory: (objectType: string, recordId: string, propertyName: string) =>
     request<PropertyHistoryDto>(`/records/${objectType}/${recordId}/property-history/${propertyName}`),
   getTrackingSnippet: () => request<TrackingSnippetDto>("/tracking/snippet"),

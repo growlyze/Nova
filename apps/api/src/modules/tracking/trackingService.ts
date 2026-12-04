@@ -170,7 +170,7 @@ export function getTrackingSnippet(tenantSlug: string): string {
 
 export interface TimelineEntry {
   id: string;
-  kind: "page_view" | "identify" | "email" | "call" | "audit" | "document_view" | "video_view" | "note" | "task" | "meeting";
+  kind: "page_view" | "identify" | "email" | "call" | "sms" | "audit" | "document_view" | "video_view" | "note" | "task" | "meeting";
   createdAt: Date;
   summary: string;
   details?: Record<string, unknown>;
@@ -192,7 +192,7 @@ export interface TimelineEntry {
  * in this app (see pagesService.ts's getPageAnalytics).
  */
 export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId: string, take = 100): Promise<TimelineEntry[]> {
-  const [trackingEvents, emails, calls, auditEntries, documentViews, videoViews, notes] = await Promise.all([
+  const [trackingEvents, emails, calls, smsMessages, auditEntries, documentViews, videoViews, notes] = await Promise.all([
     db.trackingEvent.findMany({
       where: { tenantId, visitor: { recordId } },
       orderBy: { createdAt: "desc" },
@@ -200,6 +200,7 @@ export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId
     }),
     db.emailSendLog.findMany({ where: { tenantId, recordId }, orderBy: { createdAt: "desc" }, take }),
     db.callActivity.findMany({ where: { tenantId, recordId }, orderBy: { createdAt: "desc" }, take }),
+    db.smsMessage.findMany({ where: { tenantId, recordId }, orderBy: { createdAt: "desc" }, take }),
     db.auditLog.findMany({ where: { tenantId, recordId }, orderBy: { createdAt: "desc" }, take }),
     // Only a view through a per-recipient DocumentShare link names a
     // record at all (salesDocumentsService.ts's createDocumentShare) - the
@@ -241,6 +242,16 @@ export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId
       summary: `${c.direction === "INBOUND" ? "Inbound" : "Outbound"} call, ${c.status.toLowerCase()}${c.durationSeconds ? ` (${c.durationSeconds}s)` : ""}${c.notes ? ` - ${c.notes}` : ""}`,
       details: { status: c.status, durationSeconds: c.durationSeconds, recordingUrl: c.recordingUrl, notes: c.notes },
     })),
+    ...smsMessages.map((s): TimelineEntry => {
+      const truncated = s.body.length > 140 ? `${s.body.slice(0, 140)}…` : s.body;
+      return {
+        id: s.id,
+        kind: "sms",
+        createdAt: s.createdAt,
+        summary: `${s.direction === "INBOUND" ? "Inbound" : "Outbound"} text: "${truncated}"`,
+        details: { status: s.status, errorCode: s.errorCode },
+      };
+    }),
     ...notes.map((n): TimelineEntry => ({
       id: n.id,
       kind: "note",

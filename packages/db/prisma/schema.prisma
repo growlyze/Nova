@@ -140,6 +140,8 @@ model Tenant {
   socialPosts            SocialPost[]
   callActivities         CallActivity[]
   notes                  Note[]
+  smsMessages            SmsMessage[]
+  smsOptOuts             SmsOptOut[]
   twilioConnection       TwilioConnection?
   slackIntegration       SlackIntegration?
   quickBooksConnection   QuickBooksConnection?
@@ -492,7 +494,7 @@ model WorkflowAction {
   workflowId  String
   workflow    WorkflowDefinition @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   order       Int
-  actionType  String   // update_property | create_record | create_association | send_email | call_webhook | run_code | send_slack_message
+  actionType  String   // update_property | create_record | create_association | send_email | call_webhook | run_code | send_slack_message | send_sms
   config      Json     @default("{}")
   scopeConfig Json     @default("{}") // required: which association label / record(s) this targets
   /// Optional if/then gate (added 2026-11-30): {property, operator, value?},
@@ -1026,6 +1028,65 @@ model Note {
   createdAt  DateTime  @default(now())
 
   @@index([tenantId, recordId])
+}
+
+enum SmsStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+  UNDELIVERED
+  RECEIVED
+}
+
+/// Real two-way SMS (added 2026-12-05, see docs/ARCHITECTURE.md -> "Two-way
+/// SMS") - reuses the exact same per-tenant Twilio number TwilioConnection
+/// already provisions for calling, so there's no second onboarding step.
+/// `recordId` is a plain string with no FK, same reasoning as
+/// CallActivity.recordId/AuditLog.recordId - a message must outlive the
+/// record it was sent about being deleted later. `direction` reuses
+/// CallDirection (INBOUND/OUTBOUND) rather than a duplicate enum.
+model SmsMessage {
+  id                 String      @id @default(uuid())
+  tenantId           String
+  tenant             Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recordId           String?
+  direction          CallDirection
+  fromNumber         String
+  toNumber           String
+  body               String
+  status             SmsStatus   @default(QUEUED)
+  externalMessageSid String?
+  /// Twilio's own error code on a failed send - surfaced directly to the
+  /// rep for real deliverability debugging, which HubSpot's own SMS does
+  /// not expose.
+  errorCode          String?
+  createdBy          String
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@index([tenantId, recordId])
+}
+
+/// STOP/START/HELP compliance (added 2026-12-05, see smsService.ts's
+/// recordInboundSms) - the thing that makes this SMS implementation
+/// actually stronger than HubSpot's rather than just a clone of it: a real
+/// opt-out BLOCKS future sends (smsService.ts's sendSms), not merely a UI
+/// warning. The row is never deleted on a STOP -> START cycle, so opt-out
+/// history stays auditable; `optedInAt` null means currently opted out,
+/// set means they later texted back START.
+model SmsOptOut {
+  id          String    @id @default(uuid())
+  tenantId    String
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Normalized digits-only, same convention as callingService.ts's
+  /// normalizePhone - "phone" has no PropertyUniqueValue index to key off,
+  /// same reasoning as findContactByPhone's own doc comment.
+  phoneNumber String
+  optedOutAt  DateTime  @default(now())
+  optedInAt   DateTime?
+
+  @@unique([tenantId, phoneNumber])
 }
 
 /// Sales Hub "Documents" (added 2026-12-01) - upload a deck/PDF

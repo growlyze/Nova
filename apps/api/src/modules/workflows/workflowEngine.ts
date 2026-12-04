@@ -10,6 +10,7 @@ import { assertPublicHttpUrl } from "../../lib/urlSafety.js";
 import { safeFetch } from "../../lib/safeFetch.js";
 import { runSandboxedCode } from "../../lib/sandboxedCodeRunner.js";
 import { getDecryptedSlackWebhookUrl, SlackNotConnectedError, SlackRequestFailedError } from "../slack/slackIntegrationService.js";
+import { sendSms } from "../sms/smsService.js";
 import { recordWorkflowRun, summarizeSkipReason, summarizeStepAction, type WorkflowRunStepInput } from "./workflowRunsService.js";
 
 export type TriggerEvent = "record_created" | "property_changed" | "association_created";
@@ -279,6 +280,35 @@ export async function runAction(
         });
         if (!res.ok) {
           throw new SlackRequestFailedError(`send_slack_message failed with status ${res.status}`);
+        }
+      }
+      return;
+    }
+
+    case "send_sms": {
+      const config = action.config as { body?: string };
+      if (!config.body) throw new Error('send_sms action is missing "body"');
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const targetId of targetIds) {
+        const record = await db.crmRecord.findUniqueOrThrow({ where: { id: targetId } });
+        const properties = record.properties as Record<string, unknown>;
+        const toNumber = properties.phone;
+        if (typeof toNumber !== "string" || !toNumber) {
+          throw new Error(`Record ${targetId} has no "phone" property to text`);
+        }
+        const result = await sendSms(db, {
+          tenantId: ctx.tenantId,
+          recordId: targetId,
+          toNumber,
+          body: renderTemplate(config.body, properties),
+          actorId: `workflow-action:${action.id}`,
+        });
+        // sendSms itself never throws for a Twilio-side send failure (same
+        // contract as placeCall, for the direct UI caller) - but a workflow
+        // action SHOULD surface that as a failed step, matching send_email/
+        // call_webhook's own throw-on-failure behavior, hence this check.
+        if (result.status === "FAILED") {
+          throw new Error(`send_sms to ${toNumber} failed${result.errorCode ? ` (${result.errorCode})` : ""}`);
         }
       }
       return;

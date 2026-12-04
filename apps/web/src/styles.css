@@ -854,6 +854,83 @@ button.hub-nav-tab:hover {
   resize: vertical;
 }
 
+/* Two-way SMS (added 2026-12-05) - a chat-style thread, its own section
+   above EngagementComposer since sending a text is a live action, not a
+   manual log. */
+.sms-thread {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.sms-thread-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sms-bubble {
+  max-width: 70%;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.sms-bubble-outbound {
+  align-self: flex-end;
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+.sms-bubble-inbound {
+  align-self: flex-start;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.sms-bubble-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sms-bubble-meta {
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+
+.sms-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sms-compose input {
+  width: 100%;
+}
+
+.sms-compose textarea {
+  width: 100%;
+  min-height: 3.5rem;
+  resize: vertical;
+}
+
+.sms-compose-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sms-segment-counter {
+  font-size: 0.8rem;
+  color: var(--color-text-faint);
+}
+
 .nova-code-block {
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);

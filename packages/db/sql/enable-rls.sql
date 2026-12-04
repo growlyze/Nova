@@ -25,7 +25,7 @@ BEGIN
       'Dashboard', 'Playbook', 'BlogPost',
       'FieldPermission', 'EmailSuppression', 'CustomReport',
       'AdAccountConnection', 'SocialAccountConnection', 'SocialPost',
-      'TwilioConnection', 'CallActivity', 'Note',
+      'TwilioConnection', 'CallActivity', 'Note', 'SmsMessage', 'SmsOptOut',
       'SalesDocument', 'DocumentView', 'Video', 'VideoView',
       'CustomTable', 'CustomTableRow',
       'TrackingVisitor', 'TrackingEvent', 'LeadFormView',

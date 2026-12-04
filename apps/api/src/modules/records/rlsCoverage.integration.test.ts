@@ -74,6 +74,8 @@ const EXPECTED_TENANT_SCOPED_TABLES = [
   "SocialPost",
   "TwilioConnection",
   "CallActivity",
+  "SmsMessage",
+  "SmsOptOut",
   "SalesDocument",
   "DocumentView",
   "Video",

@@ -2,6 +2,40 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-05 - Two-way SMS
+
+HubSpot's own SMS is notoriously weak - it's bolted onto Conversations, has
+no real compliance automation, and surfaces almost nothing about why a text
+failed to deliver. Built a real two-way SMS mini-app instead, reusing the
+exact same per-tenant Twilio number `TwilioConnection` already provisions
+for calling - no second onboarding step, no new credentials.
+
+- New `SmsMessage`/`SmsOptOut` models. `SmsMessage` reuses the existing
+  `CallDirection` enum and tracks Twilio's own delivery status (including
+  its error code on a failed send, surfaced directly in the UI - something
+  HubSpot's own SMS doesn't expose well).
+- Real compliance automation, the actual differentiator vs. HubSpot: a
+  reply of STOP/STOPALL/UNSUBSCRIBE/CANCEL/END/QUIT opts the number out and
+  **blocks** future sends (`sendSms` throws `SmsOptedOutError`, not just a
+  UI warning); START/UNSTOP/YES re-opts in; HELP gets a support auto-reply.
+  All three send a real auto-reply TwiML back to the carrier.
+- New `SmsThread.tsx` - a dedicated chat-bubble conversation thread on every
+  record's detail page (not folded into `EngagementComposer`, since sending
+  a text is a live action and a reply can arrive while the rep is looking
+  at the page - it's the one section that polls, every 10s). Phone number
+  prefills from the record's own `phone` property when it has one, always
+  editable. A live GSM-7 segment counter.
+- New `send_sms` workflow action (`workflowEngine.ts`), modeled on the
+  existing `send_email` action - same `{{property}}` templating, same
+  "throws when the record has no usable destination" contract.
+- Also now shows up in the record's unified Activity timeline alongside
+  calls/emails/notes.
+- Documented limitation: a tenant that connected calling *before* this
+  shipped won't have inbound SMS working on their already-provisioned
+  number (Twilio's `SmsUrl` wasn't set at purchase time) until they
+  disconnect and reconnect Twilio under Calling settings.
+- See docs/ARCHITECTURE.md -> "Two-way SMS".
+
 ## 2026-12-05 - Manual engagement logging
 
 HubSpot-parity gap: every object's record page was missing the one thing

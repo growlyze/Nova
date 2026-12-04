@@ -1828,6 +1828,61 @@ record's id with `action: "engagement.logged"` and a rich `after.summary`;
 with its own `"task"`/`"meeting"` kind and icon instead of the generic
 one-line audit entry every other action gets reduced to there.
 
+## Two-way SMS (added 2026-12-05)
+
+HubSpot's own SMS is widely considered weak: it's bolted onto Conversations
+rather than built as a first-class channel, has no real opt-out
+enforcement beyond a UI checkbox, and surfaces almost nothing about *why*
+a text failed to deliver. This reuses the exact same per-tenant Twilio
+number `TwilioConnection` already provisions for calling
+(`callingService.ts`'s `connectTwilio`), so there's no second onboarding
+step - a tenant with calling connected can text immediately.
+
+- New `SmsMessage` model (reuses the existing `CallDirection` enum rather
+  than a duplicate one; `recordId` is a plain nullable string, same
+  "must outlive the record" reasoning as `CallActivity.recordId`) and
+  `SmsOptOut` (`optedInAt` null = currently opted out; the row is never
+  deleted on a STOP -> START cycle, so opt-out history stays auditable).
+- `smsService.ts`'s `sendSms` mirrors `placeCall`'s exact contract:
+  `TwilioNotConnectedError`/`SmsOptedOutError` are precondition failures
+  that throw before anything is persisted, but once a row exists, a
+  Twilio-side send failure is caught and recorded as a `FAILED` row
+  (with Twilio's own error code attached) rather than thrown - the direct
+  UI caller always gets back a real message, never a thrown error.
+- The actual differentiator vs. HubSpot: `recordInboundSms` automates the
+  standard carrier-compliance keywords. STOP/STOPALL/UNSUBSCRIBE/CANCEL/
+  END/QUIT opt a number out and **block** every future send via
+  `SmsOptedOutError` - not merely a UI warning a rep can ignore.
+  START/UNSTOP/YES clears the opt-out. HELP sends a support contact
+  auto-reply. All three send a real TwiML auto-reply back to the carrier,
+  same as a real SMS provider's own compliance handling.
+- `connectTwilio` now also sets `SmsUrl` on the purchased number
+  (alongside the existing `VoiceUrl`/`StatusCallback`) so inbound texts to
+  a newly-provisioned number land at `/public/sms/inbound/:tenantId`.
+  Documented limitation: a tenant who connected calling *before* this
+  shipped won't have `SmsUrl` set on their already-purchased number -
+  they'd need to disconnect/reconnect Twilio under Calling settings to
+  pick it up; this intentionally does not bulk-update existing Twilio
+  numbers.
+- New `SmsThread.tsx`, a dedicated chat-bubble conversation thread on every
+  record's detail page - deliberately its own component, not another
+  `EngagementComposer` tab, since sending a text is a live action (hits
+  Twilio) and an inbound reply can arrive asynchronously while the rep is
+  looking at the page. It's the one section on the page that polls (every
+  10s) for exactly that reason. The phone number field prefills from the
+  record's own `phone` property when one exists, but stays editable - not
+  every object type has one. A live character/segment counter approximates
+  GSM-7 segmentation (160 chars for one segment, 153 per segment once
+  concatenated).
+- New `send_sms` workflow action (`workflowEngine.ts`), modeled directly on
+  the existing `send_email` action: same `{{property}}` templating via
+  `renderTemplate`, same "no usable destination on this record" error. Since
+  `sendSms` itself never throws on a Twilio-side failure (see above), the
+  action explicitly checks the returned status and throws when it's
+  `FAILED`, so a workflow run still reports that step as failed.
+- `getRecordTimeline()` now also surfaces SMS messages (both directions)
+  alongside calls/emails/notes, truncated the same way a long Note is.
+
 ## Workflow execution transparency (added 2026-12-04)
 
 The single most common complaint from teams switching off HubSpot: a

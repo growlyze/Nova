@@ -18,6 +18,7 @@ import {
 import { useObjectTypes } from "./objectTypesContext.js";
 import { RecordTimeline } from "./RecordTimeline.js";
 import { EngagementComposer } from "./EngagementComposer.js";
+import { SmsThread } from "./SmsThread.js";
 
 const PAGE_SIZE = 50;
 
@@ -1041,6 +1042,13 @@ function RecordDetail({
           Associate
         </button>
       </form>
+
+      <SmsThread
+        objectType={objectType.name}
+        recordId={recordId}
+        defaultToNumber={typeof record?.properties.phone === "string" ? record.properties.phone : ""}
+        onSent={() => setTimelineRefreshKey((k) => k + 1)}
+      />
 
       <EngagementComposer
         objectType={objectType.name}

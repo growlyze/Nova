@@ -37,8 +37,11 @@ function twilioBasicAuth(sid: string, token: string): string {
  * deliberately not auto-prefixed with "Accounts/", since the one
  * collection-level call (creating a subaccount) has no account-id segment
  * before ".json" and a template that always inserted a slash there
- * produced the wrong URL (`Accounts/.json` instead of `Accounts.json`). */
-async function twilioApi(
+ * produced the wrong URL (`Accounts/.json` instead of `Accounts.json`).
+ * Exported for smsService.ts to reuse - the SMS mini-app sends through the
+ * same Twilio REST surface, under the same tenant subaccount, and shouldn't
+ * duplicate this. */
+export async function twilioApi(
   method: "GET" | "POST" | "DELETE",
   path: string,
   authSid: string,
@@ -111,6 +114,12 @@ export async function connectTwilio(db: TenantDb, params: { tenantId: string; ac
     // not during the original build - see docs/ARCHITECTURE.md -> "Inbound
     // call tracking").
     VoiceUrl: `${brand.url}/public/calling/inbound/${params.tenantId}`,
+    // Inbound texts to this same number - added 2026-12-05 alongside the
+    // SMS mini-app (see smsService.ts). A tenant that connected calling
+    // BEFORE this existed won't have this set on their already-provisioned
+    // number; they'd need to disconnect/reconnect to pick it up - see
+    // docs/ARCHITECTURE.md -> "Two-way SMS" for this documented limitation.
+    SmsUrl: `${brand.url}/public/sms/inbound/${params.tenantId}`,
   });
 
   const connection = await db.twilioConnection.upsert({
@@ -323,7 +332,10 @@ export async function recordCallStatusWebhook(
   });
 }
 
-function normalizePhone(value: unknown): string | null {
+/** Exported for smsService.ts's opt-out lookup - same digits-only
+ * normalization, same reasoning (see findContactByPhone's doc comment just
+ * below), shared rather than duplicated. */
+export function normalizePhone(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const digits = value.replace(/\D/g, "");
   return digits.length > 0 ? digits : null;
@@ -342,7 +354,9 @@ function normalizePhone(value: unknown): string | null {
  * current contact-list scale, same "fetch and filter in code" tradeoff
  * dynamic Lists already make (listsService.ts).
  */
-async function findContactByPhone(db: TenantDb, tenantId: string, phoneNumber: string): Promise<string | null> {
+/** Exported for smsService.ts's recordInboundSms - the same "attribute an
+ * inbound contact by phone" need recordInboundCall already has. */
+export async function findContactByPhone(db: TenantDb, tenantId: string, phoneNumber: string): Promise<string | null> {
   const target = normalizePhone(phoneNumber);
   if (!target) return null;
 

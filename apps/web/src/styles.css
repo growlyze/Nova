@@ -1715,6 +1715,7 @@ button.landing-btn-secondary:hover:not(:disabled) {
 }
 
 .landing-hero {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1722,10 +1723,38 @@ button.landing-btn-secondary:hover:not(:disabled) {
   gap: 1.25rem;
   padding: 4rem 1.5rem 5rem;
   background: linear-gradient(180deg, var(--color-surface-muted) 0%, var(--color-bg) 100%);
+  overflow: hidden;
+}
+
+/* Three.js hero backdrop (added 2026-12-04) - absolutely positioned
+   behind the hero text, never intercepts clicks. See LandingPage.tsx's
+   HeroScene for the particle field + wireframe icosahedron it draws. */
+.landing-hero-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.landing-hero-scene canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.landing-hero-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
 }
 
 .landing-eyebrow {
+  position: relative;
   display: inline-block;
+  overflow: hidden;
   padding: 0.35rem 0.9rem;
   border-radius: 999px;
   background: var(--color-highlight-bg);
@@ -1733,6 +1762,26 @@ button.landing-btn-secondary:hover:not(:disabled) {
   font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+/* A soft light sweep across the eyebrow badge, loops gently - skipped
+   entirely under reduced motion below. */
+.landing-eyebrow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.6) 50%, transparent 70%);
+  background-size: 220% 100%;
+  animation: landing-shimmer 3.4s ease-in-out infinite;
+}
+
+@keyframes landing-shimmer {
+  0% {
+    background-position: -160% 0;
+  }
+  100% {
+    background-position: 160% 0;
+  }
 }
 
 .landing-eyebrow-purple {
@@ -1837,6 +1886,12 @@ button.landing-btn-secondary:hover:not(:disabled) {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.landing-hub-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
 }
 
 .landing-hub-icon {
@@ -1906,6 +1961,30 @@ button.landing-btn-secondary:hover:not(:disabled) {
   color: var(--color-text);
 }
 
+/* Scroll-reveal (added 2026-12-04) - the default is visible; useReveal in
+   LandingPage.tsx only ever ADDS .is-visible, falling back to visible
+   immediately whenever the observer is unsupported or unavailable, so a
+   JS hiccup here can never leave a section permanently hidden. */
+.landing-reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.55s ease, transform 0.55s ease;
+}
+
+.landing-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.landing-page button {
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.landing-page button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
 @media (max-width: 800px) {
   .landing-ai-spotlight {
     flex-direction: column;
@@ -1913,5 +1992,22 @@ button.landing-btn-secondary:hover:not(:disabled) {
 
   .landing-hero-title {
     font-size: 1.9rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-eyebrow::after {
+    animation: none;
+  }
+
+  .landing-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .landing-hub-card,
+  .landing-page button {
+    transition: none;
   }
 }

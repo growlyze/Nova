@@ -8,7 +8,234 @@
  * every claim here maps to something actually built and shipped in this
  * codebase - a "built differently" architecture section stands in for
  * social proof instead of fabricating any.
+ *
+ * Motion pass (2026-12-04): a Three.js particle/wireframe scene behind the
+ * hero, plus IntersectionObserver-driven scroll reveals on every section
+ * below it. The scene is purely decorative (aria-hidden, pointer-events:
+ * none) and fails soft - no WebGL, no scene; reduced-motion, one static
+ * frame instead of a render loop.
  */
+
+import { useEffect, useRef, useState } from "react";
+
+/** The hero's decorative backdrop - a drifting orange/purple particle field
+ * plus one slow-rotating wireframe icosahedron, both on-brand and faint
+ * enough to never fight the headline/CTA text sitting above it.
+ *
+ * `three` is dynamically imported (not a top-level `import`) so it lands
+ * in its own chunk, loaded only when this component actually mounts -
+ * i.e. only for a logged-out visitor on this marketing page, never added
+ * to the main app bundle every signed-in user downloads on every route. */
+function HeroScene() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+
+    import("three")
+      .then((THREE) => {
+        if (cancelled) return;
+
+        let renderer: InstanceType<typeof THREE.WebGLRenderer> | null = null;
+        try {
+          renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+        } catch {
+          renderer = null;
+        }
+        if (!renderer) return; // no WebGL - fail soft, render nothing
+
+        const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        const scene = new THREE.Scene();
+        const VIEW_SIZE = 20;
+        let aspect = Math.max(canvas.clientWidth, 1) / Math.max(canvas.clientHeight, 1);
+        const camera = new THREE.OrthographicCamera(-VIEW_SIZE * aspect, VIEW_SIZE * aspect, VIEW_SIZE, -VIEW_SIZE, 0.1, 100);
+        camera.position.z = 10;
+
+        const PARTICLE_COUNT = 220;
+        const positions = new Float32Array(PARTICLE_COUNT * 3);
+        const velocities = new Float32Array(PARTICLE_COUNT * 2);
+        const colors = new Float32Array(PARTICLE_COUNT * 3);
+        const orange = new THREE.Color(0xf55809);
+        const purple = new THREE.Color(0x9a57ff);
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          positions[i * 3] = (Math.random() * 2 - 1) * VIEW_SIZE * aspect;
+          positions[i * 3 + 1] = (Math.random() * 2 - 1) * VIEW_SIZE;
+          positions[i * 3 + 2] = 0;
+          velocities[i * 2] = (Math.random() - 0.5) * 0.012;
+          velocities[i * 2 + 1] = (Math.random() - 0.5) * 0.012;
+          const c = i % 2 === 0 ? orange : purple;
+          colors[i * 3] = c.r;
+          colors[i * 3 + 1] = c.g;
+          colors[i * 3 + 2] = c.b;
+        }
+        const particleGeometry = new THREE.BufferGeometry();
+        particleGeometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+        particleGeometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        const particleMaterial = new THREE.PointsMaterial({
+          size: 3,
+          sizeAttenuation: false,
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.5,
+        });
+        const particles = new THREE.Points(particleGeometry, particleMaterial);
+        scene.add(particles);
+
+        const wireGeometry = new THREE.IcosahedronGeometry(11, 1);
+        const wireMaterial = new THREE.MeshBasicMaterial({ color: 0x9a57ff, wireframe: true, transparent: true, opacity: 0.1 });
+        const wireMesh = new THREE.Mesh(wireGeometry, wireMaterial);
+        scene.add(wireMesh);
+
+        function resize() {
+          const width = canvas!.clientWidth;
+          const height = canvas!.clientHeight;
+          if (width === 0 || height === 0) return;
+          aspect = width / height;
+          camera.left = -VIEW_SIZE * aspect;
+          camera.right = VIEW_SIZE * aspect;
+          camera.top = VIEW_SIZE;
+          camera.bottom = -VIEW_SIZE;
+          camera.updateProjectionMatrix();
+          renderer!.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+          renderer!.setSize(width, height, false);
+        }
+        resize();
+
+        let frameId: number | null = null;
+        let running = true;
+
+        function renderFrame() {
+          renderer!.render(scene, camera);
+        }
+
+        function animate() {
+          if (!running) return;
+          const posAttr = particleGeometry.getAttribute("position") as InstanceType<typeof THREE.BufferAttribute>;
+          const boundX = VIEW_SIZE * aspect;
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            let x = posAttr.getX(i) + velocities[i * 2];
+            let y = posAttr.getY(i) + velocities[i * 2 + 1];
+            if (x > boundX) x = -boundX;
+            if (x < -boundX) x = boundX;
+            if (y > VIEW_SIZE) y = -VIEW_SIZE;
+            if (y < -VIEW_SIZE) y = VIEW_SIZE;
+            posAttr.setX(i, x);
+            posAttr.setY(i, y);
+          }
+          posAttr.needsUpdate = true;
+          wireMesh.rotation.x += 0.0012;
+          wireMesh.rotation.y += 0.0018;
+          renderFrame();
+          frameId = requestAnimationFrame(animate);
+        }
+
+        if (prefersReducedMotion) {
+          renderFrame();
+        } else {
+          animate();
+        }
+
+        function handleVisibility() {
+          if (document.hidden) {
+            running = false;
+            if (frameId !== null) cancelAnimationFrame(frameId);
+          } else if (!prefersReducedMotion) {
+            running = true;
+            animate();
+          }
+        }
+        document.addEventListener("visibilitychange", handleVisibility);
+
+        let resizeObserver: ResizeObserver | null = null;
+        if (typeof ResizeObserver !== "undefined") {
+          resizeObserver = new ResizeObserver(() => {
+            resize();
+            if (prefersReducedMotion) renderFrame();
+          });
+          resizeObserver.observe(canvas);
+        } else {
+          window.addEventListener("resize", resize);
+        }
+
+        cleanup = () => {
+          running = false;
+          if (frameId !== null) cancelAnimationFrame(frameId);
+          document.removeEventListener("visibilitychange", handleVisibility);
+          if (resizeObserver) resizeObserver.disconnect();
+          else window.removeEventListener("resize", resize);
+          particleGeometry.dispose();
+          particleMaterial.dispose();
+          wireGeometry.dispose();
+          wireMaterial.dispose();
+          renderer!.dispose();
+        };
+        if (cancelled) cleanup();
+      })
+      .catch(() => {
+        // three failed to load (offline, blocked CDN-less chunk, etc.) -
+        // fail soft, the hero just has no animated backdrop.
+      });
+
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, []);
+
+  return (
+    <div className="landing-hero-scene" aria-hidden="true">
+      <canvas ref={canvasRef} />
+    </div>
+  );
+}
+
+/** Reveals its section once scrolled into view - defaults to visible
+ * (never permanently hidden by a failed/unsupported observer): content
+ * already in the viewport at mount, or any environment without a working
+ * IntersectionObserver, is marked visible immediately. */
+function useReveal<T extends HTMLElement>() {
+  const ref = useRef<T | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    if (node.getBoundingClientRect().top < window.innerHeight) {
+      setVisible(true);
+      return;
+    }
+    let observer: IntersectionObserver | null = null;
+    try {
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              setVisible(true);
+              observer?.disconnect();
+            }
+          }
+        },
+        { threshold: 0.15 },
+      );
+      observer.observe(node);
+    } catch {
+      setVisible(true);
+      return;
+    }
+    return () => observer?.disconnect();
+  }, []);
+
+  return { ref, visible };
+}
 
 const HUB_CARDS: { icon: string; name: string; bullets: [string, string] }[] = [
   {
@@ -78,28 +305,36 @@ function NavBar({ onGetStarted, onLogin }: { onGetStarted: () => void; onLogin: 
 }
 
 export function LandingPage({ onGetStarted, onLogin }: { onGetStarted: () => void; onLogin: () => void }) {
+  const aiSpotlight = useReveal<HTMLElement>();
+  const hubGrid = useReveal<HTMLElement>();
+  const builtDifferent = useReveal<HTMLElement>();
+  const finalCta = useReveal<HTMLElement>();
+
   return (
     <div className="landing-page">
       <NavBar onGetStarted={onGetStarted} onLogin={onLogin} />
 
       <section className="landing-hero">
-        <span className="landing-eyebrow">AI-Native CRM Platform</span>
-        <h1 className="landing-hero-title">Run your whole business on one CRM that actually keeps up.</h1>
-        <p className="landing-hero-subtitle">
-          Marketing, sales, service, a website, and automation - on one generic, fully customizable data model, with an
-          AI assistant built in from day one, not bolted on.
-        </p>
-        <div className="landing-cta-row">
-          <button type="button" onClick={onGetStarted}>
-            Get started free
-          </button>
-          <button type="button" className="landing-btn-secondary" onClick={onLogin}>
-            Log in
-          </button>
+        <HeroScene />
+        <div className="landing-hero-content">
+          <span className="landing-eyebrow">AI-Native CRM Platform</span>
+          <h1 className="landing-hero-title">Run your whole business on one CRM that actually keeps up.</h1>
+          <p className="landing-hero-subtitle">
+            Marketing, sales, service, a website, and automation - on one generic, fully customizable data model, with an
+            AI assistant built in from day one, not bolted on.
+          </p>
+          <div className="landing-cta-row">
+            <button type="button" onClick={onGetStarted}>
+              Get started free
+            </button>
+            <button type="button" className="landing-btn-secondary" onClick={onLogin}>
+              Log in
+            </button>
+          </div>
         </div>
       </section>
 
-      <section className="landing-ai-spotlight">
+      <section ref={aiSpotlight.ref} className={`landing-ai-spotlight landing-reveal${aiSpotlight.visible ? " is-visible" : ""}`}>
         <div className="landing-ai-copy">
           <span className="landing-eyebrow landing-eyebrow-purple">Built-in AI Assistant</span>
           <h2>Tell it what you want done. It does it.</h2>
@@ -116,7 +351,7 @@ export function LandingPage({ onGetStarted, onLogin }: { onGetStarted: () => voi
         </div>
       </section>
 
-      <section className="landing-hub-grid-section">
+      <section ref={hubGrid.ref} className={`landing-hub-grid-section landing-reveal${hubGrid.visible ? " is-visible" : ""}`}>
         <h2 className="landing-section-title">Everything a growing team needs, in one place.</h2>
         <div className="landing-hub-grid">
           {HUB_CARDS.map((hub) => (
@@ -135,7 +370,10 @@ export function LandingPage({ onGetStarted, onLogin }: { onGetStarted: () => voi
         </div>
       </section>
 
-      <section className="landing-built-different">
+      <section
+        ref={builtDifferent.ref}
+        className={`landing-built-different landing-reveal${builtDifferent.visible ? " is-visible" : ""}`}
+      >
         <h2 className="landing-section-title">Built differently, from the ground up.</h2>
         <p>
           Most CRMs treat custom objects and custom fields as an upsell. In Nova, every object - Contacts, Companies,
@@ -146,7 +384,7 @@ export function LandingPage({ onGetStarted, onLogin }: { onGetStarted: () => voi
         </p>
       </section>
 
-      <section className="landing-final-cta">
+      <section ref={finalCta.ref} className={`landing-final-cta landing-reveal${finalCta.visible ? " is-visible" : ""}`}>
         <h2>Get started - free.</h2>
         <button type="button" onClick={onGetStarted}>
           Get started free

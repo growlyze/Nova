@@ -1,8 +1,16 @@
 import { useState } from "react";
 import { api, setToken } from "./api.js";
 
-export function AuthScreen({ onAuthed }: { onAuthed: () => void }) {
-  const [mode, setMode] = useState<"login" | "signup">("signup");
+export function AuthScreen({
+  onAuthed,
+  initialMode,
+  onBack,
+}: {
+  onAuthed: () => void;
+  initialMode?: "login" | "signup";
+  onBack?: () => void;
+}) {
+  const [mode, setMode] = useState<"login" | "signup">(initialMode ?? "signup");
   const [companyName, setCompanyName] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -30,6 +38,11 @@ export function AuthScreen({ onAuthed }: { onAuthed: () => void }) {
 
   return (
     <div className="auth-screen">
+      {onBack && (
+        <button type="button" className="auth-back-link" onClick={onBack}>
+          &larr; Back
+        </button>
+      )}
       <h1>Nova</h1>
       <div className="tabs">
         <button className={mode === "signup" ? "active" : ""} onClick={() => setMode("signup")}>

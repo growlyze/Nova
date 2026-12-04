@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { getToken } from "./api.js";
 import { AuthScreen } from "./AuthScreen.js";
+import { LandingPage } from "./LandingPage.js";
 import { AcceptInvite } from "./AcceptInvite.js";
 import { SessionProvider } from "./session.js";
 import { ObjectTypesProvider } from "./objectTypesContext.js";
@@ -47,6 +48,10 @@ import { AutomationPlatforms } from "./AutomationPlatforms.js";
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean>(!!getToken());
+  // A brand-new visitor sees the marketing LandingPage first, not the bare
+  // signup form - this flips to a mode once they click a CTA on it (or
+  // "Log in"). See docs/ARCHITECTURE.md -> "Marketing landing page".
+  const [showAuth, setShowAuth] = useState<{ mode: "login" | "signup" } | null>(null);
 
   // Reachable regardless of auth state - an invited person clicking the
   // email link has no token yet (and shouldn't be forced through signup).
@@ -55,7 +60,21 @@ export default function App() {
   }
 
   if (!authed) {
-    return <AuthScreen onAuthed={() => setAuthed(true)} />;
+    if (!showAuth) {
+      return (
+        <LandingPage
+          onGetStarted={() => setShowAuth({ mode: "signup" })}
+          onLogin={() => setShowAuth({ mode: "login" })}
+        />
+      );
+    }
+    return (
+      <AuthScreen
+        initialMode={showAuth.mode}
+        onAuthed={() => setAuthed(true)}
+        onBack={() => setShowAuth(null)}
+      />
+    );
   }
 
   return (

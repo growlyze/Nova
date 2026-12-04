@@ -2863,6 +2863,35 @@ preview route) *before* calling it, passed in as an already-resolved CSS
 string - every existing call site that doesn't pass one keeps computing
 `THEME_VARS[theme]` exactly as before, so this is purely additive.
 
+## Marketing landing page
+
+`apps/web/src/LandingPage.tsx` (added 2026-12-04) is what an unauthenticated
+visitor sees first - `App.tsx`'s unauthenticated branch used to render
+`AuthScreen` directly (a bare signup/login form with no explanation of what
+Nova is); it now renders `LandingPage` by default and only shows
+`AuthScreen` after "Get started free"/"Log in" is clicked (`AuthScreen`
+gained optional `initialMode`/`onBack` props for this, still safe for its
+one caller). `/accept-invite`'s special-case branch runs before either and
+is unaffected.
+
+Structurally modeled on real SaaS homepages (hero -> AI spotlight -> feature
+grid -> differentiator -> final CTA), but deliberately honest about what
+this app actually is at this stage: **no fabricated social proof** - no
+invented customer counts, logos, testimonials, or review-site badges. Every
+feature claim on the page corresponds to something genuinely shipped in this
+codebase (checked against `docs/CHANGELOG.md`'s own history while writing
+it), and where a typical SaaS homepage would put a trust strip, this page
+instead has a "built differently" section describing a real, true
+architectural fact - the generic object/property model has no custom-object
+upsell or enterprise-tier gate, unlike a fixed-schema CRM. Same honesty
+posture this app already applies to its scaffolded integrations (ad
+platforms, QuickBooks): don't claim something that isn't real.
+
+Visually, it's built entirely from the existing design-token system in
+`styles.css`'s `:root` block (the real growlyze.com-derived palette) - no
+new colors, no new font, no new npm dependency. New classes are prefixed
+`landing-` so they can't collide with any in-app page's styles.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -2,6 +2,28 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-04 - Marketing landing page
+
+A brand-new visitor used to land straight on the bare signup/login form
+(`AuthScreen.tsx`) with no explanation of what Nova is. Added a real
+marketing landing page instead:
+
+- New `apps/web/src/LandingPage.tsx` - hero, an AI Assistant spotlight
+  with a mock chat example, a six-hub feature grid (Smart CRM,
+  Marketing, Sales, Service, CMS & Pages, Operations & automation), a
+  "built differently" architecture section, and a final CTA. Built
+  entirely from this app's existing design tokens (no new palette, no
+  new font, no new npm dependency).
+- `apps/web/src/App.tsx`: an unauthenticated visitor now sees
+  `LandingPage` first; clicking "Get started free"/"Log in" flips to
+  `AuthScreen` (now accepting an optional `initialMode`/`onBack`).
+  `/accept-invite` is unaffected.
+- Deliberately no fabricated social proof - no fake customer counts,
+  logos, or testimonials, since this app has none yet. See
+  `docs/ARCHITECTURE.md` -> "Marketing landing page" for why a "built
+  differently" section stands in for that instead, and every feature
+  claim is checked against something actually shipped in this codebase.
+
 ## 2026-12-04 - Connected apps (Settings) vs Marketplace split
 
 Matches HubSpot's own real split between its public App Marketplace

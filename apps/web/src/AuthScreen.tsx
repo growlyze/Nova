@@ -46,7 +46,7 @@ export function AuthScreen({
       <h1>Nova</h1>
       <div className="tabs">
         <button className={mode === "signup" ? "active" : ""} onClick={() => setMode("signup")}>
-          Create workspace
+          Sign up free
         </button>
         <button className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>
           Log in
@@ -75,7 +75,7 @@ export function AuthScreen({
         </label>
         {error && <p className="error">{error}</p>}
         <button type="submit" disabled={busy}>
-          {busy ? "Please wait..." : mode === "signup" ? "Create workspace" : "Log in"}
+          {busy ? "Please wait..." : mode === "signup" ? "Sign up free" : "Log in"}
         </button>
       </form>
     </div>

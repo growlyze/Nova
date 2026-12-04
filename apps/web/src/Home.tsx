@@ -25,11 +25,11 @@ function timeAgo(iso: string): string {
   return `${days}d ago`;
 }
 
-const STAT_CARDS: { key: "contact" | "company" | "deal" | "ticket"; label: string; to: string; icon: string }[] = [
-  { key: "contact", label: "Contacts", to: "/objects/contact", icon: "\u{1F464}" },
-  { key: "company", label: "Companies", to: "/objects/company", icon: "\u{1F3E2}" },
-  { key: "deal", label: "Deals", to: "/deals", icon: "\u{1F4B0}" },
-  { key: "ticket", label: "Tickets", to: "/objects/ticket", icon: "\u{1F3AB}" },
+const STAT_CARDS: { key: "contact" | "company" | "deal" | "ticket"; label: string; to: string }[] = [
+  { key: "contact", label: "Contacts", to: "/objects/contact" },
+  { key: "company", label: "Companies", to: "/objects/company" },
+  { key: "deal", label: "Deals", to: "/deals" },
+  { key: "ticket", label: "Tickets", to: "/objects/ticket" },
 ];
 
 const QUICK_LINKS: { label: string; to: string }[] = [
@@ -77,17 +77,11 @@ export function Home() {
       <div className="home-stat-grid">
         {STAT_CARDS.map((card) => (
           <Link to={card.to} key={card.key} className="home-stat-card">
-            <span className="home-stat-icon" aria-hidden="true">
-              {card.icon}
-            </span>
             <span className="home-stat-value">{summary ? (summary.counts[card.key] ?? 0) : "–"}</span>
             <span className="home-stat-label">{card.label}</span>
           </Link>
         ))}
         <div className="home-stat-card home-stat-card-value">
-          <span className="home-stat-icon" aria-hidden="true">
-            {"\u{1F4C8}"}
-          </span>
           <span className="home-stat-value">{summary ? formatCurrency(summary.openDealValue) : "–"}</span>
           <span className="home-stat-label">Total deal value</span>
         </div>

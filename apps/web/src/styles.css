@@ -1323,10 +1323,6 @@ a.home-stat-card:hover {
   cursor: default;
 }
 
-.home-stat-icon {
-  font-size: 1.4rem;
-}
-
 .home-stat-value {
   font-size: 1.8rem;
   font-weight: 700;

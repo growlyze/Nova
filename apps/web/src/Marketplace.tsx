@@ -442,8 +442,12 @@ export function Marketplace() {
     <section>
       <h2>App marketplace</h2>
       <p>Connect the tools your team already uses. Anything not listed here can usually still be connected with a private app token or webhook.</p>
+      <p className="marketplace-note">
+        Already connected something? Manage all your connections in one place in{" "}
+        <Link to="/settings?tab=connectedApps">Settings &rarr; Connected apps</Link>.
+      </p>
 
-      <h3>Connected apps</h3>
+      <h3>Featured</h3>
       <div className="marketplace-grid">
         <GoogleCalendarCard />
         <SlackCard />

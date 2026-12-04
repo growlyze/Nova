@@ -405,6 +405,35 @@ Nova" direction, plus the simpler no-auth incoming-webhook path for
 basic record creation. Linked from the Marketplace's "Connect without
 code" section and from the main nav (Tools group).
 
+## Connected apps (Settings) vs Marketplace
+
+Added 2026-12-04, matching HubSpot's own real split rather than
+inventing a new pattern: HubSpot keeps its public App Marketplace
+(browse, discover, connect something new) separate from Settings ->
+Integrations -> Connected apps (manage everything you've already
+connected, in one consolidated list). This app had only the former
+(`apps/web/src/Marketplace.tsx`) - there was no single place to see
+"what's connected right now" across every category without scrolling
+the whole marketplace grid.
+
+`apps/web/src/ConnectedApps.tsx`, mounted as a new tab in
+`Settings.tsx`, is that consolidated view: one table, grouped by the
+same categories Marketplace already uses (Calendar & scheduling,
+Advertising, Social media, Communication, Accounting), each row backed
+by the same status/disconnect API calls its Marketplace card already
+uses (`getCalendarStatus`/`disconnectCalendar`, `listAdConnections`/
+`disconnectAdAccount`, `listSocialConnections`/`disconnectSocialAccount`,
+`getSlackStatus`/`disconnectSlack`, `getQuickBooksStatus`/
+`disconnectQuickBooks`) - no new backend route, no second source of
+truth for connection state. Disconnecting from either page updates the
+same underlying row, so the two views can never drift out of sync with
+each other.
+
+Marketplace's own "Connected apps" heading was renamed to "Featured"
+(it was always a curated subset - Calendar/Slack/QuickBooks - not the
+full picture) with a banner pointing to the new Settings tab for anyone
+looking for the complete list.
+
 ## Social media scheduling (scaffolded)
 
 Same scaffold posture as ad platforms above, for Facebook/LinkedIn/X post

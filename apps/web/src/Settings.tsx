@@ -16,10 +16,11 @@ import {
 import { useSession } from "./session.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 import { IntegrationsSettings } from "./IntegrationsSettings.js";
+import { ConnectedApps } from "./ConnectedApps.js";
 
 const FIELD_TYPES = ["TEXT", "NUMBER", "BOOLEAN", "DATE", "DATETIME", "ENUM", "EMAIL", "PHONE", "URL", "USER"];
-type SettingsTab = "team" | "objects" | "account" | "integrations";
-const VALID_TABS = new Set<SettingsTab>(["team", "objects", "account", "integrations"]);
+type SettingsTab = "team" | "objects" | "account" | "integrations" | "connectedApps";
+const VALID_TABS = new Set<SettingsTab>(["team", "objects", "account", "integrations", "connectedApps"]);
 
 export function Settings() {
   const { me } = useSession();
@@ -53,10 +54,14 @@ export function Settings() {
         <button type="button" className={tab === "integrations" ? "active" : ""} onClick={() => setTab("integrations")}>
           API &amp; Webhooks
         </button>
+        <button type="button" className={tab === "connectedApps" ? "active" : ""} onClick={() => setTab("connectedApps")}>
+          Connected apps
+        </button>
       </div>
       {tab === "team" && <TeamTab />}
       {tab === "objects" && <ObjectsTab />}
       {tab === "integrations" && <IntegrationsSettings />}
+      {tab === "connectedApps" && <ConnectedApps />}
       {tab === "account" && <AccountTab />}
     </section>
   );

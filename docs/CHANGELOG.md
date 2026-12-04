@@ -2,6 +2,28 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-04 - Connected apps (Settings) vs Marketplace split
+
+Matches HubSpot's own real split between its public App Marketplace
+(discover/connect) and Settings -> Integrations -> Connected apps
+(manage everything already connected, in one place):
+
+- New `apps/web/src/ConnectedApps.tsx`, mounted as a new "Connected
+  apps" tab in Settings (`apps/web/src/Settings.tsx`). One consolidated
+  table across every integration category - Calendar & scheduling
+  (Google Calendar), Advertising (Google/Facebook/LinkedIn/TikTok Ads),
+  Social media (Facebook/LinkedIn/X), Communication (Slack), Accounting
+  (QuickBooks) - each row's status and Disconnect action call the exact
+  same API functions the matching Marketplace card already uses, so
+  state stays consistent whichever page you manage a connection from.
+- `apps/web/src/Marketplace.tsx`: renamed its own "Connected apps"
+  section to "Featured" (it was a curated subset, not the full picture)
+  and added a banner line pointing to the new Settings tab for the
+  consolidated view. No connector card's internals changed.
+- No backend changes - every status/disconnect endpoint this reads
+  already existed and was already tested; this is purely a frontend
+  reorganization of how existing data is presented.
+
 ## 2026-12-04 - Zapier, Make.com & n8n setup guide
 
 Closes the "connect Zapier/Make/n8n natively" request - honestly, not

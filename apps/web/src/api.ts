@@ -403,6 +403,33 @@ export interface AttributionRowDto {
   dealCount: number;
 }
 
+export interface CommunicationsAnalyticsDto {
+  email: {
+    attempted: number;
+    openRatePct: number;
+    clickRatePct: number;
+    failedRatePct: number;
+    weeklyTrend: { group: string; value: number }[];
+  };
+  calls: {
+    total: number;
+    outboundCount: number;
+    inboundCount: number;
+    connectRatePct: number;
+    noAnswerRatePct: number;
+    avgDurationSeconds: number;
+    weeklyTrend: { group: string; value: number }[];
+  };
+  sms: {
+    attempted: number;
+    deliveredRatePct: number;
+    failedRatePct: number;
+    totalReceived: number;
+    currentOptOuts: number;
+    weeklyTrend: { group: string; value: number }[];
+  };
+}
+
 export interface EmailSuppressionDto {
   id: string;
   email: string;
@@ -966,6 +993,7 @@ export const api = {
       `/pipelines/${pipelineId}/forecast${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
     ),
   getReportOverview: () => request<ReportOverviewRowDto[]>("/reports/overview"),
+  getCommunicationsAnalytics: () => request<CommunicationsAnalyticsDto>("/reports/communications"),
   getPropertyBreakdown: (objectType: string, property: string) =>
     request<PropertyBreakdownDto>(
       `/reports/breakdown?objectType=${encodeURIComponent(objectType)}&property=${encodeURIComponent(property)}`,

@@ -208,3 +208,91 @@ export async function getMultiTouchAttribution(
     .map(([campaignId, stats]) => ({ campaignId, campaignName: nameById.get(campaignId) ?? campaignId, model: params.model, ...stats }))
     .sort((a, b) => b.totalValue - a.totalValue);
 }
+
+const WEEK_MS = 7 * 24 * 3600_000;
+const TWELVE_WEEKS_MS = 12 * WEEK_MS;
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+function pct(numerator: number, denominator: number): number {
+  return denominator === 0 ? 0 : round1((numerator / denominator) * 100);
+}
+
+/** Buckets by epoch-week (not calendar Monday - which day a bucket starts
+ * on doesn't matter, only that every row in the same 7-day span lands in
+ * the same one), oldest first. 12 points, not 30 daily ones - see
+ * getCommunicationsAnalytics's doc comment for why. */
+function buildWeeklyTrend(dates: Date[]): { group: string; value: number }[] {
+  const buckets = new Map<string, number>();
+  for (const d of dates) {
+    const weekIndex = Math.floor(d.getTime() / WEEK_MS);
+    const key = new Date(weekIndex * WEEK_MS).toISOString().slice(0, 10);
+    buckets.set(key, (buckets.get(key) ?? 0) + 1);
+  }
+  return Array.from(buckets.entries())
+    .map(([group, value]) => ({ group, value }))
+    .sort((a, b) => a.group.localeCompare(b.group));
+}
+
+/**
+ * Aggregate Email/Calls/SMS analytics (added 2026-12-05, see
+ * docs/ARCHITECTURE.md -> "Communications analytics") - the same kind of
+ * channel-level reporting HubSpot shows for email (open rate, click rate),
+ * extended here to Calls and SMS too. Purpose-built rather than routed
+ * through CustomReport's generic groupByProperty model above -
+ * EmailSendLog/CallActivity/SmsMessage aren't CrmRecords, so that model has
+ * no way to aggregate them. Live-computed on every call, no
+ * caching/materialization - same philosophy as every other report in this
+ * app (getOverview above, pagesService.ts's getPageAnalytics). Not
+ * visibility-gated by team (no `viewer` param) - these are activity logs,
+ * not CrmRecords, and nothing else that reads them
+ * (trackingService.ts's getRecordTimeline) applies team visibility either.
+ */
+export async function getCommunicationsAnalytics(db: TenantDb, tenantId: string) {
+  const trendSince = new Date(Date.now() - TWELVE_WEEKS_MS);
+
+  const [emailRows, callRows, smsRows, currentOptOuts] = await Promise.all([
+    db.emailSendLog.findMany({ where: { tenantId }, select: { status: true, openedAt: true, clickCount: true, createdAt: true } }),
+    db.callActivity.findMany({ where: { tenantId }, select: { direction: true, status: true, durationSeconds: true, createdAt: true } }),
+    db.smsMessage.findMany({ where: { tenantId }, select: { direction: true, status: true, createdAt: true } }),
+    db.smsOptOut.count({ where: { tenantId, optedInAt: null } }),
+  ]);
+
+  const emailSent = emailRows.filter((r) => r.status === "sent");
+  const emailFailed = emailRows.filter((r) => r.status === "failed" || r.status === "suppressed");
+  const email = {
+    attempted: emailRows.length,
+    openRatePct: pct(emailSent.filter((r) => r.openedAt !== null).length, emailSent.length),
+    clickRatePct: pct(emailSent.filter((r) => r.clickCount > 0).length, emailSent.length),
+    failedRatePct: pct(emailFailed.length, emailRows.length),
+    weeklyTrend: buildWeeklyTrend(emailSent.filter((r) => r.createdAt >= trendSince).map((r) => r.createdAt)),
+  };
+
+  const outboundCalls = callRows.filter((r) => r.direction === "OUTBOUND");
+  const inboundCalls = callRows.filter((r) => r.direction === "INBOUND");
+  const durations = callRows.map((r) => r.durationSeconds).filter((d): d is number => d !== null);
+  const calls = {
+    total: callRows.length,
+    outboundCount: outboundCalls.length,
+    inboundCount: inboundCalls.length,
+    connectRatePct: pct(outboundCalls.filter((r) => r.status === "COMPLETED").length, outboundCalls.length),
+    noAnswerRatePct: pct(outboundCalls.filter((r) => r.status === "NO_ANSWER").length, outboundCalls.length),
+    avgDurationSeconds: durations.length > 0 ? Math.round(durations.reduce((sum, d) => sum + d, 0) / durations.length) : 0,
+    weeklyTrend: buildWeeklyTrend(callRows.filter((r) => r.createdAt >= trendSince).map((r) => r.createdAt)),
+  };
+
+  const outboundSms = smsRows.filter((r) => r.direction === "OUTBOUND");
+  const inboundSms = smsRows.filter((r) => r.direction === "INBOUND");
+  const sms = {
+    attempted: outboundSms.length,
+    deliveredRatePct: pct(outboundSms.filter((r) => r.status === "DELIVERED").length, outboundSms.length),
+    failedRatePct: pct(outboundSms.filter((r) => r.status === "FAILED" || r.status === "UNDELIVERED").length, outboundSms.length),
+    totalReceived: inboundSms.length,
+    currentOptOuts,
+    weeklyTrend: buildWeeklyTrend(outboundSms.filter((r) => r.createdAt >= trendSince).map((r) => r.createdAt)),
+  };
+
+  return { email, calls, sms };
+}

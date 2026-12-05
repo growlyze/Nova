@@ -3,6 +3,7 @@ import {
   api,
   type AttributionRowDto,
   type CampaignAttributionDto,
+  type CommunicationsAnalyticsDto,
   type ForecastReportDto,
   type ObjectTypeDto,
   type PipelineDto,
@@ -10,8 +11,123 @@ import {
   type ReportOverviewRowDto,
   type SavedReportDto,
 } from "./api.js";
+import { BreakdownChart } from "./Charts.js";
 
 const ATTRIBUTION_MODELS = ["first_touch", "last_touch", "linear"] as const;
+
+/**
+ * Communications analytics (added 2026-12-05, see docs/ARCHITECTURE.md ->
+ * "Communications analytics") - the same kind of channel-level reporting
+ * HubSpot shows for email (open/click rate), extended to Calls and SMS.
+ * Own fetch/loading/error state, same self-contained-section pattern as
+ * MultiTouchAttributionSection/ForecastSection below.
+ */
+function CommunicationsAnalyticsSection() {
+  const [data, setData] = useState<CommunicationsAnalyticsDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .getCommunicationsAnalytics()
+      .then(setData)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load communications analytics"));
+  }, []);
+
+  if (error) return <p className="error">{error}</p>;
+  if (!data) return null;
+
+  const hasAnyActivity = data.email.attempted > 0 || data.calls.total > 0 || data.sms.attempted > 0;
+  if (!hasAnyActivity) {
+    return (
+      <>
+        <h3>Communications</h3>
+        <p className="nova-hint">No emails, calls, or texts yet - channel analytics will show up here once you start sending.</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h3>Communications</h3>
+
+      <h4>Email</h4>
+      {data.email.attempted === 0 ? (
+        <p className="nova-hint">No emails sent yet.</p>
+      ) : (
+        <>
+          <div className="report-stat-row">
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.email.openRatePct.toFixed(1)}%</div>
+              <div className="report-stat-label">Open rate</div>
+              <div className="report-stat-sub">{data.email.attempted} sent</div>
+            </div>
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.email.clickRatePct.toFixed(1)}%</div>
+              <div className="report-stat-label">Click rate</div>
+            </div>
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.email.failedRatePct.toFixed(1)}%</div>
+              <div className="report-stat-label">Failed/suppressed</div>
+            </div>
+          </div>
+          <BreakdownChart breakdown={data.email.weeklyTrend} chartType="LINE" />
+        </>
+      )}
+
+      <h4>Calls</h4>
+      {data.calls.total === 0 ? (
+        <p className="nova-hint">No calls yet.</p>
+      ) : (
+        <>
+          <div className="report-stat-row">
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.calls.connectRatePct.toFixed(1)}%</div>
+              <div className="report-stat-label">Connect rate</div>
+              <div className="report-stat-sub">{data.calls.outboundCount} outbound · {data.calls.inboundCount} inbound</div>
+            </div>
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.calls.noAnswerRatePct.toFixed(1)}%</div>
+              <div className="report-stat-label">No-answer rate</div>
+            </div>
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.calls.avgDurationSeconds}s</div>
+              <div className="report-stat-label">Avg. duration</div>
+            </div>
+          </div>
+          <BreakdownChart breakdown={data.calls.weeklyTrend} chartType="LINE" />
+        </>
+      )}
+
+      <h4>SMS</h4>
+      {data.sms.attempted === 0 && data.sms.totalReceived === 0 ? (
+        <p className="nova-hint">No texts yet.</p>
+      ) : (
+        <>
+          <div className="report-stat-row">
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.sms.deliveredRatePct.toFixed(1)}%</div>
+              <div className="report-stat-label">Delivered rate</div>
+              <div className="report-stat-sub">{data.sms.attempted} sent</div>
+            </div>
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.sms.failedRatePct.toFixed(1)}%</div>
+              <div className="report-stat-label">Failed/undelivered</div>
+            </div>
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.sms.totalReceived}</div>
+              <div className="report-stat-label">Replies received</div>
+            </div>
+            <div className="report-stat-tile">
+              <div className="report-stat-value">{data.sms.currentOptOuts}</div>
+              <div className="report-stat-label">Currently opted out</div>
+            </div>
+          </div>
+          <BreakdownChart breakdown={data.sms.weeklyTrend} chartType="LINE" />
+        </>
+      )}
+    </>
+  );
+}
 
 function MultiTouchAttributionSection() {
   const [model, setModel] = useState<(typeof ATTRIBUTION_MODELS)[number]>("linear");
@@ -255,6 +371,8 @@ export function Reports() {
           </div>
         ))}
       </div>
+
+      <CommunicationsAnalyticsSection />
 
       {attribution && attribution.length > 0 && (
         <>

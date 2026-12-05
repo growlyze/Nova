@@ -3,7 +3,13 @@ import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
 import { resolveRecordViewer } from "../../lib/recordViewer.js";
-import { getCampaignAttribution, getMultiTouchAttribution, getOverview, getPropertyBreakdown } from "./reportsService.js";
+import {
+  getCampaignAttribution,
+  getCommunicationsAnalytics,
+  getMultiTouchAttribution,
+  getOverview,
+  getPropertyBreakdown,
+} from "./reportsService.js";
 import { createSavedReport, deleteSavedReport, getSavedReportResult, listSavedReports } from "./savedReportsService.js";
 
 const BreakdownQuery = z.object({ objectType: z.string().min(1), property: z.string().min(1) });
@@ -20,6 +26,14 @@ export async function reportsRoutes(app: FastifyInstance) {
       const viewer = await resolveRecordViewer(db, session);
       return getOverview(db, session.tenantId, viewer);
     });
+  });
+
+  // Not visibility-gated (no viewer resolution) - EmailSendLog/CallActivity/
+  // SmsMessage are activity logs, not CrmRecords, same posture as
+  // trackingService.ts's getRecordTimeline.
+  app.get("/reports/communications", async (req) => {
+    const session = requireSession(req);
+    return withTenant(session.tenantId, (db) => getCommunicationsAnalytics(db, session.tenantId));
   });
 
   app.get("/reports/campaign-attribution", async (req) => {

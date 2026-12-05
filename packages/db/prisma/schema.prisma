@@ -1007,6 +1007,11 @@ model CallActivity {
   updatedAt       DateTime @updatedAt
 
   @@index([tenantId, recordId])
+  /// Added 2026-12-05 alongside Communications analytics
+  /// (reportsService.ts's getCommunicationsAnalytics) - that report
+  /// aggregates by tenantId+createdAt range, and this table had no index
+  /// supporting that before.
+  @@index([tenantId, createdAt])
 }
 
 /// Manual engagement logging (added 2026-12-05, see docs/ARCHITECTURE.md ->
@@ -1066,6 +1071,9 @@ model SmsMessage {
   updatedAt          DateTime    @updatedAt
 
   @@index([tenantId, recordId])
+  /// Added 2026-12-05 alongside Communications analytics - same reasoning
+  /// as CallActivity's own @@index([tenantId, createdAt]) just above.
+  @@index([tenantId, createdAt])
 }
 
 /// STOP/START/HELP compliance (added 2026-12-05, see smsService.ts's

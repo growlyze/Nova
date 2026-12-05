@@ -2,6 +2,32 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-05 - Communications analytics
+
+HubSpot shows open/click rate for email; this extends the same kind of
+channel-level reporting to Calls and SMS too, as one new "Communications"
+section on the Reports page.
+
+- New `getCommunicationsAnalytics` (`reportsService.ts`) - purpose-built,
+  not routed through `CustomReport`'s generic groupByProperty model, since
+  `EmailSendLog`/`CallActivity`/`SmsMessage` aren't `CrmRecord`s and that
+  model has no way to aggregate them. Live-computed on every call, no
+  caching - same philosophy as every other report in this app.
+- Email: open rate, click rate, failed/suppressed rate. Calls: connect
+  rate (`COMPLETED` ÷ outbound calls), no-answer rate, average duration.
+  SMS: delivered rate, failed/undelivered rate, replies received, and
+  currently-opted-out count (a real differentiator stat HubSpot doesn't
+  surface).
+- Trend charts are bucketed by WEEK (last 12), not day: `Charts.tsx`'s
+  hand-rolled `LineChart` labels every point with no collision handling,
+  so a 30-point daily series would render as unreadable overlapping text;
+  12 points is what it already handles cleanly elsewhere. No new charting
+  library, reuses `BreakdownChart` as-is.
+- New `@@index([tenantId, createdAt])` on `CallActivity`/`SmsMessage` (
+  `EmailSendLog` already had one) - this report aggregates by tenant +
+  date range across all three.
+- See docs/ARCHITECTURE.md -> "Communications analytics".
+
 ## 2026-12-05 - Two-way SMS
 
 HubSpot's own SMS is notoriously weak - it's bolted onto Conversations, has

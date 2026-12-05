@@ -1883,6 +1883,46 @@ step - a tenant with calling connected can text immediately.
 - `getRecordTimeline()` now also surfaces SMS messages (both directions)
   alongside calls/emails/notes, truncated the same way a long Note is.
 
+## Communications analytics (added 2026-12-05)
+
+HubSpot shows open/click rate analytics for email; this extends the same
+idea to Calls and SMS, as a new "Communications" section on the Reports
+page (`reportsService.ts`'s `getCommunicationsAnalytics`, `Reports.tsx`'s
+`CommunicationsAnalyticsSection`).
+
+- Purpose-built, not routed through `CustomReport`'s generic
+  groupByProperty model (`getPropertyBreakdown` just above in
+  `reportsService.ts`) - that model groups `CrmRecord` by a property value,
+  and `EmailSendLog`/`CallActivity`/`SmsMessage` aren't `CrmRecord`s at all,
+  so it has no way to aggregate them.
+- Live-computed on every request, no caching/materialization - same
+  philosophy as every other report in this app (`getOverview` above,
+  `pagesService.ts`'s `getPageAnalytics`). Fetches each table's rows once
+  per request (no per-week query), buckets in a JS `Map` - identical
+  technique to `getPageAnalytics`'s `byDay` bucketing, just keyed by
+  epoch-week instead of day.
+- Metrics: Email - open rate (opened ÷ sent, not ÷ all attempts - can't
+  open something that failed to send), click rate, failed/suppressed rate.
+  Calls - connect rate (`COMPLETED` ÷ outbound calls only, since
+  `createdBy` is `"system:inbound_call"` for inbound and isn't a
+  meaningful "did we reach them" signal), no-answer rate, average
+  duration. SMS - delivered rate, failed/undelivered rate, replies
+  received (inbound count - a stat HubSpot doesn't surface well), and
+  currently-opted-out count (`SmsOptOut` rows with `optedInAt IS NULL`
+  right now, not ever-opted-out historically).
+- Trend charts are bucketed by WEEK (last 12), not day: `Charts.tsx`'s
+  hand-rolled `LineChart` renders a text label under every single point
+  with no collision handling, so a 30-point daily series would be
+  unreadable overlapping text - 12 points is exactly what it already
+  handles cleanly elsewhere in this app. No new charting library or
+  component; reuses `BreakdownChart` exactly as-is.
+- Not visibility-gated by team (no `viewer` param, unlike `getOverview`) -
+  these are activity logs, not `CrmRecord`s, matching the same posture
+  `trackingService.ts`'s `getRecordTimeline` already takes.
+- New `@@index([tenantId, createdAt])` on `CallActivity` and `SmsMessage`
+  (`EmailSendLog` already had one) - this report is the first thing in
+  this app to aggregate either table by tenant + date range.
+
 ## Workflow execution transparency (added 2026-12-04)
 
 The single most common complaint from teams switching off HubSpot: a

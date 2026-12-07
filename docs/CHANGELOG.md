@@ -2,6 +2,34 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-07 - Ticket SLA countdown
+
+HubSpot's Service Hub shows a live first-response/time-to-close SLA clock
+on tickets; Nova had `SlaRule` escalation (`slaService.ts`'s
+`processSlaRules()` poller) but nothing visible counting down.
+
+- `slaService.ts`: new `getSlaStatusForRecord()` - read-only, computed
+  (no schema change), returns one entry per currently-matching active
+  `SlaRule` on a record's object type, with `dueAt`/`status`
+  (`on_track`/`at_risk`/`overdue`) derived from the exact same
+  `createdAt + thresholdHours` arithmetic the escalation poller already
+  uses, so the live countdown and the poller can never disagree about
+  when "overdue" starts.
+- New `GET /records/:objectTypeName/:id/sla-status` route, same
+  auth/visibility shape as the existing record-scoped SMS route.
+- `SlaCountdown.tsx` (new): one pill per matching rule on a record's
+  detail view, client-side countdown refreshed every 30s from the
+  already-fetched `dueAt`. Renders nothing for the overwhelming majority
+  of records (any object type with no active SLA rules) - mounted
+  unconditionally in `ObjectWorkspace.tsx` with no per-object-type
+  branching.
+- 3 new integration tests in `slaService.integration.test.ts` (on-track,
+  overdue + at-risk boundary, condition-no-longer-matches +
+  already-escalated) - all passing against live Postgres.
+- Not done this pass: an SLA column on the generic object-list view -
+  would need a bulk/batch status endpoint to avoid one request per row;
+  left as a follow-up rather than rushed.
+
 ## 2026-12-07 - HubSpot-parity default properties, timeline filters, proactive dedup
 
 A small batch of HubSpot-parity gaps, all closed through existing

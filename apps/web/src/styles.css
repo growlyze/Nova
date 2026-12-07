@@ -1609,6 +1609,31 @@ a.home-stat-card:hover {
 .status-pill-4 { background: #e3edfb; color: #2a5db0; }
 .status-pill-5 { background: #f3e8e0; color: #8a5a2a; }
 
+/* SLA countdown pills (added 2026-12-07) - unlike .status-pill above,
+   these ARE deliberately traffic-lighted (green/amber/red): the whole
+   point of an SLA clock is "is this good or bad right now", a real
+   semantic distinction (slaService.ts's getSlaStatusForRecord), not an
+   arbitrary tenant-defined picklist value. */
+.sla-countdown-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0.75rem;
+}
+
+.sla-pill {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sla-pill-on_track { background: #e1f3ea; color: #1a7a4a; }
+.sla-pill-at_risk { background: var(--color-warning-bg); color: #8a6d1a; }
+.sla-pill-overdue { background: var(--color-danger-bg); color: var(--color-danger); }
+
 /* A shared, slightly nicer "nothing here" state than a bare table row of
    text - used wherever a list is empty (ObjectWorkspace.tsx and others). */
 .empty-state {

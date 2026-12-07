@@ -47,6 +47,67 @@ export async function deleteSlaRule(db: TenantDb, tenantId: string, ruleId: stri
   await db.slaRule.deleteMany({ where: { id: ruleId, tenantId } });
 }
 
+export interface SlaStatusEntry {
+  ruleId: string;
+  name: string;
+  thresholdHours: number;
+  dueAt: string;
+  status: "on_track" | "at_risk" | "overdue";
+  actionApplied: boolean;
+}
+
+/**
+ * HubSpot-parity SLA countdown (added 2026-12-07): computed read-only, not
+ * stored - `dueAt` is derived from the record's own `createdAt` + the
+ * matching rule's `thresholdHours`, the exact same arithmetic
+ * `processSlaRules` already uses to decide when a rule has breached (so the
+ * live countdown and the poller's escalation can never disagree about when
+ * "overdue" starts). Generic across every object type: a record gets a
+ * countdown entry for every currently-matching ACTIVE SlaRule on its object
+ * type, with no SLA-specific property or object-type check anywhere - a
+ * tenant that configures an SlaRule against "deal" or "company" gets the
+ * identical UI for free.
+ */
+export async function getSlaStatusForRecord(
+  db: TenantDb,
+  tenantId: string,
+  objectTypeId: string,
+  record: { createdAt: Date; properties: unknown },
+): Promise<SlaStatusEntry[]> {
+  const rules = await db.slaRule.findMany({ where: { tenantId, objectTypeId, isActive: true } });
+  const props = (record.properties ?? {}) as Record<string, unknown>;
+  const now = Date.now();
+
+  return rules
+    .filter((rule) =>
+      matchesCondition(props, {
+        property: rule.conditionProperty,
+        operator: rule.conditionOperator as ConditionOperator,
+        value: rule.conditionValue ?? undefined,
+      }),
+    )
+    .map((rule) => {
+      const totalMs = rule.thresholdHours * 3600_000;
+      const dueAtMs = record.createdAt.getTime() + totalMs;
+      const remainingMs = dueAtMs - now;
+      const actionApplied = String(props[rule.actionProperty] ?? "") === rule.actionValue;
+
+      let status: SlaStatusEntry["status"];
+      if (actionApplied || remainingMs <= 0) status = "overdue";
+      else if (remainingMs <= totalMs * 0.25) status = "at_risk";
+      else status = "on_track";
+
+      return {
+        ruleId: rule.id,
+        name: rule.name,
+        thresholdHours: rule.thresholdHours,
+        dueAt: new Date(dueAtMs).toISOString(),
+        status,
+        actionApplied,
+      };
+    });
+}
+
 /**
  * The periodic poller - same single-instance setInterval pattern as the
  * email sequence processor/webhook delivery poller (see index.ts), the

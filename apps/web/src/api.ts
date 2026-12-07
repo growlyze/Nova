@@ -596,6 +596,15 @@ export interface SlaRuleDto {
   isActive: boolean;
 }
 
+export interface SlaStatusDto {
+  ruleId: string;
+  name: string;
+  thresholdHours: number;
+  dueAt: string;
+  status: "on_track" | "at_risk" | "overdue";
+  actionApplied: boolean;
+}
+
 export interface TicketAssignmentRuleDto {
   id: string;
   name: string;
@@ -1104,6 +1113,8 @@ export const api = {
   setSlaRuleActive: (ruleId: string, isActive: boolean) =>
     request<SlaRuleDto>(`/sla-rules/${ruleId}`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
   deleteSlaRule: (ruleId: string) => request<void>(`/sla-rules/${ruleId}`, { method: "DELETE" }),
+  getSlaStatus: (objectType: string, recordId: string) =>
+    request<SlaStatusDto[]>(`/records/${objectType}/${recordId}/sla-status`),
   listTicketAssignmentRules: () => request<TicketAssignmentRuleDto[]>("/ticket-assignment-rules"),
   createTicketAssignmentRule: (data: {
     name: string;

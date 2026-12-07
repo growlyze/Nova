@@ -3132,6 +3132,56 @@ Actor labels resolve `ActorType.USER` to the user's current name (or
 "Unknown user" if since deleted), `AI`/an `ai:`-prefixed actor id to "AI
 Assistant", and `SYSTEM`/`"system"` to "System".
 
+## Ticket SLA countdown (added 2026-12-07)
+
+The biggest functional gap found in a HubSpot core-CRM-objects audit this
+session: HubSpot's Service Hub shows a live first-response/time-to-close
+SLA clock on tickets (`hs_time_to_close_sla_status` /
+`hs_time_to_first_response_sla_status`); Nova had SLA *escalation*
+(`SlaRule`, `slaService.ts`'s `processSlaRules()` poller - a tenant
+configures a condition + a threshold in hours + a property to set once
+breached) but nothing visible counting down toward that breach.
+
+`slaService.ts`'s new `getSlaStatusForRecord(db, tenantId, objectTypeId,
+record)` is read-only and computed, not stored - no schema change. It
+finds every currently-`isActive` `SlaRule` on the record's object type
+whose condition (`matchesCondition`, the same condition-matching helper
+`processSlaRules` already uses) matches the record's current properties,
+and for each one computes:
+
+- `dueAt = record.createdAt + rule.thresholdHours` - deliberately the
+  exact same arithmetic `processSlaRules` uses to decide a rule has
+  breached, so the live countdown shown to a user and the poller's
+  escalation action can never disagree about when "overdue" starts.
+- `status`: `"overdue"` if the action has already been applied (checked
+  via the same `actionProperty`/`actionValue` pair the poller writes) or
+  the deadline has passed; `"at_risk"` if inside the last 25% of the
+  window (HubSpot's own three-state SLA coloring); `"on_track"`
+  otherwise.
+
+Exposed via `GET /records/:objectTypeName/:id/sla-status` (same nested
+auth/visibility shape as the existing per-record SMS route - object-level
+`view` permission, then the record's own visibility rules). Rendered by
+`SlaCountdown.tsx`, mounted unconditionally in `ObjectWorkspace.tsx`'s
+`RecordDetail` right under the record title for every object type: it
+fetches the status list once, renders one colored pill per entry
+(green/amber/red - `.sla-pill-on_track/at_risk/overdue`, a deliberate,
+documented exception to the non-semantic `.status-pill` convention used
+elsewhere, since an SLA clock's whole point is "good or bad right now"),
+and recomputes the displayed remaining/overdue duration every 30 seconds
+client-side from the already-fetched `dueAt` rather than re-fetching. A
+record whose object type has no active SLA rules renders nothing -
+exactly like every other HubSpot-parity object this session, there is no
+per-object-type branching anywhere in this feature; a tenant who
+configures an `SlaRule` against `deal` or `company` gets the identical
+countdown UI for free.
+
+Not done this pass: a bulk SLA-status column on the generic object-list
+view (`ObjectWorkspace.tsx`'s list mode) - doing that without an N+1
+request per row needs a batch status endpoint, a larger and separately
+riskier change than this pass; noted here as a follow-up rather than
+rushed.
+
 ## HubSpot-parity default properties, timeline filters, proactive dedup (added 2026-12-07)
 
 A small batch closing a few "missing X vs HubSpot" gaps, none of which

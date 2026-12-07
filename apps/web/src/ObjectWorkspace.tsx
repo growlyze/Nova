@@ -19,6 +19,7 @@ import { useObjectTypes } from "./objectTypesContext.js";
 import { RecordTimeline } from "./RecordTimeline.js";
 import { EngagementComposer } from "./EngagementComposer.js";
 import { SmsThread } from "./SmsThread.js";
+import { SlaCountdown } from "./SlaCountdown.js";
 
 const PAGE_SIZE = 50;
 
@@ -948,6 +949,7 @@ function RecordDetail({
         &larr; Back to {objectType.pluralLabel}
       </button>
       <h2>{record.primaryLabel ?? objectType.label}</h2>
+      <SlaCountdown objectType={objectType.name} recordId={recordId} />
       {actionError && <p className="error">{actionError}</p>}
 
       <form className="record-detail-form" onSubmit={save}>

@@ -3328,6 +3328,66 @@ the existing timeline/dedup machinery already covered all three.
   button that prefills the existing manual-scan selects and runs the same
   scan - no new API route, no new merge path.
 
+## Workflow delay action (added 2026-12-07)
+
+The single biggest automation gap found in this session's HubSpot audit:
+every other workflow builder (HubSpot's included) has a first-class
+"Delay" action to wait N hours/days (or until a specific day/time) between
+steps, and Nova's `workflowEngine.ts` had no way to pause a run and resume
+it later - every action in a workflow ran synchronously, in order, within
+one execution.
+
+`WorkflowAction.actionType` gained a `"delay"` value with config
+`{ durationHours: number }`. The run loop that used to live inline inside
+`evaluateTriggers` was extracted into a new exported
+`executeActionsFrom(db, workflow, ctx, depth, fromOrderExclusive)` so it
+can be entered twice: once from the start (`fromOrderExclusive = -1`,
+called by `evaluateTriggers` exactly as the old inline loop was) and once
+resumed partway through (called by the new poller below). When it hits a
+`"delay"` action it validates `durationHours > 0`, records the action as
+`RAN`, computes `resumeAt = now + durationHours`, and returns immediately
+without running anything after it in that same call - the `WorkflowRun`
+is persisted with `status: "WAITING"` (a new, non-terminal
+`WorkflowRunStatus` value; `finishedAt` stays null) and three new nullable
+columns: `resumeAt`, `resumeActionOrder` (the paused delay action's own
+`order` - resume means "run actions with `order` greater than this'') and
+`resumeDepth` (the trigger-cascade recursion depth from
+`MAX_TRIGGER_DEPTH`, carried across the pause/resume boundary so a delayed
+workflow can't silently escape that safety net).
+
+A new background poller, `workflowDelayProcessor.ts`'s
+`processAllDueWorkflowDelays()` (registered in `apps/api/src/index.ts` on
+the same 5-minute `setInterval` cadence as the SLA poller - a delay
+measured in hours doesn't need faster polling), claims due `WorkflowRun`
+rows per-tenant via the same `SELECT ... FOR UPDATE SKIP LOCKED` pattern
+`sequencesService.ts` already uses for email sequence enrollments (so a
+second API instance's concurrent poller tick safely skips a row this
+instance already claimed, with no separate job queue), then calls
+`executeActionsFrom` again with `fromOrderExclusive = resumeActionOrder`
+and `depth = resumeDepth` to run everything after the delay. If the
+object type or record was deleted while a run sat WAITING, the poller
+force-closes it as `FAILED` instead of leaving it stuck re-claimed (and
+re-failing to resume) on every tick forever.
+
+This is a new mechanism on `WorkflowRun` itself, not a reuse of
+`EmailSequenceEnrollment`'s existing pause/resume fields
+(`currentStepIndex`/`status`/`nextSendAt`) - `WorkflowRun` was originally
+one row per *completed* run (written after the fact), structurally
+different from the enrollment model's one row per enrollment that
+advances incrementally, so it needed its own resume fields rather than a
+direct reuse. The claim-then-process poller *shape* is deliberately
+copied, not reinvented.
+
+Frontend: `WorkflowBuilder.tsx`'s action-type picker gained a "Delay"
+entry (its own config form - an hours input - and no "Applies to" scope
+selector, since a delay ignores `scopeConfig`); the run-history table
+shows a `WAITING` pill with a "resumes in ..." hint computed from
+`resumeAt`.
+
+Not done this pass: delaying "until a specific day/time" (HubSpot also
+offers this alongside a plain duration) - noted here as a followup, since
+`durationHours` alone already closes the main gap this audit flagged.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

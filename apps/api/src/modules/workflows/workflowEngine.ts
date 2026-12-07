@@ -11,7 +11,13 @@ import { safeFetch } from "../../lib/safeFetch.js";
 import { runSandboxedCode } from "../../lib/sandboxedCodeRunner.js";
 import { getDecryptedSlackWebhookUrl, SlackNotConnectedError, SlackRequestFailedError } from "../slack/slackIntegrationService.js";
 import { sendSms } from "../sms/smsService.js";
-import { recordWorkflowRun, summarizeSkipReason, summarizeStepAction, type WorkflowRunStepInput } from "./workflowRunsService.js";
+import {
+  recordWorkflowRun,
+  summarizeSkipReason,
+  summarizeStepAction,
+  type WorkflowRunPauseInput,
+  type WorkflowRunStepInput,
+} from "./workflowRunsService.js";
 
 export type TriggerEvent = "record_created" | "property_changed" | "association_created";
 
@@ -115,7 +121,11 @@ async function actionConditionMatches(db: TenantDb, action: WorkflowActionRow, c
 
 /** Exported for direct unit testing (constructing a WorkflowActionRow-shaped
  * object and calling this skips the full trigger-matching machinery -
- * see workflowEngine.test.ts). */
+ * see workflowEngine.test.ts). Does NOT handle "delay" - that action type
+ * can suspend a run rather than just running to completion or failure, so
+ * it's handled specially by executeActionsFrom below, before this is ever
+ * called; reaching the switch's default case below with "delay" would be a
+ * bug in that caller, not a normal error path. */
 export async function runAction(
   db: TenantDb,
   action: WorkflowActionRow,
@@ -344,6 +354,134 @@ export async function runAction(
   }
 }
 
+export interface ActionRunResult {
+  steps: WorkflowRunStepInput[];
+  /** Set only when a "delay" action was reached - see "Workflow delay
+   * action" in docs/ARCHITECTURE.md. The caller must persist a WAITING
+   * WorkflowRun (or update an already-WAITING one) with this and stop;
+   * workflowDelayProcessor.ts's poller resumes execution later by calling
+   * this same function again with `fromOrderExclusive` set to
+   * `resumeActionOrder`. */
+  pausedAt?: Pick<WorkflowRunPauseInput, "resumeAt" | "resumeActionOrder">;
+}
+
+/**
+ * Runs a workflow's actions in ascending `order`, skipping any whose order
+ * is <= `fromOrderExclusive` (pass -1 to run every action - `order` is
+ * always >= 0, see addWorkflowAction/addSequenceStep's shared
+ * max(order)+1 convention). Stops immediately when a "delay" action's own
+ * condition matches, WITHOUT running anything after it, and reports where
+ * to resume via `pausedAt` instead of throwing or completing - the only
+ * action type that can suspend a run rather than running to completion or
+ * failure.
+ *
+ * Shared by evaluateTriggers (the normal synchronous path, triggered
+ * in-transaction by a record mutation, `fromOrderExclusive = -1`) and
+ * workflowDelayProcessor.ts's poller (resuming an already-WAITING run,
+ * `fromOrderExclusive = that run's resumeActionOrder`) - extracted so
+ * resuming is calling the exact same per-action logic a fresh run uses,
+ * not a second hand-written copy of it.
+ */
+export async function executeActionsFrom(
+  db: TenantDb,
+  workflow: { id: string; actions: WorkflowActionRow[] },
+  ctx: TriggerContext,
+  depth: number,
+  fromOrderExclusive: number,
+): Promise<ActionRunResult> {
+  const steps: WorkflowRunStepInput[] = [];
+
+  for (const action of workflow.actions) {
+    if (action.order <= fromOrderExclusive) continue;
+
+    try {
+      if (!(await actionConditionMatches(db, action, ctx))) {
+        await recordAudit(db, {
+          tenantId: ctx.tenantId,
+          actorType: "SYSTEM",
+          actorId: `workflow:${workflow.id}`,
+          action: "workflow.action.skipped",
+          objectType: ctx.objectTypeId,
+          recordId: ctx.recordId,
+          after: { actionType: action.actionType, condition: action.condition },
+        });
+        steps.push({
+          actionId: action.id,
+          actionType: action.actionType,
+          order: action.order,
+          status: "SKIPPED",
+          summary: summarizeSkipReason(action.condition as unknown as FilterCondition),
+        });
+        continue;
+      }
+
+      if (action.actionType === "delay") {
+        const config = action.config as { durationHours?: number };
+        if (typeof config.durationHours !== "number" || config.durationHours <= 0) {
+          throw new Error('delay action requires a positive "durationHours"');
+        }
+        const resumeAt = new Date(Date.now() + config.durationHours * 3600_000);
+        await recordAudit(db, {
+          tenantId: ctx.tenantId,
+          actorType: "SYSTEM",
+          actorId: `workflow:${workflow.id}`,
+          action: "workflow.action.delay",
+          objectType: ctx.objectTypeId,
+          recordId: ctx.recordId,
+          after: { durationHours: config.durationHours, resumeAt: resumeAt.toISOString() },
+        });
+        steps.push({
+          actionId: action.id,
+          actionType: action.actionType,
+          order: action.order,
+          status: "RAN",
+          summary: `Waiting ${config.durationHours}h (resumes ${resumeAt.toISOString()})`,
+        });
+        return { steps, pausedAt: { resumeAt, resumeActionOrder: action.order } };
+      }
+
+      await runAction(db, action, ctx, depth);
+      await recordAudit(db, {
+        tenantId: ctx.tenantId,
+        actorType: "SYSTEM",
+        actorId: `workflow:${workflow.id}`,
+        action: `workflow.action.${action.actionType}`,
+        objectType: ctx.objectTypeId,
+        recordId: ctx.recordId,
+        after: { config: action.config, scopeConfig: action.scopeConfig },
+      });
+      steps.push({
+        actionId: action.id,
+        actionType: action.actionType,
+        order: action.order,
+        status: "RAN",
+        summary: summarizeStepAction(action.actionType, action.config as Record<string, unknown>),
+      });
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      await recordAudit(db, {
+        tenantId: ctx.tenantId,
+        actorType: "SYSTEM",
+        actorId: `workflow:${workflow.id}`,
+        action: "workflow.action.failed",
+        objectType: ctx.objectTypeId,
+        recordId: ctx.recordId,
+        after: { actionType: action.actionType, error: errorMessage },
+      });
+      steps.push({
+        actionId: action.id,
+        actionType: action.actionType,
+        order: action.order,
+        status: "FAILED",
+        summary: summarizeStepAction(action.actionType, action.config as Record<string, unknown>),
+        errorMessage,
+      });
+    }
+  }
+
+  return { steps };
+}
+
 /**
  * Finds every active workflow matching this event on this object type, and
  * runs each one's actions in order. Called from inside the same transaction
@@ -396,78 +534,15 @@ export async function evaluateTriggers(
   for (const workflow of workflows) {
     if (!matchesTriggerConfig(event, workflow.triggerConfig, ctx)) continue;
 
-    // Collected alongside (not instead of) the recordAudit calls below -
-    // see workflowRunsService.ts's recordWorkflowRun doc comment. Built up
-    // across the whole action loop and written once at the end, so the
-    // run's overall status can be derived from the complete step list.
-    const runSteps: WorkflowRunStepInput[] = [];
-
-    for (const action of workflow.actions) {
-      try {
-        if (!(await actionConditionMatches(db, action, ctx))) {
-          await recordAudit(db, {
-            tenantId: ctx.tenantId,
-            actorType: "SYSTEM",
-            actorId: `workflow:${workflow.id}`,
-            action: "workflow.action.skipped",
-            objectType: ctx.objectTypeId,
-            recordId: ctx.recordId,
-            after: { actionType: action.actionType, condition: action.condition },
-          });
-          runSteps.push({
-            actionId: action.id,
-            actionType: action.actionType,
-            order: action.order,
-            status: "SKIPPED",
-            summary: summarizeSkipReason(action.condition as unknown as FilterCondition),
-          });
-          continue;
-        }
-        await runAction(db, action, ctx, depth);
-        await recordAudit(db, {
-          tenantId: ctx.tenantId,
-          actorType: "SYSTEM",
-          actorId: `workflow:${workflow.id}`,
-          action: `workflow.action.${action.actionType}`,
-          objectType: ctx.objectTypeId,
-          recordId: ctx.recordId,
-          after: { config: action.config, scopeConfig: action.scopeConfig },
-        });
-        runSteps.push({
-          actionId: action.id,
-          actionType: action.actionType,
-          order: action.order,
-          status: "RAN",
-          summary: summarizeStepAction(action.actionType, action.config as Record<string, unknown>),
-        });
-      } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : String(err);
-        await recordAudit(db, {
-          tenantId: ctx.tenantId,
-          actorType: "SYSTEM",
-          actorId: `workflow:${workflow.id}`,
-          action: "workflow.action.failed",
-          objectType: ctx.objectTypeId,
-          recordId: ctx.recordId,
-          after: { actionType: action.actionType, error: errorMessage },
-        });
-        runSteps.push({
-          actionId: action.id,
-          actionType: action.actionType,
-          order: action.order,
-          status: "FAILED",
-          summary: summarizeStepAction(action.actionType, action.config as Record<string, unknown>),
-          errorMessage,
-        });
-      }
-    }
+    const { steps, pausedAt } = await executeActionsFrom(db, workflow, ctx, depth, -1);
 
     await recordWorkflowRun(db, {
       tenantId: ctx.tenantId,
       workflowId: workflow.id,
       objectType: objectType.name,
       recordId: ctx.recordId,
-      steps: runSteps,
+      steps,
+      waitingAt: pausedAt ? { ...pausedAt, resumeDepth: depth } : undefined,
     });
   }
 }

@@ -494,7 +494,7 @@ model WorkflowAction {
   workflowId  String
   workflow    WorkflowDefinition @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   order       Int
-  actionType  String   // update_property | create_record | create_association | send_email | call_webhook | run_code | send_slack_message | send_sms
+  actionType  String   // update_property | create_record | create_association | send_email | call_webhook | run_code | send_slack_message | send_sms | delay
   config      Json     @default("{}")
   scopeConfig Json     @default("{}") // required: which association label / record(s) this targets
   /// Optional if/then gate (added 2026-11-30): {property, operator, value?},
@@ -511,6 +511,10 @@ enum WorkflowRunStatus {
   PARTIAL_FAILURE
   SKIPPED
   FAILED
+  /// Delay action (added 2026-12-07, see docs/ARCHITECTURE.md -> "Workflow
+  /// delay action"): the run stopped partway through its action list and is
+  /// waiting for resumeAt - not a terminal status, finishedAt stays null.
+  WAITING
 }
 
 enum WorkflowRunStepStatus {
@@ -541,11 +545,21 @@ model WorkflowRun {
   status     WorkflowRunStatus
   startedAt  DateTime           @default(now())
   finishedAt DateTime?
+  /// Set only while status = WAITING (added 2026-12-07, see
+  /// docs/ARCHITECTURE.md -> "Workflow delay action") - resumeAt is when the
+  /// poller should pick this run back up, resumeActionOrder is the paused
+  /// delay action's own WorkflowAction.order (resume runs actions with
+  /// order > this), resumeDepth is the trigger-cascade depth to resume with
+  /// (see workflowEngine.ts's MAX_TRIGGER_DEPTH).
+  resumeAt          DateTime?
+  resumeActionOrder Int?
+  resumeDepth       Int?
 
   steps WorkflowRunStep[]
 
   @@index([tenantId, workflowId, startedAt])
   @@index([tenantId, recordId])
+  @@index([tenantId, status, resumeAt])
 }
 
 /// One row per action attempted within a WorkflowRun, in the order it ran.

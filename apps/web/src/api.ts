@@ -894,7 +894,7 @@ export interface WorkflowDto {
   actions: WorkflowActionDto[];
 }
 
-export type WorkflowRunStatus = "SUCCESS" | "PARTIAL_FAILURE" | "SKIPPED" | "FAILED";
+export type WorkflowRunStatus = "SUCCESS" | "PARTIAL_FAILURE" | "SKIPPED" | "FAILED" | "WAITING";
 export type WorkflowRunStepStatus = "RAN" | "SKIPPED" | "FAILED";
 
 export interface WorkflowRunSummaryDto {
@@ -905,6 +905,9 @@ export interface WorkflowRunSummaryDto {
   status: WorkflowRunStatus;
   startedAt: string;
   finishedAt: string | null;
+  // Only meaningful while status is "WAITING" - see "Workflow delay action"
+  // in docs/ARCHITECTURE.md.
+  resumeAt: string | null;
   stepCount: number;
 }
 

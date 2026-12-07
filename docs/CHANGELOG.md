@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-07 - Workflow delay action
+
+The single biggest automation gap identified in this session's HubSpot
+audit: workflows could run a list of actions in sequence but had no way
+to pause and wait before continuing, unlike HubSpot's first-class "Delay"
+action. Added a new `delay` workflow action type (`{ durationHours }`)
+that pauses a workflow run (`WorkflowRun.status = "WAITING"`) and a new
+5-minute background poller (`workflowDelayProcessor.ts`) that resumes runs
+once their delay has elapsed, picking up exactly where the run left off
+(including the trigger-cascade depth guard). Added "Delay" to the
+action-type picker in the workflow builder UI, with a "Waiting" status
+pill and a "resumes in ..." hint in the run history.
+
 ## 2026-12-07 - Cross-record "My Tasks" queue
 
 The single highest-value item requiring a new top-level surface found in

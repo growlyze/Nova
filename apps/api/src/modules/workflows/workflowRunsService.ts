@@ -50,7 +50,7 @@ export function summarizeSkipReason(condition: FilterCondition): string {
   return `Skipped - condition not met (${condition.property} ${condition.operator}${value})`;
 }
 
-function computeRunStatus(steps: WorkflowRunStepInput[]): WorkflowRunStatus {
+function computeRunStatus(steps: { status: WorkflowRunStepStatus }[]): WorkflowRunStatus {
   const ran = steps.filter((s) => s.status === "RAN").length;
   const failed = steps.filter((s) => s.status === "FAILED").length;
   if (failed > 0 && ran > 0) return "PARTIAL_FAILURE";
@@ -59,17 +59,37 @@ function computeRunStatus(steps: WorkflowRunStepInput[]): WorkflowRunStatus {
   return "SKIPPED"; // every step skipped, or the workflow has no actions
 }
 
+/** Where a run paused on a "delay" action - see docs/ARCHITECTURE.md ->
+ * "Workflow delay action". resumeActionOrder is the paused delay action's
+ * own WorkflowAction.order (resuming runs actions with order > this);
+ * resumeDepth is the trigger-cascade depth to resume with (see
+ * workflowEngine.ts's MAX_TRIGGER_DEPTH). */
+export interface WorkflowRunPauseInput {
+  resumeAt: Date;
+  resumeActionOrder: number;
+  resumeDepth: number;
+}
+
 /**
  * Writes one WorkflowRun + its WorkflowRunStep rows, ADDITIVELY alongside
  * (not instead of) the AuditLog rows evaluateTriggers already writes for
  * every action - see docs/ARCHITECTURE.md -> "Workflow execution
- * transparency". Called once per matched workflow, after its whole action
- * loop has finished, so the run's status can be derived from the complete
- * step list in one shot.
+ * transparency". Called once per matched workflow, after its action loop
+ * has either finished or hit a "delay" action (`waitingAt` set) - in the
+ * delay case, status is WAITING, finishedAt stays null, and
+ * workflowDelayProcessor.ts's poller later calls appendWorkflowRunSteps to
+ * continue this same run rather than creating a new one.
  */
 export async function recordWorkflowRun(
   db: TenantDb,
-  params: { tenantId: string; workflowId: string; objectType: string; recordId: string; steps: WorkflowRunStepInput[] },
+  params: {
+    tenantId: string;
+    workflowId: string;
+    objectType: string;
+    recordId: string;
+    steps: WorkflowRunStepInput[];
+    waitingAt?: WorkflowRunPauseInput;
+  },
 ) {
   await db.workflowRun.create({
     data: {
@@ -77,8 +97,11 @@ export async function recordWorkflowRun(
       workflowId: params.workflowId,
       objectType: params.objectType,
       recordId: params.recordId,
-      status: computeRunStatus(params.steps),
-      finishedAt: new Date(),
+      status: params.waitingAt ? "WAITING" : computeRunStatus(params.steps),
+      finishedAt: params.waitingAt ? null : new Date(),
+      resumeAt: params.waitingAt?.resumeAt ?? null,
+      resumeActionOrder: params.waitingAt?.resumeActionOrder ?? null,
+      resumeDepth: params.waitingAt?.resumeDepth ?? null,
       steps: {
         create: params.steps.map((s) => ({
           actionId: s.actionId,
@@ -89,6 +112,58 @@ export async function recordWorkflowRun(
           errorMessage: s.errorMessage,
         })),
       },
+    },
+  });
+}
+
+/**
+ * Continues an already-WAITING run (see recordWorkflowRun above) with the
+ * next batch of executed steps - called only from
+ * workflowDelayProcessor.ts's poller. If `waitingAt` is set again (a second
+ * "delay" action was hit), the run stays WAITING at the new resume point;
+ * otherwise this closes the run out, computing its final status from EVERY
+ * step across both the original run and every resume batch (fetched fresh
+ * from the DB, not just the steps passed here).
+ */
+export async function appendWorkflowRunSteps(
+  db: TenantDb,
+  params: { runId: string; steps: WorkflowRunStepInput[]; waitingAt?: WorkflowRunPauseInput },
+) {
+  if (params.steps.length > 0) {
+    await db.workflowRunStep.createMany({
+      data: params.steps.map((s) => ({
+        runId: params.runId,
+        actionId: s.actionId,
+        actionType: s.actionType,
+        order: s.order,
+        status: s.status,
+        summary: s.summary,
+        errorMessage: s.errorMessage,
+      })),
+    });
+  }
+
+  if (params.waitingAt) {
+    await db.workflowRun.update({
+      where: { id: params.runId },
+      data: {
+        resumeAt: params.waitingAt.resumeAt,
+        resumeActionOrder: params.waitingAt.resumeActionOrder,
+        resumeDepth: params.waitingAt.resumeDepth,
+      },
+    });
+    return;
+  }
+
+  const allSteps = await db.workflowRunStep.findMany({ where: { runId: params.runId }, select: { status: true } });
+  await db.workflowRun.update({
+    where: { id: params.runId },
+    data: {
+      status: computeRunStatus(allSteps),
+      finishedAt: new Date(),
+      resumeAt: null,
+      resumeActionOrder: null,
+      resumeDepth: null,
     },
   });
 }
@@ -138,6 +213,9 @@ export async function listWorkflowRuns(
       status: r.status,
       startedAt: r.startedAt,
       finishedAt: r.finishedAt,
+      // Only meaningful while status is WAITING - see "Workflow delay
+      // action" in docs/ARCHITECTURE.md.
+      resumeAt: r.resumeAt,
       stepCount: r._count.steps,
     })),
     total,
@@ -162,6 +240,7 @@ export async function getWorkflowRun(db: TenantDb, params: { tenantId: string; w
     status: run.status,
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
+    resumeAt: run.resumeAt,
     steps: run.steps.map((s) => ({
       id: s.id,
       actionId: s.actionId,

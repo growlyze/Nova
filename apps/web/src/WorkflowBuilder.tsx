@@ -24,6 +24,7 @@ const ACTION_TYPES = [
   "call_webhook",
   "run_code",
   "send_slack_message",
+  "delay",
 ] as const;
 type ActionType = (typeof ACTION_TYPES)[number];
 
@@ -38,6 +39,11 @@ const ACTION_META: Record<ActionType, { label: string; icon: string; description
     label: "Send a Slack message",
     icon: "\u{1F4AC}",
     description: "Post a message, with {{property}} placeholders filled from this record, to your connected Slack channel.",
+  },
+  delay: {
+    label: "Delay",
+    icon: "\u{23F1}\u{FE0F}",
+    description: "Pause this workflow run for a number of hours before running the next step.",
   },
 };
 
@@ -63,6 +69,8 @@ function describeConfig(actionType: string, config: Record<string, unknown>): st
       return "Run custom code";
     case "send_slack_message":
       return `Slack: "${config.template}"`;
+    case "delay":
+      return `Wait ${config.durationHours}h`;
     default:
       return actionType;
   }
@@ -293,6 +301,7 @@ const RUN_STATUS_META: Record<WorkflowRunStatus, { label: string; pillClass: str
   PARTIAL_FAILURE: { label: "Partial failure", pillClass: "status-pill-3" },
   SKIPPED: { label: "Skipped", pillClass: "status-pill-0" },
   FAILED: { label: "Failed", pillClass: "status-pill-2" },
+  WAITING: { label: "Waiting", pillClass: "status-pill-4" },
 };
 
 const STEP_STATUS_META: Record<WorkflowRunStepStatus, { label: string; pillClass: string }> = {
@@ -399,6 +408,9 @@ function WorkflowHistory({ workflowId }: { workflowId: string }) {
                   </td>
                   <td>
                     <span className={`status-pill ${meta.pillClass}`}>{meta.label}</span>
+                    {run.status === "WAITING" && run.resumeAt && (
+                      <span className="nova-hint"> - resumes {new Date(run.resumeAt).toLocaleString()}</span>
+                    )}
                   </td>
                   <td>{run.stepCount}</td>
                   <td>{timeAgo(run.startedAt)}</td>
@@ -487,7 +499,11 @@ function WorkflowActionCard({
         <div className="workflow-node-body">
           <strong>{meta?.label ?? action.actionType}</strong>
           <p>{describeConfig(action.actionType, action.config)}</p>
-          <span className="nova-hint">{action.scopeConfig.target === "associated" ? `Applies to: associated "${action.scopeConfig.label}"` : "Applies to: this record"}</span>
+          {action.actionType !== "delay" && (
+            <span className="nova-hint">
+              {action.scopeConfig.target === "associated" ? `Applies to: associated "${action.scopeConfig.label}"` : "Applies to: this record"}
+            </span>
+          )}
           {action.condition && (
             <span className="workflow-condition-badge">
               Only if {action.condition.property} {action.condition.operator}
@@ -549,6 +565,7 @@ function ActionEditorPanel({
   const [webhookUrl, setWebhookUrl] = useState(String(existingConfig.url ?? ""));
   const [code, setCode] = useState(String(existingConfig.code ?? ""));
   const [slackTemplate, setSlackTemplate] = useState(String(existingConfig.template ?? ""));
+  const [delayHours, setDelayHours] = useState(String(existingConfig.durationHours ?? ""));
 
   const [useCondition, setUseCondition] = useState(!!existing?.condition);
   const [condProperty, setCondProperty] = useState(existing?.condition?.property ?? "");
@@ -589,6 +606,8 @@ function ActionEditorPanel({
         return { code };
       case "send_slack_message":
         return { template: slackTemplate };
+      case "delay":
+        return { durationHours: Number(delayHours) };
     }
   }
 
@@ -609,6 +628,8 @@ function ActionEditorPanel({
         return !!code.trim();
       case "send_slack_message":
         return !!slackTemplate.trim();
+      case "delay":
+        return Number(delayHours) > 0;
     }
   }
 
@@ -763,15 +784,39 @@ function ActionEditorPanel({
         </div>
       )}
 
-      <label className="workflow-scope-label">
-        Applies to
-        <select value={scopeTarget} onChange={(e) => setScopeTarget(e.target.value as "self" | "associated")}>
-          <option value="self">This record</option>
-          <option value="associated">An associated record</option>
-        </select>
-      </label>
-      {scopeTarget === "associated" && (
-        <input placeholder="Association label (e.g. employer)" value={scopeLabel} onChange={(e) => setScopeLabel(e.target.value)} />
+      {pickedType === "delay" && (
+        <div>
+          <p className="nova-hint">
+            Pauses this run here - every step after this one waits until the delay has passed, even across a server restart.
+          </p>
+          <label className="workflow-scope-label">
+            Wait
+            <input
+              type="number"
+              min={1}
+              step="any"
+              placeholder="hours"
+              value={delayHours}
+              onChange={(e) => setDelayHours(e.target.value)}
+            />
+            hours
+          </label>
+        </div>
+      )}
+
+      {pickedType !== "delay" && (
+        <>
+          <label className="workflow-scope-label">
+            Applies to
+            <select value={scopeTarget} onChange={(e) => setScopeTarget(e.target.value as "self" | "associated")}>
+              <option value="self">This record</option>
+              <option value="associated">An associated record</option>
+            </select>
+          </label>
+          {scopeTarget === "associated" && (
+            <input placeholder="Association label (e.g. employer)" value={scopeLabel} onChange={(e) => setScopeLabel(e.target.value)} />
+          )}
+        </>
       )}
 
       <label className="workflow-condition-toggle">

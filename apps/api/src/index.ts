@@ -4,6 +4,7 @@ import { processAllDueEmailSequences } from "./modules/email/sequencesService.js
 import { processPendingWebhookDeliveries } from "./modules/webhooks/webhookDelivery.js";
 import { processSlaRules } from "./modules/sla/slaService.js";
 import { processAllDueSocialPosts } from "./modules/social/socialPostsService.js";
+import { processAllDueWorkflowDelays } from "./modules/workflows/workflowDelayProcessor.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
 import { backfillDefaultTicketPipelines } from "./modules/helpdesk/helpDeskService.js";
 
@@ -52,3 +53,11 @@ const SOCIAL_POST_POLL_INTERVAL_MS = 60_000;
 setInterval(() => {
   processAllDueSocialPosts().catch((err) => app.log.error({ err }, "social post processing failed"));
 }, SOCIAL_POST_POLL_INTERVAL_MS);
+
+// Same slower reasoning as the SLA poller above - a workflow "delay" action
+// is measured in hours, not seconds, so a 5-minute check is responsive
+// enough. See docs/ARCHITECTURE.md -> "Workflow delay action".
+const WORKFLOW_DELAY_POLL_INTERVAL_MS = 300_000;
+setInterval(() => {
+  processAllDueWorkflowDelays().catch((err) => app.log.error({ err }, "workflow delay processing failed"));
+}, WORKFLOW_DELAY_POLL_INTERVAL_MS);

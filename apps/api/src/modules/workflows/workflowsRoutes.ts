@@ -46,6 +46,8 @@ const AddActionBody = z.object({
     "call_webhook",
     "run_code",
     "send_slack_message",
+    "send_sms",
+    "delay",
   ]),
   config: z.unknown(),
   scopeConfig: ScopeConfig,

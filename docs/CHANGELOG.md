@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-07 - Deal-rot staleness badge
+
+A cheap, differentiating feature flagged in this session's HubSpot audit:
+HubSpot doesn't surface "this deal has gone quiet" well natively. New
+bulk `getLastActivityTimestamps` (one `groupBy` query per activity source
+- AuditLog/Note/CallActivity/SmsMessage/EmailSendLog - instead of N full
+timeline fetches), exposed via `POST /records/last-activity`. The Pipeline
+Board now shows a "⚠ Nd inactive" badge (amber at 7+ days, red at 14+)
+on any card with no real activity, skipped on closed-won/closed-lost
+cards. Generic - not nested under an object type, so the same lookup
+works for any pipelined object type, not just Deal.
+
 ## 2026-12-07 - Workflow delay action
 
 The single biggest automation gap identified in this session's HubSpot

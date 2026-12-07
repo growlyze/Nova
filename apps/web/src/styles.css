@@ -212,6 +212,21 @@ th {
   color: var(--color-text-muted);
 }
 
+/* Deal-rot staleness badge (added 2026-12-07) - same traffic-light
+   reasoning as .sla-pill above: amber/red are real semantic states here
+   ("is this deal going stale"), not an arbitrary tenant picklist value. */
+.staleness-badge {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.staleness-badge-amber { background: var(--color-warning-bg); color: #8a6d1a; }
+.staleness-badge-red { background: var(--color-danger-bg); color: var(--color-danger); }
+
 .pipeline-report {
   color: var(--color-text-muted);
   margin: 0.25rem 0 0.75rem;

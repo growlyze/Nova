@@ -8,6 +8,18 @@ const DEFAULT_STAGES: Array<{ name: string; isClosedWon?: boolean; isClosedLost?
   { name: "Lost", isClosedLost: true },
 ];
 
+// Deal-rot staleness badge thresholds (added 2026-12-07, see
+// docs/ARCHITECTURE.md -> "Deal-rot staleness badge") - a card with no
+// real activity in this many days gets a badge, amber first then red.
+// Open-ended HubSpot customer pain point this app can show for free since
+// getLastActivityTimestamps/getRecordTimeline already exist.
+const STALE_AMBER_DAYS = 7;
+const STALE_RED_DAYS = 14;
+
+function daysSince(date: Date): number {
+  return Math.floor((Date.now() - date.getTime()) / 86_400_000);
+}
+
 export function PipelineBoard() {
   const [pipeline, setPipeline] = useState<PipelineDto | null>(null);
   const [deals, setDeals] = useState<CrmRecordDto[]>([]);
@@ -17,6 +29,9 @@ export function PipelineBoard() {
   const [dealName, setDealName] = useState("");
   const [dealAmount, setDealAmount] = useState("");
   const [draggingDealId, setDraggingDealId] = useState<string | null>(null);
+  // recordId -> last activity, or null if there's genuinely none yet (not
+  // "not loaded" - that's represented by the key being absent).
+  const [lastActivity, setLastActivity] = useState<Record<string, string | null>>({});
 
   async function load() {
     try {
@@ -30,6 +45,16 @@ export function PipelineBoard() {
         // Non-fatal if this fails (e.g. "amount" isn't numeric on every
         // deal yet) - the board itself doesn't depend on it.
         api.getPipelineReport(current.id).then(setReport).catch(() => setReport(null));
+      }
+      if (records.length > 0) {
+        // Non-fatal, same reasoning as the pipeline report above - the
+        // staleness badge is a bonus, not something the board depends on.
+        api
+          .getLastActivityTimestamps(records.map((d) => d.id))
+          .then(setLastActivity)
+          .catch(() => setLastActivity({}));
+      } else {
+        setLastActivity({});
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load pipeline");
@@ -144,6 +169,7 @@ export function PipelineBoard() {
                   >
                     <strong>{String(deal.properties.name ?? "Untitled")}</strong>
                     {deal.properties.amount != null && <div>${String(deal.properties.amount)}</div>}
+                    {!stage.isClosedWon && !stage.isClosedLost && <StalenessBadge deal={deal} lastActivity={lastActivity} />}
                     <select value={stage.id} onChange={(e) => moveDeal(deal.id, e.target.value)}>
                       {pipeline.stages.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -158,5 +184,29 @@ export function PipelineBoard() {
         })}
       </div>
     </section>
+  );
+}
+
+/**
+ * HubSpot doesn't surface this well natively - a glance-able "this deal has
+ * gone quiet" signal right on the board, reusing getLastActivityTimestamps
+ * (added 2026-12-07, see docs/ARCHITECTURE.md -> "Deal-rot staleness
+ * badge"). Falls back to the record's own `createdAt` when there's no
+ * logged activity at all yet (a brand-new deal with zero notes/calls/
+ * emails) rather than treating "no data" as "infinitely stale".
+ */
+function StalenessBadge({ deal, lastActivity }: { deal: CrmRecordDto; lastActivity: Record<string, string | null> }) {
+  // Key absent entirely = still loading (or the fetch failed) - say nothing
+  // rather than guess. Key present but null = loaded, genuinely no activity.
+  if (!(deal.id in lastActivity)) return null;
+  const raw = lastActivity[deal.id];
+  const anchor = raw ? new Date(raw) : new Date(deal.createdAt);
+  const days = daysSince(anchor);
+  if (days < STALE_AMBER_DAYS) return null;
+  const level = days >= STALE_RED_DAYS ? "red" : "amber";
+  return (
+    <span className={`staleness-badge staleness-badge-${level}`} title={`No activity in ${days} days`}>
+      ⚠ {days}d inactive
+    </span>
   );
 }

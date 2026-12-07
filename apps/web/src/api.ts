@@ -1278,6 +1278,11 @@ export const api = {
     request<AssociationDto[]>(`/records/${objectType}/${recordId}/associations`),
   getRecordTimeline: (objectType: string, recordId: string) =>
     request<TimelineEntryDto[]>(`/records/${objectType}/${recordId}/timeline`),
+  // Bulk version for views with many cards at once (e.g. the Pipeline
+  // Board's staleness badge) - see "Deal-rot staleness badge" in
+  // docs/ARCHITECTURE.md. Values are ISO strings or null (no activity yet).
+  getLastActivityTimestamps: (recordIds: string[]) =>
+    request<Record<string, string | null>>("/records/last-activity", { method: "POST", body: JSON.stringify({ recordIds }) }),
   // Response shape varies by input.type (a Note, a CallActivity, or a new
   // CrmRecordDto for task/meeting) - callers only need to know it succeeded,
   // then refresh the timeline/associations they already have loaded.

@@ -3388,6 +3388,38 @@ Not done this pass: delaying "until a specific day/time" (HubSpot also
 offers this alongside a plain duration) - noted here as a followup, since
 `durationHours` alone already closes the main gap this audit flagged.
 
+## Deal-rot staleness badge (added 2026-12-07)
+
+A genuinely differentiating, cheap feature flagged in this session's
+HubSpot core-CRM-objects audit: flag deal cards with no real activity in
+N days directly on the Pipeline Board - something HubSpot doesn't surface
+well natively. `getRecordTimeline` already existed but is too expensive
+to call once per card (it aggregates 7 sources per record) for a board
+with many cards at once.
+
+`trackingService.ts`'s new `getLastActivityTimestamps(db, tenantId,
+recordIds)` is the bulk counterpart: one `groupBy({by: ["recordId"], _max:
+{createdAt: true}})` query per source table (AuditLog, Note, CallActivity,
+SmsMessage, EmailSendLog - everything with a direct `recordId` column),
+run in parallel, then the max across all five is taken per record
+client-side. Deliberately narrower than `getRecordTimeline`'s full feed:
+omits TrackingEvent/DocumentView/VideoView, which are keyed indirectly
+through a visitor/share relation rather than a direct `recordId` column
+(a `groupBy` can't join), and are a weak staleness signal for a Deal
+anyway (a contact's own page views, not the deal's). Exposed via `POST
+/records/last-activity` (not nested under an object type - the lookup has
+no notion of one, so the same endpoint and function work for Ticket's own
+pipeline or any other pipelined object type with zero per-object-type
+branching, even though Deal's Pipeline Board is the only caller today).
+
+`PipelineBoard.tsx` fetches this in bulk right after loading the board's
+deals, then renders a `StalenessBadge` ("⚠ Nd inactive") on any card past
+7 days with zero activity (amber), or 14+ days (red) - skipped entirely
+on cards in a closed-won/closed-lost stage, since a deal that's already
+done isn't "rotting". Falls back to the record's own `createdAt` when
+there's no logged activity at all yet, rather than treating "no data" as
+infinitely stale.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -4,7 +4,8 @@ import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { getRecord } from "../records/recordsService.js";
-import { getRecordTimeline, identifyVisitor, recordTrackingEvent } from "./trackingService.js";
+import { createRecord } from "../records/recordsService.js";
+import { getLastActivityTimestamps, getRecordTimeline, identifyVisitor, recordTrackingEvent } from "./trackingService.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -82,6 +83,101 @@ describe.skipIf(!dbAvailable)("website visitor tracking", () => {
       const identifiedSecond = await identifyVisitor(db, { tenantId, visitorToken: secondToken, email: "shared@example.com" });
 
       expect(identifiedSecond.recordId).toBe(identifiedFirst.recordId);
+    });
+  });
+});
+
+describe.skipIf(!dbAvailable)("getLastActivityTimestamps", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("returns the most recent activity across notes/calls/sms/email/audit per record, falling back to the creation audit entry when there's no other activity", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const dealType = await getObjectTypeByName(db, tenantId, "deal");
+
+      const withNote = await createRecord(db, {
+        tenantId,
+        objectTypeId: dealType.id,
+        properties: { name: "Has a note" },
+        actorType: "USER",
+        actorId: "u1",
+      });
+      const withCall = await createRecord(db, {
+        tenantId,
+        objectTypeId: dealType.id,
+        properties: { name: "Has a call" },
+        actorType: "USER",
+        actorId: "u1",
+      });
+      const withNothing = await createRecord(db, {
+        tenantId,
+        objectTypeId: dealType.id,
+        properties: { name: "Nothing yet" },
+        actorType: "USER",
+        actorId: "u1",
+      });
+
+      // createRecord() itself writes a real-time "record.create" AuditLog
+      // entry for each record above, so every timestamp below must be
+      // anchored forward from here to be unambiguously newer than that.
+      const afterSetup = new Date();
+
+      const noteTime = new Date(afterSetup.getTime() + 1000);
+      await db.note.create({
+        data: { tenantId, recordId: withNote.id, body: "A note", authorType: "USER", authorId: "u1", createdAt: noteTime },
+      });
+
+      const olderCallTime = new Date(afterSetup.getTime() + 2000);
+      const newerCallTime = new Date(afterSetup.getTime() + 5000);
+      // Insert the chronologically newer call first, to prove the result
+      // reflects actual activity time, not insertion order.
+      await db.callActivity.create({
+        data: {
+          tenantId,
+          recordId: withCall.id,
+          direction: "OUTBOUND",
+          fromNumber: "+15550000001",
+          toNumber: "+15550000002",
+          status: "COMPLETED",
+          createdBy: "u1",
+          createdAt: newerCallTime,
+        },
+      });
+      await db.callActivity.create({
+        data: {
+          tenantId,
+          recordId: withCall.id,
+          direction: "OUTBOUND",
+          fromNumber: "+15550000001",
+          toNumber: "+15550000002",
+          status: "COMPLETED",
+          createdBy: "u1",
+          createdAt: olderCallTime,
+        },
+      });
+
+      const result = await getLastActivityTimestamps(db, tenantId, [withNote.id, withCall.id, withNothing.id]);
+
+      expect(result[withNote.id]?.getTime()).toBe(noteTime.getTime());
+      // Picks the NEWER of the two calls, not the first/last inserted.
+      expect(result[withCall.id]?.getTime()).toBe(newerCallTime.getTime());
+      // No notes/calls/sms/email of its own - falls back to its own
+      // "record.create" audit entry rather than null, since that entry
+      // genuinely is the most recent (only) activity on this record.
+      expect(result[withNothing.id]).not.toBeNull();
+      expect(result[withNothing.id]!.getTime()).toBeLessThan(noteTime.getTime());
+    });
+  });
+
+  it("returns an empty object for an empty input list, without querying anything", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, async (db) => {
+      expect(await getLastActivityTimestamps(db, tenantId, [])).toEqual({});
     });
   });
 });

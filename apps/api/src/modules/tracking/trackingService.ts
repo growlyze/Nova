@@ -302,6 +302,57 @@ export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId
   return entries.slice(0, take);
 }
 
+/**
+ * Bulk "when did each of these records last have real activity" lookup
+ * (added 2026-12-07, see docs/ARCHITECTURE.md -> "Deal-rot staleness
+ * badge") - the batch version of the single-record `getRecordTimeline`
+ * above, for views that need a staleness signal across many records at
+ * once (a pipeline board) without N full per-record timeline fetches.
+ * Fully generic: takes a bare list of record ids, with no notion of
+ * object type anywhere, so the same lookup works for Deal, Ticket, or any
+ * other pipelined object type.
+ *
+ * Deliberately a narrower set of sources than getRecordTimeline's full
+ * feed - AuditLog, Note, CallActivity, SmsMessage, EmailSendLog. These
+ * cover record creation, every property edit, and every real human
+ * touchpoint (notes/calls/texts/emails). Omits the website-tracking/
+ * document/video-view sources (TrackingEvent, DocumentView, VideoView):
+ * those are keyed indirectly through a visitor/share relation rather than
+ * a direct `recordId` column, which would need a join per source instead
+ * of a flat `groupBy`, and are a weak staleness signal for a Deal/Ticket
+ * in the first place (a contact's own page views, not the deal's).
+ */
+export async function getLastActivityTimestamps(
+  db: TenantDb,
+  tenantId: string,
+  recordIds: string[],
+): Promise<Record<string, Date | null>> {
+  const result: Record<string, Date | null> = {};
+  for (const id of recordIds) result[id] = null;
+  if (recordIds.length === 0) return result;
+
+  const where = { tenantId, recordId: { in: recordIds } };
+  const [auditMax, noteMax, callMax, smsMax, emailMax] = await Promise.all([
+    db.auditLog.groupBy({ by: ["recordId"], where, _max: { createdAt: true } }),
+    db.note.groupBy({ by: ["recordId"], where, _max: { createdAt: true } }),
+    db.callActivity.groupBy({ by: ["recordId"], where, _max: { createdAt: true } }),
+    db.smsMessage.groupBy({ by: ["recordId"], where, _max: { createdAt: true } }),
+    db.emailSendLog.groupBy({ by: ["recordId"], where, _max: { createdAt: true } }),
+  ]);
+
+  for (const group of [auditMax, noteMax, callMax, smsMax, emailMax]) {
+    for (const row of group) {
+      const recordId = row.recordId;
+      const max = row._max.createdAt;
+      if (!recordId || !max) continue;
+      const current = result[recordId];
+      if (!current || max > current) result[recordId] = max;
+    }
+  }
+
+  return result;
+}
+
 /** For the public ingest routes only - no session exists yet, tenant
  * scoping starts from the slug, same pattern as publicPagesRoutes.ts and
  * publicLeadFormRoutes.ts. */

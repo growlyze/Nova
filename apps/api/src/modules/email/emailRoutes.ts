@@ -2,6 +2,10 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
+import { requireObjectAction } from "../../lib/roles.js";
+import { resolveRecordViewer } from "../../lib/recordViewer.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { getRecord } from "../records/recordsService.js";
 import { sendEmail } from "./emailSender.js";
 import { listSuppressions, removeSuppression } from "./suppressionService.js";
 import {
@@ -41,6 +45,36 @@ export async function emailRoutes(app: FastifyInstance) {
     });
     if (!result.ok) return reply.code(502).send({ error: result.error });
     return { ok: true };
+  });
+
+  // One-off "send email from this record" (added 2026-12-07, see
+  // docs/ARCHITECTURE.md -> "One-off email composer") - HubSpot's record
+  // pages have this as a first-class action; before this, emailSender.ts
+  // was only ever reached through an EmailSequence step. No new send-path
+  // code here: this calls the exact same sendEmail() a sequence step
+  // calls, just with `recordId` set and no `sequenceId` - sendEmail already
+  // supported a record-scoped, sequence-less send, so this route is the
+  // only thing that was actually missing. Same nested auth/visibility shape
+  // as smsRoutes.ts's record-scoped POST.
+  app.post("/records/:objectTypeName/:id/emails", async (req, reply) => {
+    const session = requireSession(req);
+    const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
+    const input = SendEmailBody.parse(req.body);
+    const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+
+    const result = await withTenant(session.tenantId, async (db) => {
+      const viewer = await resolveRecordViewer(db, session);
+      await getRecord(db, session.tenantId, id, viewer); // visibility-gated, throws 404 if not visible
+      try {
+        await sendEmail(db, { tenantId: session.tenantId, recordId: id, ...input });
+        return { ok: true as const };
+      } catch (err) {
+        return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
+      }
+    });
+    if (!result.ok) return reply.code(502).send({ error: result.error });
+    return reply.code(201).send({ ok: true });
   });
 
   app.get("/email-suppressions", async (req) => {

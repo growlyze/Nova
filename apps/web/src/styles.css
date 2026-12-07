@@ -878,6 +878,28 @@ button.hub-nav-tab:hover {
   resize: vertical;
 }
 
+/* One-off email composer (added 2026-12-07) - same expand/collapse shape
+   as .engagement-composer above, its own section since it has its own
+   "to address" + subject fields an engagement log doesn't. */
+.email-composer {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.email-composer-form {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.email-composer-form textarea {
+  width: 100%;
+  min-height: 6rem;
+  resize: vertical;
+}
+
 /* Two-way SMS (added 2026-12-05) - a chat-style thread, its own section
    above EngagementComposer since sending a text is a live action, not a
    manual log. */

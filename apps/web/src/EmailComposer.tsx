@@ -1,0 +1,126 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { api, type CrmRecordDto } from "./api.js";
+
+/**
+ * One-off "send email from this record" (added 2026-12-07, see
+ * docs/ARCHITECTURE.md -> "One-off email composer") - HubSpot's record
+ * pages have this as a first-class action next to Notes/Calls/Tasks/
+ * Meetings; before this, every send in this app went through an
+ * EmailSequence step. Same collapsed-until-clicked shape as
+ * EngagementComposer.tsx (mounted right beside it), not the live polling
+ * thread shape SmsThread.tsx uses - this is a one-way send with no
+ * reply-threading (a separate, larger, deliberately out-of-scope item), so
+ * there is nothing to poll for. Past sends (one-off or sequence-driven,
+ * indistinguishable here - both just write EmailSendLog rows with the same
+ * `recordId`) show up in the existing RecordTimeline's "Emails" filter tab
+ * rather than being re-listed here a second time.
+ *
+ * Generic across every object type - `defaultToAddress` is only a prefill
+ * from the record's own "email" property when it has one (not every object
+ * type does, e.g. Company/Deal), always editable.
+ */
+export function EmailComposer({
+  objectType,
+  recordId,
+  defaultToAddress,
+  onSent,
+}: {
+  objectType: string;
+  recordId: string;
+  defaultToAddress: string;
+  onSent: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [toAddress, setToAddress] = useState(defaultToAddress);
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [cannedReplies, setCannedReplies] = useState<CrmRecordDto[]>([]);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setToAddress(defaultToAddress);
+  }, [defaultToAddress]);
+
+  function toggle() {
+    setOpen((current) => !current);
+    setError(null);
+    setNotice(null);
+  }
+
+  useEffect(() => {
+    if (!open || cannedReplies.length > 0) return;
+    api
+      .listRecords("canned_reply")
+      .then(setCannedReplies)
+      .catch(() => {}); // snippet prefill is a convenience, not essential - fail silently
+  }, [open, cannedReplies.length]);
+
+  function insertSnippet(cannedReplyId: string) {
+    const reply = cannedReplies.find((r) => r.id === cannedReplyId);
+    if (!reply) return;
+    if (!subject && reply.primaryLabel) setSubject(reply.primaryLabel);
+    setBody(String(reply.properties.body ?? ""));
+  }
+
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    setSending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.sendRecordEmail(objectType, recordId, { toAddress, subject, body });
+      setSubject("");
+      setBody("");
+      setNotice("Email sent.");
+      setOpen(false);
+      onSent();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send email");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="email-composer">
+      <div className="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={open} className={open ? "active" : ""} onClick={toggle}>
+          Email
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {!open && notice && <p className="nova-hint">{notice}</p>}
+
+      {open && (
+        <form className="email-composer-form" onSubmit={send}>
+          <input
+            type="email"
+            placeholder="To address"
+            value={toAddress}
+            onChange={(e) => setToAddress(e.target.value)}
+            required
+          />
+          <input placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+          {cannedReplies.length > 0 && (
+            <select defaultValue="" onChange={(e) => insertSnippet(e.target.value)}>
+              <option value="" disabled>
+                Insert snippet...
+              </option>
+              {cannedReplies.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.primaryLabel ?? "Untitled"}
+                </option>
+              ))}
+            </select>
+          )}
+          <textarea placeholder="Write an email..." value={body} onChange={(e) => setBody(e.target.value)} required />
+          <button type="submit" disabled={sending || !toAddress.trim() || !subject.trim() || !body.trim()}>
+            Send email
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

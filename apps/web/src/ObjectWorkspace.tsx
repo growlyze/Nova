@@ -18,6 +18,7 @@ import {
 import { useObjectTypes } from "./objectTypesContext.js";
 import { RecordTimeline } from "./RecordTimeline.js";
 import { EngagementComposer } from "./EngagementComposer.js";
+import { EmailComposer } from "./EmailComposer.js";
 import { SmsThread } from "./SmsThread.js";
 import { SlaCountdown } from "./SlaCountdown.js";
 
@@ -1049,6 +1050,13 @@ function RecordDetail({
         objectType={objectType.name}
         recordId={recordId}
         defaultToNumber={typeof record?.properties.phone === "string" ? record.properties.phone : ""}
+        onSent={() => setTimelineRefreshKey((k) => k + 1)}
+      />
+
+      <EmailComposer
+        objectType={objectType.name}
+        recordId={recordId}
+        defaultToAddress={typeof record?.properties.email === "string" ? record.properties.email : ""}
         onSent={() => setTimelineRefreshKey((k) => k + 1)}
       />
 

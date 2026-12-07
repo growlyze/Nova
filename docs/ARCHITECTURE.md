@@ -1784,10 +1784,11 @@ anything into it.
 
 `EngagementComposer.tsx`, rendered above `RecordTimeline` in
 `ObjectWorkspace.tsx`'s `RecordDetail`, closes that gap with a Note / Call /
-Task / Meeting button row (Email is deliberately left out of this pass - a
-one-off "send one email to this record" composer needs real send
-infrastructure beyond what `emailSender.ts` offers today, which only sends
-as part of an `EmailSequence` step; a fast-follow, not bundled here).
+Task / Meeting button row (Email was deliberately left out of this pass - a
+one-off "send one email to this record" composer needed real send
+infrastructure beyond what `emailSender.ts` offered at the time, which only
+sent as part of an `EmailSequence` step; that fast-follow shipped
+2026-12-07, see "One-off email composer" below).
 Genuinely new, and entirely generic (zero `objectType.name === ...`
 branching anywhere in this feature - it works identically whether you're on
 a contact, a deal, or a custom object):
@@ -3131,6 +3132,51 @@ fetched only when expanded (not eagerly for every property on load).
 Actor labels resolve `ActorType.USER` to the user's current name (or
 "Unknown user" if since deleted), `AI`/an `ai:`-prefixed actor id to "AI
 Assistant", and `SYSTEM`/`"system"` to "System".
+
+## One-off email composer (added 2026-12-07)
+
+The biggest engagement-channel gap found in this session's HubSpot audit:
+HubSpot's record pages have "send an email" as a first-class action next
+to Notes/Calls/Tasks/Meetings; before this, `emailSender.ts`'s
+`sendEmail()` was only ever reached through an `EmailSequence` step (see
+the note on `EngagementComposer.tsx` above, which left Email out of its
+pass for exactly this reason).
+
+Turned out `sendEmail()` already accepted an optional `recordId` with no
+`sequenceId` required - it was written generically enough from the start
+to support a sequence-less, record-scoped send. The only thing missing
+was a route to reach it that way: `POST /records/:objectTypeName/:id/emails`
+in `emailRoutes.ts`, same nested auth/visibility shape (object-level
+`edit` permission, then `getRecord`'s own visibility check) as
+`smsRoutes.ts`'s record-scoped POST. No send-path code was duplicated -
+this calls the exact same function a sequence step calls, just with
+different arguments, so a one-off send gets the identical suppression
+check, unsubscribe footer, and open/click tracking a sequence email gets.
+
+`EmailComposer.tsx` (new) renders beside `EngagementComposer.tsx` in
+`ObjectWorkspace.tsx`'s `RecordDetail` - same collapsed-until-clicked
+shape as that component, not `SmsThread.tsx`'s live-polling thread shape,
+since this is a one-way send with no reply-threading (inbound email/a
+Conversations-style inbox is a separate, larger, deliberately
+out-of-scope item - flagged "large - new top-level surface" in this
+session's audit). Deliberately does NOT re-list past sends inside the
+composer itself: a one-off send and a sequence send both just write an
+`EmailSendLog` row with the same `recordId`, and `RecordTimeline.tsx`'s
+"Emails" filter tab (shipped earlier this session) already shows exactly
+that, generically, for every object type - duplicating a list here would
+mean two places showing the same data. `defaultToAddress` prefills from
+the record's own `email` property when it has one (not every object type
+does, e.g. Company/Deal), always editable. Reuses the existing generic
+`canned_reply` object type (the same one `HelpDesk.tsx`'s ticket-reply
+composer already prefills from) as an "Insert snippet" dropdown - a
+small, already-paid-for win, not new infrastructure.
+
+New integration test (`emailRecordSend.integration.test.ts`): sends with
+`recordId` set and no `sequenceId`, confirms the resulting
+`EmailSendLog` row has `sequenceId: null`, and confirms it surfaces in
+that record's `getRecordTimeline()` output with `kind: "email"` -
+verifying explicitly, not just by assumption, that one-off and
+sequence-driven sends share the same timeline path.
 
 ## Ticket SLA countdown (added 2026-12-07)
 

@@ -1283,6 +1283,8 @@ export const api = {
   listSms: (objectType: string, recordId: string) => request<SmsMessageDto[]>(`/records/${objectType}/${recordId}/sms`),
   sendSms: (objectType: string, recordId: string, input: { toNumber: string; body: string }) =>
     request<SmsMessageDto>(`/records/${objectType}/${recordId}/sms`, { method: "POST", body: JSON.stringify(input) }),
+  sendRecordEmail: (objectType: string, recordId: string, input: { toAddress: string; subject: string; body: string }) =>
+    request<{ ok: true }>(`/records/${objectType}/${recordId}/emails`, { method: "POST", body: JSON.stringify(input) }),
   getPropertyHistory: (objectType: string, recordId: string, propertyName: string) =>
     request<PropertyHistoryDto>(`/records/${objectType}/${recordId}/property-history/${propertyName}`),
   getTrackingSnippet: () => request<TrackingSnippetDto>("/tracking/snippet"),

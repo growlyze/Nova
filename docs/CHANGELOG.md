@@ -2,6 +2,29 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-07 - One-off email composer
+
+HubSpot's record pages have "send an email" as a first-class action;
+`emailSender.ts`'s `sendEmail()` was previously only reachable through an
+`EmailSequence` step.
+
+- `sendEmail()` already supported a record-scoped send with no
+  `sequenceId` - the only gap was a route to reach it that way. New
+  `POST /records/:objectTypeName/:id/emails` in `emailRoutes.ts`, same
+  nested auth/visibility shape as the existing record-scoped SMS route.
+  No send-path code duplicated - calls the identical function a sequence
+  step calls.
+- `EmailComposer.tsx` (new): a collapsed-until-clicked composer beside
+  `EngagementComposer.tsx`, prefilling "to" from the record's own `email`
+  property when present, with an "Insert snippet" dropdown reusing the
+  existing generic `canned_reply` object type. Past sends (one-off or
+  sequence-driven) show up in `RecordTimeline.tsx`'s existing "Emails"
+  filter tab, not re-listed a second time here.
+- New integration test confirms a sequence-less send is logged with
+  `sequenceId: null` and surfaces in the record's timeline with
+  `kind: "email"`.
+- See docs/ARCHITECTURE.md -> "One-off email composer".
+
 ## 2026-12-07 - Ticket SLA countdown
 
 HubSpot's Service Hub shows a live first-response/time-to-close SLA clock

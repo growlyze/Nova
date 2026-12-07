@@ -21,6 +21,7 @@ import { EngagementComposer } from "./EngagementComposer.js";
 import { EmailComposer } from "./EmailComposer.js";
 import { SmsThread } from "./SmsThread.js";
 import { SlaCountdown } from "./SlaCountdown.js";
+import { CampaignAssets } from "./CampaignAssets.js";
 
 const PAGE_SIZE = 50;
 
@@ -1068,6 +1069,7 @@ function RecordDetail({
           setTimelineRefreshKey((k) => k + 1);
         }}
       />
+      <CampaignAssets objectType={objectType.name} recordId={recordId} />
       <RecordTimeline objectType={objectType.name} recordId={recordId} refreshKey={timelineRefreshKey} />
     </section>
   );

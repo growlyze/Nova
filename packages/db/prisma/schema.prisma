@@ -734,6 +734,10 @@ model LandingPage {
   // ids. See pagesService.ts's resolveThemeVars for how this is validated
   // at render time - this column itself is not the trust boundary.
   customThemeId String?
+  // Same "no typed FK target" convention as customThemeId above - see
+  // SocialPost.campaignId's comment for why this is a plain string id
+  // rather than a Prisma relation (added 2026-12-07).
+  campaignId String?
   blocks    Json              @default("[]") // ordered array of {type, ...props}
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
@@ -743,6 +747,7 @@ model LandingPage {
   abTestVariantB  PageAbTest[] @relation("AbTestVariantB")
 
   @@unique([tenantId, slug])
+  @@index([tenantId, campaignId])
 }
 
 /// On-page analytics - one row per page view (and separately, per
@@ -947,6 +952,16 @@ model SocialPost {
   createdBy      String
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  // Which "campaign" CrmRecord this post was attached to from the
+  // campaign's own "assets" picker (added 2026-12-07, see
+  // docs/ARCHITECTURE.md -> "Campaign lifecycle + unified assets view").
+  // Plain string id, not a Prisma relation - same "no typed FK target"
+  // convention as LandingPage.customThemeId below, since none of this
+  // app's marketing asset models are CrmRecord-backed and so can't use the
+  // generic Association model the way Contact/Company/Deal/Ticket do.
+  campaignId     String?
+
+  @@index([tenantId, campaignId])
 }
 
 /// Same credential-boundary scaffold, for calling - needs a real Twilio
@@ -1577,8 +1592,11 @@ model BlogPost {
   publishedAt DateTime?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
+  // See SocialPost.campaignId's comment (added 2026-12-07).
+  campaignId  String?
 
   @@unique([tenantId, slug])
+  @@index([tenantId, campaignId])
 }
 
 /// Embeddable lead-capture form - a public, unauthenticated page
@@ -1598,8 +1616,12 @@ model LeadForm {
   successMessage  String   @default("Thanks - we'll be in touch soon.")
   createdBy       String
   createdAt       DateTime @default(now())
+  // See SocialPost.campaignId's comment (added 2026-12-07).
+  campaignId      String?
 
   views LeadFormView[]
+
+  @@index([tenantId, campaignId])
 }
 
 /// One row per view/submission of a LeadForm's embedded iframe - same
@@ -1831,4 +1853,8 @@ model EmailBlast {
   sentAt         DateTime?
   recipientCount Int?
   createdAt      DateTime  @default(now())
+  // See SocialPost.campaignId's comment (added 2026-12-07).
+  campaignId     String?
+
+  @@index([tenantId, campaignId])
 }

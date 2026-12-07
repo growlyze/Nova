@@ -605,6 +605,23 @@ export interface SlaStatusDto {
   actionApplied: boolean;
 }
 
+export const CAMPAIGN_ASSET_KINDS = ["email_blast", "landing_page", "blog_post", "lead_form", "social_post"] as const;
+export type CampaignAssetType = (typeof CAMPAIGN_ASSET_KINDS)[number];
+
+export interface CampaignAssetDto {
+  assetType: CampaignAssetType;
+  id: string;
+  label: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface AttachableAssetDto {
+  id: string;
+  label: string;
+  campaignId: string | null;
+}
+
 export interface TicketAssignmentRuleDto {
   id: string;
   name: string;
@@ -1118,6 +1135,14 @@ export const api = {
   deleteSlaRule: (ruleId: string) => request<void>(`/sla-rules/${ruleId}`, { method: "DELETE" }),
   getSlaStatus: (objectType: string, recordId: string) =>
     request<SlaStatusDto[]>(`/records/${objectType}/${recordId}/sla-status`),
+  getCampaignAssets: (objectType: string, recordId: string) =>
+    request<CampaignAssetDto[]>(`/records/${objectType}/${recordId}/campaign-assets`),
+  attachCampaignAsset: (objectType: string, recordId: string, data: { assetType: CampaignAssetType; assetId: string }) =>
+    request<void>(`/records/${objectType}/${recordId}/campaign-assets`, { method: "POST", body: JSON.stringify(data) }),
+  detachCampaignAsset: (objectType: string, recordId: string, assetType: CampaignAssetType, assetId: string) =>
+    request<void>(`/records/${objectType}/${recordId}/campaign-assets/${assetType}/${assetId}`, { method: "DELETE" }),
+  listAttachableCampaignAssets: (assetType: CampaignAssetType) =>
+    request<AttachableAssetDto[]>(`/campaign-assets/available?assetType=${assetType}`),
   listTicketAssignmentRules: () => request<TicketAssignmentRuleDto[]>("/ticket-assignment-rules"),
   createTicketAssignmentRule: (data: {
     name: string;

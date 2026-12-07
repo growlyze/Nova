@@ -3420,6 +3420,66 @@ done isn't "rotting". Falls back to the record's own `createdAt` when
 there's no logged activity at all yet, rather than treating "no data" as
 infinitely stale.
 
+## Campaign lifecycle + unified assets view (added 2026-12-07)
+
+Flagged in this session's HubSpot marketing-surfaces audit as the single
+biggest gap in the Campaigns tool: Nova's `campaign` object was a bare
+custom CRM object linked to deals only, via generic `Association` rows
+(first/last/linear-touch attribution math - see `reportsService.ts`'s
+`getCampaignAttribution`/`getMultiTouchAttribution`), with none of
+HubSpot's lifecycle fields and no "what's actually on this campaign" view.
+
+Lifecycle properties (seeded onto `campaign`, `seedDefaults.ts`): `status`
+widened from `draft/active/completed` to HubSpot's own
+`planned/in_progress/active/paused/completed`, plus new `end_date`,
+`goal`, `audience` properties alongside the existing `start_date`/`budget`.
+New tenants get these at signup; existing seeded tenants keep whatever
+they already had, same as every other default-property addition this
+session - there's no backfill mechanism for already-created tenants'
+`PropertyDefinition` rows, by established convention.
+
+Unified assets view: investigated whether marketing assets (email blasts,
+landing pages, blog posts, lead forms, social posts) could already be
+linked to a campaign via the generic `Association` model, the way every
+other record type is. They can't - none of
+`EmailBlast`/`LandingPage`/`BlogPost`/`LeadForm`/`SocialPost` are
+`CrmRecord`-backed (they're their own standalone Prisma models), and
+`Association` only links two `CrmRecord` rows. So this was a genuine data
+gap, not just a missing UI. Each of those five models gained a plain
+`campaignId String?` column (not a Prisma relation - same "no typed FK
+target" convention as `LandingPage.customThemeId`), plus a
+`@@index([tenantId, campaignId])`.
+
+`campaignAssetsService.ts` is the one place that knows about all five
+asset kinds - `getCampaignAssets(db, tenantId, campaignId)` aggregates
+them into one `{assetType, id, label, status, createdAt}[]` list, same
+shape/justification as `trackingService.ts`'s `getRecordTimeline`
+aggregating known activity kinds: a dedicated, explicitly-scoped
+aggregator, not per-object-type branching in any generic CRUD path.
+`setAssetCampaign`/`listAssetsOfKind` back an "attach an existing asset"
+picker on the campaign's own page (`CampaignAssets.tsx`) - HubSpot lets
+you attach assets to a campaign the same direction, from the campaign's
+own page, rather than from each asset's own editor, which is why this
+pass didn't add a campaign picker to every one of the five separate
+asset-authoring UIs.
+
+Routes: `GET/POST /records/:objectTypeName/:id/campaign-assets`, `DELETE
+/records/:objectTypeName/:id/campaign-assets/:assetType/:assetId` (same
+visibility-gated nesting as `slaRoutes.ts`), and `GET
+/campaign-assets/available?assetType=X` for the picker (plain
+`requireSession`-only auth, matching every other read in
+`pagesRoutes.ts`/`blogRoutes.ts`/`leadFormsRoutes.ts`/`socialRoutes.ts`/
+`emailBlastsRoutes.ts`).
+
+`CampaignAssets.tsx` mounts unconditionally on every record's detail page
+in `ObjectWorkspace.tsx`, same pattern as `SlaCountdown.tsx`/
+`SmsThread.tsx`, and self-hides for every object type except `campaign`.
+
+Not done this pass: session/contact-volume analytics (HubSpot's Campaigns
+tool also surfaces visits/submissions per campaign, not just $
+attribution) - noted here as a followup, since the asset-association gap
+was the one explicitly flagged as biggest.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

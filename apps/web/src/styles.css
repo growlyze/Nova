@@ -1971,6 +1971,67 @@ button.workflow-action-tile-selected {
   padding: 1.25rem 2.5rem;
 }
 
+/* Campaign "assets" view (added 2026-12-07) - CampaignAssets.tsx, mounted
+   on every record's detail page, self-hides everywhere except a "campaign"
+   record. See docs/ARCHITECTURE.md -> "Campaign lifecycle + unified assets
+   view". */
+.campaign-assets {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.campaign-assets-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.campaign-assets-header h3 {
+  margin: 0;
+}
+
+.campaign-assets-picker {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.campaign-assets-picker-list,
+.campaign-assets-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.campaign-assets-picker-list li,
+.campaign-assets-group li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.campaign-assets-group {
+  margin-top: 0.75rem;
+}
+
+.campaign-assets-group h4 {
+  margin: 0 0 0.3rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
 .landing-wordmark {
   font-size: 1.3rem;
   font-weight: 700;

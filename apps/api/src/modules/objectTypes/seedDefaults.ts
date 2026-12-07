@@ -175,15 +175,23 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     properties: [
       { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Campaign information", isPinned: true },
       {
+        // Matches HubSpot's own Campaigns tool lifecycle values (added
+        // 2026-12-07, see docs/ARCHITECTURE.md -> "Campaign lifecycle +
+        // unified assets view") - was previously just draft/active/
+        // completed, a coarser 3-state shape with no "scheduled but not
+        // started yet" or "temporarily on hold" states.
         name: "status",
         label: "Status",
         fieldType: "ENUM",
-        options: { choices: ["draft", "active", "completed"] },
+        options: { choices: ["planned", "in_progress", "active", "paused", "completed"] },
         group: "Campaign information",
         isPinned: true,
       },
       { name: "start_date", label: "Start date", fieldType: "DATE", group: "Campaign information" },
+      { name: "end_date", label: "End date", fieldType: "DATE", group: "Campaign information" },
       { name: "budget", label: "Budget", fieldType: "NUMBER", group: "Campaign information", isPinned: true },
+      { name: "goal", label: "Goal", fieldType: "TEXT", group: "Campaign information" },
+      { name: "audience", label: "Audience", fieldType: "TEXT", group: "Campaign information" },
     ],
   },
   {

@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-07 - Campaign lifecycle + unified assets view
+
+The biggest marketing gap flagged in this session's HubSpot audit:
+Nova's `campaign` object had no lifecycle fields and no "what's actually
+on this campaign" view. Added HubSpot-matching lifecycle properties
+(`status` now planned/in_progress/active/paused/completed, plus
+`end_date`/`goal`/`audience`). Email blasts, landing pages, blog posts,
+lead forms, and social posts each gained a `campaignId` column (none are
+`CrmRecord`-backed, so they couldn't use the generic Association model);
+new `campaignAssetsService.ts` aggregates all five into one unified list
+per campaign, surfaced via a new "Assets" section on the campaign's
+record page with an "attach an existing asset" picker.
+
 ## 2026-12-07 - Deal-rot staleness badge
 
 A cheap, differentiating feature flagged in this session's HubSpot audit:

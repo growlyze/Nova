@@ -16,6 +16,27 @@ const KIND_ICON: Record<TimelineEntryDto["kind"], string> = {
 };
 
 /**
+ * Activity-type filter chips above the timeline list (added 2026-12-07).
+ * Pure client-side filtering of the already-fetched entries by `kind` - no
+ * API change. Every TimelineEntryDto["kind"] is covered by exactly one
+ * filter: the four website-tracking kinds (page_view/identify/document_view/
+ * video_view) are grouped under "Website activity" since HubSpot-style
+ * per-record timelines don't give each of those its own top-level tab, and
+ * `audit` (property change history) is "Property changes".
+ */
+const TIMELINE_FILTERS: { label: string; kinds: TimelineEntryDto["kind"][] }[] = [
+  { label: "All", kinds: [] },
+  { label: "Notes", kinds: ["note"] },
+  { label: "Emails", kinds: ["email"] },
+  { label: "Calls", kinds: ["call"] },
+  { label: "SMS", kinds: ["sms"] },
+  { label: "Tasks", kinds: ["task"] },
+  { label: "Meetings", kinds: ["meeting"] },
+  { label: "Property changes", kinds: ["audit"] },
+  { label: "Website activity", kinds: ["page_view", "identify", "document_view", "video_view"] },
+];
+
+/**
  * One merged, chronological activity feed on a record's detail page -
  * website visits, emails (with open/click state), calls, and audit history
  * all in one place. Nothing like this existed anywhere in the app before
@@ -29,6 +50,7 @@ const KIND_ICON: Record<TimelineEntryDto["kind"], string> = {
 export function RecordTimeline({ objectType, recordId, refreshKey }: { objectType: string; recordId: string; refreshKey?: number }) {
   const [entries, setEntries] = useState<TimelineEntryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -41,9 +63,26 @@ export function RecordTimeline({ objectType, recordId, refreshKey }: { objectTyp
     };
   }, [objectType, recordId, refreshKey]);
 
+  const activeKinds = TIMELINE_FILTERS[activeFilter].kinds;
+  const filteredEntries = entries === null ? null : activeKinds.length === 0 ? entries : entries.filter((e) => activeKinds.includes(e.kind));
+
   return (
     <section className="record-timeline">
       <h3>Activity</h3>
+      {entries !== null && entries.length > 0 && (
+        <div className="record-timeline-filters">
+          {TIMELINE_FILTERS.map((f, i) => (
+            <button
+              key={f.label}
+              type="button"
+              className={i === activeFilter ? "record-timeline-filter active" : "record-timeline-filter"}
+              onClick={() => setActiveFilter(i)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
       {!error && entries === null && <p>Loading...</p>}
       {entries !== null && entries.length === 0 && (
@@ -51,9 +90,12 @@ export function RecordTimeline({ objectType, recordId, refreshKey }: { objectTyp
           No activity recorded yet - website visits, email opens/clicks, and calls linked to this record will show up here.
         </p>
       )}
-      {entries !== null && entries.length > 0 && (
+      {filteredEntries !== null && filteredEntries.length === 0 && entries !== null && entries.length > 0 && (
+        <p className="nova-hint">No activity of this type yet.</p>
+      )}
+      {filteredEntries !== null && filteredEntries.length > 0 && (
         <ul className="record-timeline-list">
-          {entries.map((e) => (
+          {filteredEntries.map((e) => (
             <li key={e.id} className="record-timeline-item">
               <span className="record-timeline-icon" aria-hidden="true">
                 {KIND_ICON[e.kind]}

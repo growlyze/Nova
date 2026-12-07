@@ -800,6 +800,30 @@ button.hub-nav-tab:hover {
   margin-top: 1.5rem;
 }
 
+/* Activity-type filter chips (added 2026-12-07), same visual language as
+   .view-tab's pill-on-active treatment used for saved-list tabs. */
+.record-timeline-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.record-timeline-filter {
+  border: none;
+  background: none;
+  padding: 0.3rem 0.65rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.record-timeline-filter.active {
+  background: var(--color-surface-strong);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
 .record-timeline-list {
   list-style: none;
   padding: 0;
@@ -971,6 +995,30 @@ button.hub-nav-tab:hover {
   padding: 0.75rem 1rem;
   margin-bottom: 1rem;
   color: var(--color-text);
+}
+
+/* Proactive duplicate-count banner on the Data Quality page (added
+   2026-12-07) - same warning-toned card treatment as .secret-reveal above. */
+.data-quality-banner {
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  color: var(--color-text);
+}
+
+.data-quality-banner ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+}
+
+.data-quality-banner li {
+  padding: 0.25rem 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .secret-reveal code {

@@ -2,6 +2,29 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-07 - HubSpot-parity default properties, timeline filters, proactive dedup
+
+A small batch of HubSpot-parity gaps, all closed through existing
+machinery (seeded `PropertyDefinition` rows, client-side filtering, the
+existing dedup scan) - no schema migration, no per-object-type branching.
+
+- New default properties, seeded like every other default property (see
+  `seedDefaults.ts`'s `OBJECT_TYPE_DEFS`, backfilled to existing tenants by
+  `backfillObjectTypes.ts`): Contact `lifecycle_stage`, `lead_status`,
+  `job_title`; Company `industry`, `number_of_employees`,
+  `annual_revenue`, `city`, `country`, `website`; Deal `deal_type`,
+  `priority`, `forecast_amount`.
+- Activity-type filter chips (All / Notes / Emails / Calls / SMS / Tasks /
+  Meetings / Property changes / Website activity) on the record timeline
+  (`RecordTimeline.tsx`) - pure client-side filtering of the already-fetched
+  timeline by `kind`, no API change.
+- Data Quality page (`DataQuality.tsx`) now proactively scans every
+  `isUnique` property of every object type for duplicates on page load and
+  shows a banner with the count, instead of requiring a manual object
+  type + property pick and a "Scan for duplicates" click first.
+- See docs/ARCHITECTURE.md -> "HubSpot-parity default properties, timeline
+  filters, proactive dedup".
+
 ## 2026-12-05 - Communications analytics
 
 HubSpot shows open/click rate for email; this extends the same kind of

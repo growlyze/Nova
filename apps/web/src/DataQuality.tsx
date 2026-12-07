@@ -2,6 +2,14 @@ import { useEffect, useState } from "react";
 import { api, type DuplicateGroupDto } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
+interface AutoScanResult {
+  objectTypeName: string;
+  objectTypeLabel: string;
+  propertyName: string;
+  propertyLabel: string;
+  groupCount: number;
+}
+
 export function DataQuality() {
   const { objectTypes } = useObjectTypes();
   const [objectTypeName, setObjectTypeName] = useState("");
@@ -9,6 +17,59 @@ export function DataQuality() {
   const [groups, setGroups] = useState<DuplicateGroupDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Proactive duplicate surfacing (added 2026-12-07): previously this page
+  // only ever showed duplicates after a user manually picked an object
+  // type + property and clicked "Scan for duplicates" - nothing surfaced a
+  // count on load. This runs findPotentialDuplicates (via the same
+  // findDuplicateRecords endpoint the manual scan below uses) eagerly, for
+  // every `isUnique` property of every object type - isUnique is the one
+  // generic, already-tenant-configured signal that a property is *supposed*
+  // to be one-per-record, so "duplicates on it" is meaningful without any
+  // per-object-type branching (a brand-new tenant with no isUnique
+  // properties beyond the seeded defaults still gets contact.email,
+  // company.domain, and product.sku covered for free).
+  const [autoScanResults, setAutoScanResults] = useState<AutoScanResult[] | null>(null);
+
+  useEffect(() => {
+    if (objectTypes.length === 0) return;
+    let cancelled = false;
+    const targets = objectTypes.flatMap((t) => t.properties.filter((p) => p.isUnique).map((p) => ({ type: t, property: p })));
+
+    Promise.all(
+      targets.map(async ({ type, property }) => {
+        try {
+          const found = await api.findDuplicateRecords(type.name, property.name);
+          return {
+            objectTypeName: type.name,
+            objectTypeLabel: type.label,
+            propertyName: property.name,
+            propertyLabel: property.label,
+            groupCount: found.length,
+          } satisfies AutoScanResult;
+        } catch {
+          return null; // one property's scan failing must never block the others
+        }
+      }),
+    ).then((results) => {
+      if (!cancelled) setAutoScanResults(results.filter((r): r is AutoScanResult => r !== null && r.groupCount > 0));
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [objectTypes]);
+
+  function reviewAutoScanResult(result: AutoScanResult) {
+    setObjectTypeName(result.objectTypeName);
+    setPropertyName(result.propertyName);
+    setError(null);
+    setNotice(null);
+    api
+      .findDuplicateRecords(result.objectTypeName, result.propertyName)
+      .then(setGroups)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to scan for duplicates"));
+  }
 
   const currentProperties = objectTypes.find((t) => t.name === objectTypeName)?.properties ?? [];
 
@@ -47,6 +108,29 @@ export function DataQuality() {
         Merging fills gaps in the record you keep from the one you remove - it never overwrites a value the kept
         record already has - and re-points associations instead of losing them. This can't be undone.
       </p>
+
+      {autoScanResults === null && <p className="nova-hint">Checking for potential duplicates...</p>}
+      {autoScanResults !== null && autoScanResults.length === 0 && (
+        <p className="nova-hint">No potential duplicates found on any unique property - nothing to review right now.</p>
+      )}
+      {autoScanResults !== null && autoScanResults.length > 0 && (
+        <div className="data-quality-banner">
+          <strong>
+            {autoScanResults.reduce((sum, r) => sum + r.groupCount, 0)} potential duplicate group
+            {autoScanResults.reduce((sum, r) => sum + r.groupCount, 0) === 1 ? "" : "s"} found automatically
+          </strong>
+          <ul>
+            {autoScanResults.map((r) => (
+              <li key={`${r.objectTypeName}.${r.propertyName}`}>
+                {r.groupCount} group{r.groupCount === 1 ? "" : "s"} in {r.objectTypeLabel} by {r.propertyLabel}{" "}
+                <button type="button" onClick={() => reviewAutoScanResult(r)}>
+                  Review
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="inline-form">
         <select

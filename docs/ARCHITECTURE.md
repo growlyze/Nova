@@ -3132,6 +3132,54 @@ Actor labels resolve `ActorType.USER` to the user's current name (or
 "Unknown user" if since deleted), `AI`/an `ai:`-prefixed actor id to "AI
 Assistant", and `SYSTEM`/`"system"` to "System".
 
+## HubSpot-parity default properties, timeline filters, proactive dedup (added 2026-12-07)
+
+A small batch closing a few "missing X vs HubSpot" gaps, none of which
+needed new infrastructure - the generic PropertyDefinition/record model and
+the existing timeline/dedup machinery already covered all three.
+
+- **Default properties** (`seedDefaults.ts`'s `OBJECT_TYPE_DEFS`): added
+  Contact `lifecycle_stage` (ENUM, HubSpot's `lifecyclestage` choice list),
+  `lead_status` (ENUM, HubSpot's `hs_lead_status` choice list), and
+  `job_title` (TEXT); Company `industry`/`city`/`country` (TEXT),
+  `number_of_employees` (NUMBER), `annual_revenue` (NUMBER), `website`
+  (URL); Deal `deal_type`/`priority` (ENUM) and `forecast_amount` (NUMBER).
+  Plain seeded `PropertyDefinition` rows, same shape and same
+  `createObjectTypeFromDef`/`backfillObjectTypesForTenant` path as every
+  earlier addition here (UTM attribution, target accounts) - no schema
+  migration, no per-object-type branching anywhere. `annual_revenue` and
+  `forecast_amount` are NUMBER, not a dedicated currency type, because
+  there is no `FieldType.CURRENCY` in this model (see `FieldType` in
+  `schema.prisma`) - same NUMBER type `Deal.amount`/`Campaign.budget`
+  already use. Checked first whether a generic per-record "owner" concept
+  already existed before adding anything like it: it doesn't (`CrmRecord`
+  has `visibleTeamId` for team-based visibility and `createdBy`/`updatedBy`,
+  but no owner field), and it wasn't in this batch's scope, so nothing was
+  added for it here - left for a future pass.
+- **Activity-type filter chips** (`RecordTimeline.tsx`): a row of chips -
+  All / Notes / Emails / Calls / SMS / Tasks / Meetings / Property changes
+  / Website activity - above the timeline list. Pure client-side filtering
+  of the already-fetched `getRecordTimeline()` entries by `kind`, no API
+  change. Every `TimelineEntryDto["kind"]` maps to exactly one chip; the
+  four website-tracking kinds (`page_view`/`identify`/`document_view`/
+  `video_view`) are grouped under one "Website activity" chip rather than
+  each getting its own, and `audit` (the property-change history entries)
+  is "Property changes".
+- **Proactive duplicate surfacing** (`DataQuality.tsx`): previously this
+  page only ever scanned for duplicates after a user manually picked one
+  object type + one property and clicked "Scan for duplicates" - nothing
+  surfaced a count anywhere. It now runs that same `findDuplicateRecords`
+  call (→ `dedupService.ts`'s `findPotentialDuplicates`, unchanged) eagerly
+  on page load, for every `isUnique` property of every object type -
+  `isUnique` is the one generic, already-tenant-configured signal that a
+  property is supposed to be one-per-record, so checking it for duplicates
+  needs no per-object-type branching and automatically covers whatever a
+  tenant has marked unique (the seeded `contact.email`/`company.domain`/
+  `product.sku` and anything a tenant adds later). Renders a banner with
+  the total group count and a per-property breakdown, each with a "Review"
+  button that prefills the existing manual-scan selects and runs the same
+  scan - no new API route, no new merge path.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

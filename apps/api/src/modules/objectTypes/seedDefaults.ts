@@ -38,6 +38,41 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "last_name", label: "Last name", fieldType: "TEXT", group: "Contact information" },
       { name: "email", label: "Email", fieldType: "EMAIL", isUnique: true, group: "Contact information", isPinned: true },
       { name: "phone", label: "Phone", fieldType: "PHONE", group: "Contact information", isPinned: true },
+      { name: "job_title", label: "Job title", fieldType: "TEXT", group: "Contact information" },
+      // Lifecycle stage / lead status (added 2026-12-07) - HubSpot-parity
+      // default properties (`lifecyclestage`/`hs_lead_status`), seeded as
+      // ordinary ENUM PropertyDefinition rows like any other picklist here -
+      // no special "lifecycle" concept anywhere in application code, so a
+      // tenant is free to edit/remove the options later via the generic
+      // property-editing UI.
+      {
+        name: "lifecycle_stage",
+        label: "Lifecycle stage",
+        fieldType: "ENUM",
+        options: {
+          choices: [
+            "subscriber",
+            "lead",
+            "marketing_qualified_lead",
+            "sales_qualified_lead",
+            "opportunity",
+            "customer",
+            "evangelist",
+            "other",
+          ],
+        },
+        group: "Contact information",
+        isPinned: true,
+      },
+      {
+        name: "lead_status",
+        label: "Lead status",
+        fieldType: "ENUM",
+        options: {
+          choices: ["new", "open", "in_progress", "open_deal", "unqualified", "attempted_to_contact", "connected", "bad_timing"],
+        },
+        group: "Contact information",
+      },
       // UTM/source attribution (added 2026-12-02) - set automatically by
       // trackingService.ts's identifyVisitor and leadFormsService.ts's
       // submitLeadForm, never user-entered directly (same "computed, not
@@ -58,6 +93,17 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     properties: [
       { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Company information", isPinned: true },
       { name: "domain", label: "Domain", fieldType: "TEXT", isUnique: true, group: "Company information" },
+      // HubSpot-parity default Company properties (added 2026-12-07) - plain
+      // TEXT/NUMBER/URL properties, no new fieldType or per-object-type
+      // branching. `annual_revenue` is NUMBER rather than a dedicated
+      // currency type since there is no FieldType.CURRENCY in this model
+      // (see FieldType in schema.prisma) - same NUMBER type Deal.amount uses.
+      { name: "industry", label: "Industry", fieldType: "TEXT", group: "Company information" },
+      { name: "number_of_employees", label: "Number of employees", fieldType: "NUMBER", group: "Company information" },
+      { name: "annual_revenue", label: "Annual revenue", fieldType: "NUMBER", group: "Company information" },
+      { name: "city", label: "City", fieldType: "TEXT", group: "Company information" },
+      { name: "country", label: "Country", fieldType: "TEXT", group: "Company information" },
+      { name: "website", label: "Website", fieldType: "URL", group: "Company information" },
       // Target Accounts / ABM (added 2026-12-04) - plain properties, no new
       // object type or schema needed. targetAccountsService.ts reads these
       // directly; toggled from TargetAccounts.tsx via the ordinary generic
@@ -81,6 +127,25 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Deal information", isPinned: true },
       { name: "amount", label: "Amount", fieldType: "NUMBER", group: "Deal information", isPinned: true },
       { name: "close_date", label: "Close date", fieldType: "DATE", group: "Deal information", isPinned: true },
+      // HubSpot-parity default Deal properties (added 2026-12-07).
+      // `forecast_amount` is the same NUMBER type as `amount` (no
+      // FieldType.CURRENCY exists here - see note on Company.annual_revenue
+      // above).
+      {
+        name: "deal_type",
+        label: "Deal type",
+        fieldType: "ENUM",
+        options: { choices: ["new_business", "existing_business"] },
+        group: "Deal information",
+      },
+      {
+        name: "priority",
+        label: "Priority",
+        fieldType: "ENUM",
+        options: { choices: ["low", "medium", "high"] },
+        group: "Deal information",
+      },
+      { name: "forecast_amount", label: "Forecast amount", fieldType: "NUMBER", group: "Deal information" },
     ],
   },
   {

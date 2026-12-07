@@ -3133,6 +3133,58 @@ Actor labels resolve `ActorType.USER` to the user's current name (or
 "Unknown user" if since deleted), `AI`/an `ai:`-prefixed actor id to "AI
 Assistant", and `SYSTEM`/`"system"` to "System".
 
+## Cross-record "My Tasks" queue (added 2026-12-07)
+
+The single highest-value item requiring a new top-level surface found in
+this session's HubSpot engagement-channels audit. `logEngagement`
+(`engagementsService.ts`) already creates tasks as ordinary generic
+`task` records, associated back to whatever record they were logged
+from, exactly like every other object type associates - but before this
+there was no page listing every open task across every record. A rep
+could only discover a task by going to the specific record it was logged
+from and checking Associations, which breaks the "what do I need to do
+today" workflow HubSpot's Tasks home provides.
+
+This needed no new backend endpoint and no schema change - `task` is
+already a fully generic object type (`subject`, `task_type`, `status`,
+`priority`, `due_date`, and `assigned_to_user_id` - a `FieldType.USER`
+property, the first and only "assignee" concept in the app), so
+`MyTasks.tsx` is purely a saved view/filter over the existing generic
+`GET /records/task` list endpoint, passing a property-condition filter
+(`assigned_to_user_id equals <current user id>`) exactly the way the
+object workspace's own ad-hoc filter bar or a tenant-defined List already
+does. No per-object-type branching anywhere in this feature.
+
+**"My Tasks" semantic chosen**: `assigned_to_user_id === me.userId`, not
+`createdBy`. The core-CRM-objects audit this session confirmed there is
+no generic per-record "owner" concept yet (`CrmRecord` has
+`visibleTeamId` and `createdBy`/`updatedBy`, nothing else) - but `task`
+already has a real, purpose-built assignee field, so this uses that
+directly rather than a weaker proxy. `createdBy` would be wrong here
+anyway: a task you logged and assigned to a teammate shouldn't appear in
+*your* queue, and a task a teammate assigned to you should, regardless of
+who created it. A task nobody has assigned yet correctly appears in
+nobody's "My Tasks" - matching HubSpot's own behavior for unassigned
+tasks.
+
+Buckets (Overdue / Due today / Upcoming / Completed / All) are computed
+client-side from each task's `due_date`/`status` after a single fetch -
+not five separate queries. For each task, the record it's "about" is
+resolved via the existing `GET /records/task/:id/associations` endpoint
+(the same one `ObjectWorkspace.tsx`'s Associations panel already uses),
+picking whichever association side isn't the task itself; this is an
+N+1 lookup, the same acceptable tradeoff `DataQuality.tsx`'s per-property
+proactive duplicate scan already makes, since a personal task queue is
+small (tens, not thousands of rows). Resolving the origin record's object
+type (for the link's URL) is done inside the row-rendering memo rather
+than at fetch time, specifically so it re-resolves correctly once the
+shared `ObjectTypesProvider` context finishes its own async load, rather
+than being permanently stuck on a stale empty lookup captured at the
+moment the fetch effect first ran.
+
+"Mark complete" is a plain `PATCH` of the task's own `status` property
+via the existing generic update endpoint - no new mutation path.
+
 ## One-off email composer (added 2026-12-07)
 
 The biggest engagement-channel gap found in this session's HubSpot audit:

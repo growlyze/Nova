@@ -2,6 +2,31 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-07 - Cross-record "My Tasks" queue
+
+The single highest-value item requiring a new top-level surface found in
+this session's HubSpot engagement-channels audit: a task was previously
+only discoverable on whatever record it was logged from (via
+Associations) - there was no cross-record view of everything a rep needs
+to do today, a core daily HubSpot workflow.
+
+- `MyTasks.tsx` (new), routed at `/my-tasks`, linked from the CRM nav
+  group ahead of Contacts. Not new data or a new backend endpoint - `task`
+  is already an ordinary generic object type, so this is purely a saved
+  view/filter over the existing generic `GET /records/task` list endpoint
+  (property-condition filter on `assigned_to_user_id`), the same mechanism
+  every tenant-defined List already uses. No per-object-type branching.
+- "My Tasks" = tasks whose `assigned_to_user_id` (task's real, already-
+  seeded USER-typed assignee property) is the current user - not
+  `createdBy`, which would also catch tasks you logged but assigned to
+  someone else, and miss tasks someone else assigned to you.
+- Tabs: Overdue / Due today / Upcoming / Completed / All, bucketed
+  client-side from `due_date`/`status`. Each row resolves and links to the
+  task's associated origin record (whatever contact/deal/etc. it's about)
+  via the existing associations endpoint, and has an inline "Mark
+  complete" action.
+- See docs/ARCHITECTURE.md -> "Cross-record My Tasks queue".
+
 ## 2026-12-07 - One-off email composer
 
 HubSpot's record pages have "send an email" as a first-class action;

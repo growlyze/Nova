@@ -37,6 +37,7 @@ export const BASE_GROUPS: NavGroup[] = [
   {
     label: "CRM",
     items: [
+      { to: "/my-tasks", label: "My tasks" },
       { to: "/objects/contact", label: "Contacts" },
       { to: "/objects/company", label: "Companies" },
       { to: "/deals", label: "Deals" },

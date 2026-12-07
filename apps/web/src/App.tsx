@@ -17,6 +17,7 @@ import { Marketplace } from "./Marketplace.js";
 import { Forms } from "./Forms.js";
 import { BookingPages } from "./BookingPages.js";
 import { DataQuality } from "./DataQuality.js";
+import { MyTasks } from "./MyTasks.js";
 import { Conversations } from "./Conversations.js";
 import { Quotes } from "./Quotes.js";
 import { LeadScoring } from "./LeadScoring.js";
@@ -105,6 +106,7 @@ export default function App() {
               <Route path="forms" element={<Forms />} />
               <Route path="booking-pages" element={<BookingPages />} />
               <Route path="data-quality" element={<DataQuality />} />
+              <Route path="my-tasks" element={<MyTasks />} />
               <Route path="conversations" element={<Conversations />} />
               <Route path="quotes" element={<Quotes />} />
               <Route path="target-accounts" element={<TargetAccounts />} />

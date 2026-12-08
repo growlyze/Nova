@@ -2,6 +2,23 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-08 - Settings navigation regrouped
+
+Flagged against a batch of HubSpot settings screenshots: Settings used a
+flat `.tabs` bar (Team / Objects & properties / Account / API & Webhooks /
+Connected apps), and "Account" had become a grab-bag - tenant rename, the
+customer portal link, email deliverability/suppressions, AND the Twilio
+calling connection all crammed into one tab, where HubSpot treats email
+deliverability and calling setup as their own settings categories, not
+sub-sections of "Account". Replaced the flat bar with a HubSpot-style
+grouped left-rail nav (new `.settings-nav`, not a restyle of the shared
+`.tabs` class other pages still use): "Account Management" (Account,
+Users & Teams, Objects & properties), "Email & Calling" (Email, Calling),
+"Integrations" (API & Webhooks, Connected apps). `EmailSuppressionsSection`/
+`TwilioSection` moved out of `AccountTab` into their own `EmailTab`/
+`CallingTab` - purely a relocation, neither section's own logic changed.
+"Team" was also relabeled "Users & Teams" to match HubSpot's own naming.
+
 ## 2026-12-08 - Invite-a-teammate no longer hard-fails on email delivery
 
 Found live: inviting someone from Settings -> Team threw a bare

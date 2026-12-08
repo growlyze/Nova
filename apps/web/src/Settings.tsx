@@ -20,8 +20,45 @@ import { IntegrationsSettings } from "./IntegrationsSettings.js";
 import { ConnectedApps } from "./ConnectedApps.js";
 
 const FIELD_TYPES = ["TEXT", "NUMBER", "BOOLEAN", "DATE", "DATETIME", "ENUM", "EMAIL", "PHONE", "URL", "USER"];
-type SettingsTab = "team" | "objects" | "account" | "integrations" | "connectedApps";
-const VALID_TABS = new Set<SettingsTab>(["team", "objects", "account", "integrations", "connectedApps"]);
+type SettingsTab = "team" | "objects" | "account" | "email" | "calling" | "integrations" | "connectedApps";
+const VALID_TABS = new Set<SettingsTab>(["team", "objects", "account", "email", "calling", "integrations", "connectedApps"]);
+
+/**
+ * HubSpot-style grouped left-rail navigation (added 2026-12-08, see
+ * docs/ARCHITECTURE.md -> "Settings navigation regrouped") - replaces the
+ * old flat `.tabs` bar (still used as-is by other pages - this is its own
+ * `.settings-nav`, not a restyle of the shared class). Also moves
+ * EmailSuppressionsSection/TwilioSection OUT of AccountTab into their own
+ * "Email"/"Calling" destinations: HubSpot treats deliverability and
+ * calling setup as their own settings categories, not sub-sections of
+ * "Account", and burying them there was the actual miscategorization a
+ * live screenshot of HubSpot's own settings nav flagged - this grouping is
+ * mechanical/cosmetic, not a rebuild of any of the underlying sections.
+ */
+const SETTINGS_NAV: { label: string; items: { tab: SettingsTab; label: string }[] }[] = [
+  {
+    label: "Account Management",
+    items: [
+      { tab: "account", label: "Account" },
+      { tab: "team", label: "Users & Teams" },
+      { tab: "objects", label: "Objects & properties" },
+    ],
+  },
+  {
+    label: "Email & Calling",
+    items: [
+      { tab: "email", label: "Email" },
+      { tab: "calling", label: "Calling" },
+    ],
+  },
+  {
+    label: "Integrations",
+    items: [
+      { tab: "integrations", label: "API & Webhooks" },
+      { tab: "connectedApps", label: "Connected apps" },
+    ],
+  },
+];
 
 export function Settings() {
   const { me } = useSession();
@@ -42,28 +79,34 @@ export function Settings() {
   return (
     <section>
       <h2>Settings</h2>
-      <div className="tabs">
-        <button type="button" className={tab === "team" ? "active" : ""} onClick={() => setTab("team")}>
-          Team
-        </button>
-        <button type="button" className={tab === "objects" ? "active" : ""} onClick={() => setTab("objects")}>
-          Objects &amp; properties
-        </button>
-        <button type="button" className={tab === "account" ? "active" : ""} onClick={() => setTab("account")}>
-          Account
-        </button>
-        <button type="button" className={tab === "integrations" ? "active" : ""} onClick={() => setTab("integrations")}>
-          API &amp; Webhooks
-        </button>
-        <button type="button" className={tab === "connectedApps" ? "active" : ""} onClick={() => setTab("connectedApps")}>
-          Connected apps
-        </button>
+      <div className="settings-layout">
+        <nav className="settings-nav">
+          {SETTINGS_NAV.map((group) => (
+            <div className="settings-nav-group" key={group.label}>
+              <div className="settings-nav-group-label">{group.label}</div>
+              {group.items.map((item) => (
+                <button
+                  key={item.tab}
+                  type="button"
+                  className={`settings-nav-item${tab === item.tab ? " active" : ""}`}
+                  onClick={() => setTab(item.tab)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="settings-content">
+          {tab === "team" && <TeamTab />}
+          {tab === "objects" && <ObjectsTab />}
+          {tab === "account" && <AccountTab />}
+          {tab === "email" && <EmailTab />}
+          {tab === "calling" && <CallingTab />}
+          {tab === "integrations" && <IntegrationsSettings />}
+          {tab === "connectedApps" && <ConnectedApps />}
+        </div>
       </div>
-      {tab === "team" && <TeamTab />}
-      {tab === "objects" && <ObjectsTab />}
-      {tab === "integrations" && <IntegrationsSettings />}
-      {tab === "connectedApps" && <ConnectedApps />}
-      {tab === "account" && <AccountTab />}
     </section>
   );
 }
@@ -993,10 +1036,23 @@ function AccountTab() {
         password) and see their own tickets and quotes, read-only.
       </p>
       <code>{`${window.location.origin}/public/portal/${me.tenantSlug}`}</code>
+    </div>
+  );
+}
 
+function EmailTab() {
+  return (
+    <div>
       <h3>Email deliverability</h3>
       <EmailSuppressionsSection />
+    </div>
+  );
+}
 
+function CallingTab() {
+  return (
+    <div>
+      <h3>Calling</h3>
       <TwilioSection />
     </div>
   );

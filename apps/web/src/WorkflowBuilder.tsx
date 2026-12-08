@@ -5,6 +5,7 @@ import {
   LIST_OPERATORS,
   type CrmRecordDto,
   type ListFilterCondition,
+  type ListFilterConfig,
   type ListOperator,
   type ScopeConfigDto,
   type WorkflowActionDto,
@@ -101,7 +102,7 @@ export function WorkflowBuilder() {
   const [error, setError] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState("");
   const [editingName, setEditingName] = useState(false);
-  const [tab, setTab] = useState<"builder" | "history">("builder");
+  const [tab, setTab] = useState<"builder" | "history" | "settings">("builder");
 
   // null = canvas only; otherwise the add/edit panel is open.
   const [editor, setEditor] = useState<{ mode: "new" | "edit"; actionId?: string } | null>(null);
@@ -210,10 +211,15 @@ export function WorkflowBuilder() {
         <button type="button" role="tab" aria-selected={tab === "history"} className={tab === "history" ? "active" : ""} onClick={() => setTab("history")}>
           History
         </button>
+        <button type="button" role="tab" aria-selected={tab === "settings"} className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>
+          Settings
+        </button>
       </div>
 
       {tab === "history" ? (
         <WorkflowHistory workflowId={workflow.id} />
+      ) : tab === "settings" ? (
+        <WorkflowSettingsTab workflow={workflow} onChanged={refresh} />
       ) : (
       <div className="workflow-canvas">
         <div className="workflow-node workflow-trigger-node">
@@ -302,6 +308,7 @@ const RUN_STATUS_META: Record<WorkflowRunStatus, { label: string; pillClass: str
   SKIPPED: { label: "Skipped", pillClass: "status-pill-0" },
   FAILED: { label: "Failed", pillClass: "status-pill-2" },
   WAITING: { label: "Waiting", pillClass: "status-pill-4" },
+  GOAL_MET: { label: "Goal met", pillClass: "status-pill-1" },
 };
 
 const STEP_STATUS_META: Record<WorkflowRunStepStatus, { label: string; pillClass: string }> = {
@@ -309,6 +316,117 @@ const STEP_STATUS_META: Record<WorkflowRunStepStatus, { label: string; pillClass
   SKIPPED: { label: "Skipped", pillClass: "status-pill-0" },
   FAILED: { label: "Failed", pillClass: "status-pill-2" },
 };
+
+/**
+ * Goal criteria + re-enrollment (added 2026-12-09, see
+ * docs/ARCHITECTURE.md -> "Workflow goal criteria + re-enrollment") - same
+ * checkbox-toggle-reveals-a-condition-row UI as ActionEditorPanel's own
+ * "Only run if a condition is met" (below), reused here for a single
+ * top-level goal condition rather than a per-action one. The backend
+ * actually stores a full FilterConfig (match + conditions[]), but the UI
+ * only ever writes/reads a single-condition one - a richer AND/OR builder
+ * is a reasonable future enhancement, not required for this to work.
+ */
+function WorkflowSettingsTab({ workflow, onChanged }: { workflow: WorkflowDto; onChanged: () => void }) {
+  const [useGoal, setUseGoal] = useState(!!workflow.goalCondition);
+  const [goalProperty, setGoalProperty] = useState(workflow.goalCondition?.conditions[0]?.property ?? "");
+  const [goalOperator, setGoalOperator] = useState<ListOperator>(
+    (workflow.goalCondition?.conditions[0]?.operator as ListOperator) ?? "equals",
+  );
+  const [goalValue, setGoalValue] = useState(
+    workflow.goalCondition?.conditions[0]?.value !== undefined ? String(workflow.goalCondition.conditions[0].value) : "",
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function saveGoal() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const goalCondition: ListFilterConfig | null = useGoal
+        ? {
+            match: "all",
+            conditions: [
+              {
+                property: goalProperty,
+                operator: goalOperator,
+                value: goalOperator === "is_empty" || goalOperator === "is_not_empty" ? undefined : goalValue,
+              },
+            ],
+          }
+        : null;
+      await api.setWorkflowGoal(workflow.id, goalCondition);
+      setNotice("Saved.");
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save goal criteria");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleReenrollment() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setWorkflowReenrollment(workflow.id, !workflow.allowReenrollment);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update re-enrollment");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="workflow-settings-tab">
+      <h3>Goal criteria</h3>
+      <p className="nova-hint">
+        A record that already matches this is taken out of the workflow immediately - no further steps run, and it's logged as
+        "Goal met" rather than a normal completion. Checked once when a record enrolls, and again if the workflow is waiting on a
+        delay step.
+      </p>
+      <label className="workflow-condition-toggle">
+        <input type="checkbox" checked={useGoal} onChange={(e) => setUseGoal(e.target.checked)} /> Set a goal
+      </label>
+      {useGoal && (
+        <div className="inline-form">
+          <input placeholder="property" value={goalProperty} onChange={(e) => setGoalProperty(e.target.value)} />
+          <select value={goalOperator} onChange={(e) => setGoalOperator(e.target.value as ListOperator)}>
+            {LIST_OPERATORS.map((op) => (
+              <option key={op} value={op}>
+                {op}
+              </option>
+            ))}
+          </select>
+          {goalOperator !== "is_empty" && goalOperator !== "is_not_empty" && (
+            <input placeholder="value" value={goalValue} onChange={(e) => setGoalValue(e.target.value)} />
+          )}
+        </div>
+      )}
+      <div className="inline-form">
+        <button type="button" onClick={saveGoal} disabled={busy || (useGoal && !goalProperty)}>
+          Save goal
+        </button>
+      </div>
+
+      <h3>Re-enrollment</h3>
+      <p className="nova-hint">
+        Off: once a record has gone through this workflow, it's never enrolled again. On: every time the trigger matches, it
+        enrolls again, even if it already ran before.
+      </p>
+      <label className="workflow-condition-toggle">
+        <input type="checkbox" checked={workflow.allowReenrollment} onChange={toggleReenrollment} disabled={busy} /> Allow
+        re-enrollment
+      </label>
+
+      {notice && <p>{notice}</p>}
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
 
 /**
  * Workflow execution transparency (added 2026-12-04, see

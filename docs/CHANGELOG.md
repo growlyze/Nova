@@ -2,6 +2,25 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Workflow goal criteria + re-enrollment
+
+HubSpot-parity gap, closed from both directions at once. **Goal
+criteria**: a workflow can now set a condition (`WorkflowDefinition.
+goalCondition`, a `FilterConfig`) that, once met, takes a record out of
+the workflow immediately - checked at enrollment (already met -> skip
+every action, logged as a new `GOAL_MET` run status instead of a normal
+completion) and again when a `WAITING` run wakes up from a delay step
+(met by then -> exit without running the remaining actions, since real
+time passed and the record may have reached the goal independently of
+this workflow). **Re-enrollment**: `evaluateTriggers` never deduplicated
+enrollments at all before this - every matching trigger always created a
+new run, with no way to say "only once." `allowReenrollment` defaults
+true specifically to preserve that exact pre-existing behavior for every
+workflow that already exists; a tenant can now opt into HubSpot's
+stricter "once per record" mode. Both editable from a new "Settings" tab
+on the workflow builder.
+
+
 ## 2026-12-09 - Landing page goal-tagged starter templates
 
 HubSpot-parity gap: every new landing page started as a blank canvas.

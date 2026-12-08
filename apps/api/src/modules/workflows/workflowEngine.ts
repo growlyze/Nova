@@ -5,7 +5,7 @@ import { createRecord, updateRecord } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
 import { renderTemplate, sendEmail } from "../email/emailSender.js";
 import { dispatchWebhookEvent, type PublicWebhookEvent } from "../webhooks/webhookDispatchService.js";
-import { matchesCondition, type FilterCondition } from "../../lib/conditionMatching.js";
+import { matchesCondition, matchesFilter, type FilterCondition, type FilterConfig } from "../../lib/conditionMatching.js";
 import { assertPublicHttpUrl } from "../../lib/urlSafety.js";
 import { safeFetch } from "../../lib/safeFetch.js";
 import { runSandboxedCode } from "../../lib/sandboxedCodeRunner.js";
@@ -117,6 +117,22 @@ async function actionConditionMatches(db: TenantDb, action: WorkflowActionRow, c
   const record = await db.crmRecord.findUnique({ where: { id: ctx.recordId } });
   if (!record) return false;
   return matchesCondition(record.properties as Record<string, unknown>, action.condition as unknown as FilterCondition);
+}
+
+/**
+ * Goal criteria (added 2026-12-09, see docs/ARCHITECTURE.md -> "Workflow
+ * goal criteria + re-enrollment") - same "fetch fresh, not ctx.after"
+ * reasoning as actionConditionMatches above. Checked once at enrollment
+ * (evaluateTriggers, below) and again when a WAITING run wakes up
+ * (workflowDelayProcessor.ts, which already has the record fetched fresh
+ * for its own purposes and calls matchesFilter directly rather than this
+ * helper - this one exists for the enrollment-time check, which doesn't
+ * otherwise fetch the record at all).
+ */
+async function recordMatchesGoal(db: TenantDb, ctx: TriggerContext, goalCondition: FilterConfig): Promise<boolean> {
+  const record = await db.crmRecord.findUnique({ where: { id: ctx.recordId } });
+  if (!record) return false;
+  return matchesFilter(record.properties as Record<string, unknown>, goalCondition);
 }
 
 /** Exported for direct unit testing (constructing a WorkflowActionRow-shaped
@@ -533,6 +549,34 @@ export async function evaluateTriggers(
 
   for (const workflow of workflows) {
     if (!matchesTriggerConfig(event, workflow.triggerConfig, ctx)) continue;
+
+    // Re-enrollment (added 2026-12-09): every workflow created before this
+    // field existed always re-ran on every matching trigger (no dedup
+    // existed at all), so allowReenrollment defaults true to preserve that
+    // exact behavior - this check only ever SKIPS enrollment when a tenant
+    // has explicitly opted into "once per record."
+    if (!workflow.allowReenrollment) {
+      const alreadyEnrolled = await db.workflowRun.findFirst({
+        where: { tenantId: ctx.tenantId, workflowId: workflow.id, recordId: ctx.recordId },
+        select: { id: true },
+      });
+      if (alreadyEnrolled) continue;
+    }
+
+    // Goal criteria (added 2026-12-09): already met at the moment of
+    // enrollment - skip running any actions at all, same as HubSpot's own
+    // "already met the goal" enrollment behavior.
+    if (workflow.goalCondition && (await recordMatchesGoal(db, ctx, workflow.goalCondition as unknown as FilterConfig))) {
+      await recordWorkflowRun(db, {
+        tenantId: ctx.tenantId,
+        workflowId: workflow.id,
+        objectType: objectType.name,
+        recordId: ctx.recordId,
+        steps: [],
+        goalMet: true,
+      });
+      continue;
+    }
 
     const { steps, pausedAt } = await executeActionsFrom(db, workflow, ctx, depth, -1);
 

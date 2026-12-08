@@ -2,7 +2,7 @@ import { Prisma, type TenantDb } from "@nova/db";
 import { recordAudit } from "../audit/auditService.js";
 import type { ActorType } from "@prisma/client";
 import type { TriggerEvent } from "./workflowEngine.js";
-import type { FilterCondition } from "../../lib/conditionMatching.js";
+import type { FilterCondition, FilterConfig } from "../../lib/conditionMatching.js";
 
 /** Found live-testing the new visual workflow builder (2026-12-02): adding
  * an "associated" action with no label used to throw a bare `Error`, which
@@ -284,6 +284,54 @@ export async function setWorkflowActive(
     actorId: params.actorId,
     action: params.isActive ? "workflow.activate" : "workflow.deactivate",
     recordId: workflow.id,
+  });
+
+  return workflow;
+}
+
+/** Goal criteria (added 2026-12-09, see docs/ARCHITECTURE.md -> "Workflow
+ * goal criteria + re-enrollment") - null clears a previously-set goal. */
+export async function setWorkflowGoal(
+  db: TenantDb,
+  params: { tenantId: string; workflowId: string; goalCondition: FilterConfig | null; actorType: ActorType; actorId: string },
+) {
+  const workflow = await db.workflowDefinition.update({
+    where: { id: params.workflowId },
+    data: { goalCondition: params.goalCondition ? (params.goalCondition as object) : Prisma.JsonNull },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "workflow.set_goal",
+    recordId: workflow.id,
+    after: { goalCondition: params.goalCondition },
+  });
+
+  return workflow;
+}
+
+/** Re-enrollment (added 2026-12-09, see docs/ARCHITECTURE.md -> "Workflow
+ * goal criteria + re-enrollment") - see schema.prisma's allowReenrollment
+ * doc comment for why this defaults true rather than HubSpot's own
+ * once-per-record default. */
+export async function setWorkflowReenrollment(
+  db: TenantDb,
+  params: { tenantId: string; workflowId: string; allowReenrollment: boolean; actorType: ActorType; actorId: string },
+) {
+  const workflow = await db.workflowDefinition.update({
+    where: { id: params.workflowId },
+    data: { allowReenrollment: params.allowReenrollment },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "workflow.set_reenrollment",
+    recordId: workflow.id,
+    after: { allowReenrollment: params.allowReenrollment },
   });
 
   return workflow;

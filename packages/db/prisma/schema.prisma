@@ -486,6 +486,19 @@ model WorkflowDefinition {
   isActive         Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+  // Goal criteria + re-enrollment (added 2026-12-09, see
+  // docs/ARCHITECTURE.md -> "Workflow goal criteria + re-enrollment").
+  // goalCondition stores a FilterConfig (conditionMatching.ts) - checked at
+  // enrollment time (already met -> skip straight to GOAL_MET, no actions
+  // run) and again when a WAITING run resumes from a delay (met by then ->
+  // exit without running the remaining actions). null means no goal set,
+  // the exact pre-existing behavior. allowReenrollment defaults true
+  // because this is the ALREADY-EXISTING behavior for every workflow
+  // created before this field existed (evaluateTriggers never deduplicated
+  // enrollments) - false is the new, opt-in, HubSpot-matching "only once
+  // per record" mode.
+  goalCondition     Json?
+  allowReenrollment Boolean  @default(true)
 
   actions WorkflowAction[]
   runs    WorkflowRun[]
@@ -517,6 +530,13 @@ enum WorkflowRunStatus {
   /// delay action"): the run stopped partway through its action list and is
   /// waiting for resumeAt - not a terminal status, finishedAt stays null.
   WAITING
+  /// Goal criteria (added 2026-12-09, see docs/ARCHITECTURE.md -> "Workflow
+  /// goal criteria + re-enrollment"): the record already matched the
+  /// workflow's goal condition - either at enrollment (no actions ever ran,
+  /// steps is empty) or when a WAITING run woke up and found the goal now
+  /// met (no further actions ran from that point). Distinct from SUCCESS -
+  /// "achieved the goal" is a different outcome than "ran every action."
+  GOAL_MET
 }
 
 enum WorkflowRunStepStatus {

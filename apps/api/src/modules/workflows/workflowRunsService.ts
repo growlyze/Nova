@@ -89,6 +89,11 @@ export async function recordWorkflowRun(
     recordId: string;
     steps: WorkflowRunStepInput[];
     waitingAt?: WorkflowRunPauseInput;
+    /** Goal criteria (added 2026-12-09) - the record already matched the
+     * workflow's goal at enrollment, before any action ran. Takes
+     * precedence over waitingAt/computeRunStatus (mutually exclusive in
+     * practice - evaluateTriggers never sets both). */
+    goalMet?: boolean;
   },
 ) {
   await db.workflowRun.create({
@@ -97,8 +102,8 @@ export async function recordWorkflowRun(
       workflowId: params.workflowId,
       objectType: params.objectType,
       recordId: params.recordId,
-      status: params.waitingAt ? "WAITING" : computeRunStatus(params.steps),
-      finishedAt: params.waitingAt ? null : new Date(),
+      status: params.goalMet ? "GOAL_MET" : params.waitingAt ? "WAITING" : computeRunStatus(params.steps),
+      finishedAt: params.goalMet || !params.waitingAt ? new Date() : null,
       resumeAt: params.waitingAt?.resumeAt ?? null,
       resumeActionOrder: params.waitingAt?.resumeActionOrder ?? null,
       resumeDepth: params.waitingAt?.resumeDepth ?? null,

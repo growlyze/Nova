@@ -3662,6 +3662,51 @@ href, the same "wire it up after" posture as adding one by hand -
 real form. Leaving the goal blank keeps the exact pre-existing behavior
 (empty `blocks: []`). The page list shows the goal as a tag per page.
 
+## Workflow goal criteria + re-enrollment (added 2026-12-09)
+
+Two related HubSpot-parity gaps, closed together.
+
+**Goal criteria**: `WorkflowDefinition.goalCondition` stores a
+`FilterConfig` (conditionMatching.ts - the same match/conditions[] shape
+Lists and lead scoring already use, not a bespoke single-condition
+shape). `workflowEngine.ts`'s new `recordMatchesGoal` checks it in
+`evaluateTriggers` BEFORE running any actions - if already met, the run
+is recorded with the new `WorkflowRunStatus.GOAL_MET` and zero steps,
+skipping execution entirely (matches HubSpot's own "already met the
+goal" enrollment behavior). It's checked again in
+`workflowDelayProcessor.ts`'s resume path, reusing the record it already
+fetches fresh for its own purposes rather than a second query - this is
+the case that actually matters in practice, since real time passes while
+a run sits `WAITING` and the record may reach the goal independently of
+this workflow (e.g. a deal closes while a nurture sequence is mid-delay).
+Deliberately NOT checked before every synchronous action within a single
+uninterrupted run (no delay reached) - nothing external can change the
+record between two actions in the same transaction tick, so the only
+place elapsed real time creates a meaningfully different record is
+around a delay, which is exactly where both checks live.
+
+**Re-enrollment**: `evaluateTriggers` had never deduplicated enrollments
+at all - every matching trigger event always created a new
+`WorkflowRun`, with no way to prevent a frequently-changing property from
+re-running a workflow on every single change. `allowReenrollment`
+defaults `true` specifically because that's the literal pre-existing
+behavior for every workflow created before this field existed - flipping
+the default to HubSpot's own "once per record" would have silently
+changed what every existing automation does. Setting it `false` makes
+`evaluateTriggers` check for any prior `WorkflowRun` for that
+`(workflowId, recordId)` pair before enrolling again.
+
+Both are editable from a new "Settings" tab on the workflow builder
+(`WorkflowSettingsTab` in `WorkflowBuilder.tsx`), reusing the exact
+checkbox-toggle-reveals-a-condition-row UI `ActionEditorPanel`'s own
+if/then gate already uses - the goal condition UI only ever
+reads/writes a single condition today even though the backend stores a
+full multi-condition `FilterConfig`; a richer AND/OR builder is a
+reasonable future enhancement, not required for this to work. New `PATCH
+/workflows/:workflowId/goal` (`goalCondition: FilterConfig | null`) and
+`PATCH /workflows/:workflowId/reenrollment` (`allowReenrollment:
+boolean`).
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -943,10 +943,12 @@ export interface WorkflowDto {
   triggerEvent: string;
   triggerConfig: Record<string, unknown>;
   isActive: boolean;
+  goalCondition: ListFilterConfig | null;
+  allowReenrollment: boolean;
   actions: WorkflowActionDto[];
 }
 
-export type WorkflowRunStatus = "SUCCESS" | "PARTIAL_FAILURE" | "SKIPPED" | "FAILED" | "WAITING";
+export type WorkflowRunStatus = "SUCCESS" | "PARTIAL_FAILURE" | "SKIPPED" | "FAILED" | "WAITING" | "GOAL_MET";
 export type WorkflowRunStepStatus = "RAN" | "SKIPPED" | "FAILED";
 
 export interface WorkflowRunSummaryDto {
@@ -1434,6 +1436,13 @@ export const api = {
   deleteWorkflow: (workflowId: string) => request<void>(`/workflows/${workflowId}`, { method: "DELETE" }),
   setWorkflowActive: (workflowId: string, isActive: boolean) =>
     request<WorkflowDto>(`/workflows/${workflowId}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  setWorkflowGoal: (workflowId: string, goalCondition: ListFilterConfig | null) =>
+    request<WorkflowDto>(`/workflows/${workflowId}/goal`, { method: "PATCH", body: JSON.stringify({ goalCondition }) }),
+  setWorkflowReenrollment: (workflowId: string, allowReenrollment: boolean) =>
+    request<WorkflowDto>(`/workflows/${workflowId}/reenrollment`, {
+      method: "PATCH",
+      body: JSON.stringify({ allowReenrollment }),
+    }),
   listWorkflowRuns: (workflowId: string, params?: { limit?: number; offset?: number }) => {
     const query = new URLSearchParams();
     if (params?.limit !== undefined) query.set("limit", String(params.limit));

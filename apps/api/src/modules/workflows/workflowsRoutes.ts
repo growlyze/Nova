@@ -12,9 +12,12 @@ import {
   renameWorkflow,
   reorderWorkflowActions,
   setWorkflowActive,
+  setWorkflowGoal,
+  setWorkflowReenrollment,
   updateWorkflowAction,
 } from "./workflowsService.js";
 import { getWorkflowRun, listWorkflowRuns } from "./workflowRunsService.js";
+import { FilterConfigSchema } from "../../lib/conditionMatching.js";
 
 const TriggerEventEnum = z.enum(["record_created", "property_changed", "association_created"]);
 
@@ -133,6 +136,24 @@ export async function workflowsRoutes(app: FastifyInstance) {
     const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body);
     return withTenant(session.tenantId, (db) =>
       setWorkflowActive(db, { tenantId: session.tenantId, workflowId, isActive, actorType: "USER", actorId: session.userId }),
+    );
+  });
+
+  app.patch("/workflows/:workflowId/goal", async (req) => {
+    const session = requireSession(req);
+    const { workflowId } = req.params as { workflowId: string };
+    const { goalCondition } = z.object({ goalCondition: FilterConfigSchema.nullable() }).parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      setWorkflowGoal(db, { tenantId: session.tenantId, workflowId, goalCondition, actorType: "USER", actorId: session.userId }),
+    );
+  });
+
+  app.patch("/workflows/:workflowId/reenrollment", async (req) => {
+    const session = requireSession(req);
+    const { workflowId } = req.params as { workflowId: string };
+    const { allowReenrollment } = z.object({ allowReenrollment: z.boolean() }).parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      setWorkflowReenrollment(db, { tenantId: session.tenantId, workflowId, allowReenrollment, actorType: "USER", actorId: session.userId }),
     );
   });
 

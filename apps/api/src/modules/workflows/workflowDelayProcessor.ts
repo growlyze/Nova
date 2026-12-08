@@ -1,6 +1,7 @@
 import { prisma, withTenant, type TenantDb } from "@nova/db";
 import { executeActionsFrom, type TriggerContext } from "./workflowEngine.js";
 import { appendWorkflowRunSteps } from "./workflowRunsService.js";
+import { matchesFilter, type FilterConfig } from "../../lib/conditionMatching.js";
 
 /**
  * Background resumer for the "delay" workflow action (added 2026-12-07, see
@@ -39,6 +40,23 @@ async function resumeDueWorkflowRunsForTenant(db: TenantDb, tenantId: string, no
       await db.workflowRun.update({
         where: { id: run.id },
         data: { status: "FAILED", finishedAt: now, resumeAt: null, resumeActionOrder: null, resumeDepth: null },
+      });
+      continue;
+    }
+
+    // Goal criteria (added 2026-12-09, see docs/ARCHITECTURE.md -> "Workflow
+    // goal criteria + re-enrollment"): re-checked here, not just at
+    // enrollment, because real time has actually passed while this run sat
+    // WAITING - the record may have reached the goal independently of this
+    // workflow. `record` is already fetched fresh above for this exact
+    // tenant/run, so this reuses it rather than a second fetch.
+    if (
+      run.workflow.goalCondition &&
+      matchesFilter(record.properties as Record<string, unknown>, run.workflow.goalCondition as unknown as FilterConfig)
+    ) {
+      await db.workflowRun.update({
+        where: { id: run.id },
+        data: { status: "GOAL_MET", finishedAt: now, resumeAt: null, resumeActionOrder: null, resumeDepth: null },
       });
       continue;
     }

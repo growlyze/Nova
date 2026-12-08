@@ -6,6 +6,7 @@ import { processSlaRules } from "./modules/sla/slaService.js";
 import { processAllDueSocialPosts } from "./modules/social/socialPostsService.js";
 import { processAllDueWorkflowDelays } from "./modules/workflows/workflowDelayProcessor.js";
 import { processAllDueEmailBlastTests } from "./modules/emailBlasts/emailBlastTestProcessor.js";
+import { processAllDueScheduledBlogPosts } from "./modules/blog/blogScheduleProcessor.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
 import { backfillDefaultTicketPipelines } from "./modules/helpdesk/helpDeskService.js";
 
@@ -70,3 +71,12 @@ const EMAIL_BLAST_TEST_POLL_INTERVAL_MS = 300_000;
 setInterval(() => {
   processAllDueEmailBlastTests().catch((err) => app.log.error({ err }, "email blast test finalization failed"));
 }, EMAIL_BLAST_TEST_POLL_INTERVAL_MS);
+
+// Same minute-granularity reasoning as the social post poller above - a
+// blog post scheduled for a specific time should go out close to on
+// time, not up to 5 minutes late. See docs/ARCHITECTURE.md -> "Scheduled
+// blog publishing".
+const BLOG_SCHEDULE_POLL_INTERVAL_MS = 60_000;
+setInterval(() => {
+  processAllDueScheduledBlogPosts().catch((err) => app.log.error({ err }, "scheduled blog post publishing failed"));
+}, BLOG_SCHEDULE_POLL_INTERVAL_MS);

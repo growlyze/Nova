@@ -81,7 +81,7 @@ import { customReportsRoutes } from "./modules/reports/customReportsRoutes.js";
 import { playbooksRoutes } from "./modules/playbooks/playbooksRoutes.js";
 import { blogRoutes } from "./modules/blog/blogRoutes.js";
 import { publicBlogRoutes } from "./modules/blog/publicBlogRoutes.js";
-import { BlogSlugConflictError } from "./modules/blog/blogService.js";
+import { BlogSlugConflictError, InvalidScheduleError } from "./modules/blog/blogService.js";
 import { adAccountsRoutes } from "./modules/ads/adAccountsRoutes.js";
 import { publicAdCallbackRoutes } from "./modules/ads/publicAdCallbackRoutes.js";
 import { quickBooksRoutes } from "./modules/accounting/quickBooksRoutes.js";
@@ -154,7 +154,8 @@ export async function buildServer() {
       error instanceof FileTooLargeError ||
       error instanceof WorkflowActionValidationError ||
       error instanceof EmailBlastTestConfigError ||
-      error instanceof EmailBlastNotTestingError
+      error instanceof EmailBlastNotTestingError ||
+      error instanceof InvalidScheduleError
     ) {
       return reply.code(400).send({ error: error.message });
     }

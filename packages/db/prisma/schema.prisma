@@ -1632,6 +1632,15 @@ model BlogPost {
   updatedAt   DateTime          @updatedAt
   // See SocialPost.campaignId's comment (added 2026-12-07).
   campaignId  String?
+  // Scheduled future-dated publishing (added 2026-12-08, see
+  // docs/ARCHITECTURE.md -> "Scheduled blog publishing"). Deliberately NOT
+  // a third value on the shared LandingPageStatus enum - that would also
+  // apply to LandingPage/the other model reusing it, which was never
+  // asked for. "Scheduled" is just a DRAFT post with a future
+  // scheduledAt; blogScheduleProcessor.ts flips it to PUBLISHED once due.
+  // Any manual publish/unpublish (setBlogPostStatus) clears this, since a
+  // manual override should always win over a pending schedule.
+  scheduledAt DateTime?
 
   @@unique([tenantId, slug])
   @@index([tenantId, campaignId])

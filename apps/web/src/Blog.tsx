@@ -32,6 +32,7 @@ export function Blog() {
   const [blocks, setBlocks] = useState<PageBlockDto[]>([]);
   const [authorName, setAuthorName] = useState("");
   const [tagsInput, setTagsInput] = useState("");
+  const [scheduleInput, setScheduleInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [forms, setForms] = useState<LeadFormDto[]>([]);
   const [videos, setVideos] = useState<VideoDto[]>([]);
@@ -116,6 +117,34 @@ export function Blog() {
     }
   }
 
+  async function schedulePost() {
+    if (!selected || !scheduleInput) return;
+    setBusy(true);
+    try {
+      await api.scheduleBlogPost(selected.id, new Date(scheduleInput).toISOString());
+      setScheduleInput("");
+      await refresh();
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to schedule post");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelSchedule() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      await api.scheduleBlogPost(selected.id, null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to cancel schedule");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(postId: string) {
     if (!window.confirm("Delete this blog post?")) return;
     await api.deleteBlogPost(postId);
@@ -158,7 +187,10 @@ export function Blog() {
             <tr key={p.id} className={p.id === selectedId ? "page-row-selected" : ""} onClick={() => selectPost(p)}>
               <td>{p.title}</td>
               <td>{p.slug}</td>
-              <td>{p.status}</td>
+              <td>
+                {p.status}
+                {p.status === "DRAFT" && p.scheduledAt && ` (scheduled ${new Date(p.scheduledAt).toLocaleString()})`}
+              </td>
               <td>
                 {p.status === "PUBLISHED" && (
                   <a href={p.publicUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
@@ -208,6 +240,26 @@ export function Blog() {
               {selected.status === "PUBLISHED" ? "Unpublish" : "Publish"}
             </button>
           </div>
+
+          {selected.status === "DRAFT" && (
+            <div className="inline-form">
+              {selected.scheduledAt ? (
+                <>
+                  <p>Scheduled to publish at {new Date(selected.scheduledAt).toLocaleString()}</p>
+                  <button type="button" onClick={cancelSchedule} disabled={busy}>
+                    Cancel schedule
+                  </button>
+                </>
+              ) : (
+                <>
+                  <input type="datetime-local" value={scheduleInput} onChange={(e) => setScheduleInput(e.target.value)} />
+                  <button type="button" onClick={schedulePost} disabled={busy || !scheduleInput}>
+                    Schedule
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

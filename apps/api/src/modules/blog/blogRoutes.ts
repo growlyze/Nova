@@ -7,6 +7,7 @@ import {
   deleteBlogPost,
   getBlogPost,
   listBlogPosts,
+  scheduleBlogPost,
   setBlogPostStatus,
   updateBlogPostBlocks,
   updateBlogPostMeta,
@@ -61,6 +62,21 @@ export async function blogRoutes(app: FastifyInstance) {
     const { status } = z.object({ status: z.enum(["DRAFT", "PUBLISHED"]) }).parse(req.body);
     return withTenant(session.tenantId, (db) =>
       setBlogPostStatus(db, { tenantId: session.tenantId, postId, status, actorType: "USER", actorId: session.userId }),
+    );
+  });
+
+  app.patch("/blog/posts/:postId/schedule", async (req) => {
+    const session = requireSession(req);
+    const { postId } = req.params as { postId: string };
+    const { scheduledAt } = z.object({ scheduledAt: z.string().datetime().nullable() }).parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      scheduleBlogPost(db, {
+        tenantId: session.tenantId,
+        postId,
+        scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
+        actorType: "USER",
+        actorId: session.userId,
+      }),
     );
   });
 

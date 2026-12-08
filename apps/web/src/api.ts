@@ -505,6 +505,7 @@ export interface BlogPostDto {
   blocks: PageBlockDto[];
   status: "DRAFT" | "PUBLISHED";
   publishedAt: string | null;
+  scheduledAt: string | null;
   publicUrl: string;
   createdAt: string;
   updatedAt: string;
@@ -1112,6 +1113,8 @@ export const api = {
     request<BlogPostDto>(`/blog/posts/${postId}/meta`, { method: "PATCH", body: JSON.stringify(data) }),
   setBlogPostStatus: (postId: string, status: "DRAFT" | "PUBLISHED") =>
     request<BlogPostDto>(`/blog/posts/${postId}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  scheduleBlogPost: (postId: string, scheduledAt: string | null) =>
+    request<BlogPostDto>(`/blog/posts/${postId}/schedule`, { method: "PATCH", body: JSON.stringify({ scheduledAt }) }),
   deleteBlogPost: (postId: string) => request<void>(`/blog/posts/${postId}`, { method: "DELETE" }),
   listLeadForms: () => request<LeadFormDto[]>("/lead-forms"),
   createLeadForm: (data: { name: string; objectType: string; fieldNames: string[]; successMessage?: string }) =>

@@ -3620,6 +3620,28 @@ tenant-isolation table list and to `rlsCoverage.integration.test.ts`'s
 see that file's own doc comment for why skipping either is a real
 security gap, not a stylistic one.
 
+## Scheduled blog publishing (added 2026-12-09)
+
+`BlogPost` already had tags end-to-end (model/service/UI) - the real gap
+was publishing being manual-only. Added `scheduledAt DateTime?` to
+`BlogPost` directly, rather than a third value on the shared
+`LandingPageStatus` enum (`DRAFT`/`PUBLISHED`) that `LandingPage` and
+another model also reuse - a `SCHEDULED` enum value would have reached
+both of those, which was never asked for. "Scheduled" is purely a
+DRAFT post with a future `scheduledAt`; `blogService.ts`'s
+`scheduleBlogPost` validates the time is in the future and the post
+isn't already published, and `setBlogPostStatus` (manual publish/
+unpublish) always clears `scheduledAt` - a manual override wins over any
+pending schedule. New `blogScheduleProcessor.ts` mirrors
+`socialPostsService.ts`'s `processDueSocialPostsForTenant` (same `FOR
+UPDATE SKIP LOCKED` claim), polled every 60s like the social-post
+scheduler - a closer precedent than the workflow-delay/email-A/B-test
+pollers' 5-minute interval, since a post scheduled for a specific time
+should go out close to on time. `publishedAt` is stamped to the
+*intended* `scheduledAt` time, not whenever the poller happened to
+notice. `PATCH /blog/posts/:postId/schedule` (`scheduledAt: string |
+null`) both schedules and cancels.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

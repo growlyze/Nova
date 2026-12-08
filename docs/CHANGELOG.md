@@ -2,6 +2,25 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Scheduled blog publishing
+
+HubSpot-parity gap: `BlogPost` already had tags end-to-end (model,
+service, UI), but publishing was manual-only (draft/published, no
+future-dated schedule). Added `scheduledAt` to `BlogPost` - deliberately
+NOT a third value on the shared `LandingPageStatus` enum, since that
+would also reach `LandingPage`/the other model reusing it, which was
+never asked for. "Scheduled" is just a DRAFT post with a future
+`scheduledAt`; new `blogScheduleProcessor.ts` (same `FOR UPDATE SKIP
+LOCKED` claim shape as the social-post scheduler - the closer
+minute-granularity precedent than the hour-scale workflow-delay/email-A/B
+pollers, polling every 60s) flips it to PUBLISHED once due, stamping
+`publishedAt` to the *intended* scheduled time rather than whenever the
+poller happened to tick. A manual publish/unpublish always clears a
+pending schedule. New `PATCH /blog/posts/:postId/schedule` (`scheduledAt:
+string | null`); the Blog page shows a datetime picker + "Schedule" when
+a post is a draft, or "Scheduled to publish at X" + "Cancel schedule"
+once one is set.
+
 ## 2026-12-08 - Settings navigation regrouped
 
 Flagged against a batch of HubSpot settings screenshots: Settings used a

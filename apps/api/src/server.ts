@@ -40,6 +40,8 @@ import { publicQuoteRoutes } from "./modules/quotes/publicQuoteRoutes.js";
 import { scoringRoutes } from "./modules/scoring/scoringRoutes.js";
 import { slaRoutes } from "./modules/sla/slaRoutes.js";
 import { campaignAssetsRoutes } from "./modules/campaigns/campaignAssetsRoutes.js";
+import { companyHierarchyRoutes } from "./modules/companies/companyHierarchyRoutes.js";
+import { InvalidParentCompanyError } from "./modules/companies/companyHierarchyService.js";
 import { helpDeskRoutes } from "./modules/helpdesk/helpDeskRoutes.js";
 import { surveysRoutes } from "./modules/surveys/surveysRoutes.js";
 import { publicSurveyRoutes } from "./modules/surveys/publicSurveyRoutes.js";
@@ -155,7 +157,8 @@ export async function buildServer() {
       error instanceof WorkflowActionValidationError ||
       error instanceof EmailBlastTestConfigError ||
       error instanceof EmailBlastNotTestingError ||
-      error instanceof InvalidScheduleError
+      error instanceof InvalidScheduleError ||
+      error instanceof InvalidParentCompanyError
     ) {
       return reply.code(400).send({ error: error.message });
     }
@@ -340,6 +343,7 @@ export async function buildServer() {
   await app.register(scoringRoutes);
   await app.register(slaRoutes);
   await app.register(campaignAssetsRoutes);
+  await app.register(companyHierarchyRoutes);
   await app.register(helpDeskRoutes);
   await app.register(surveysRoutes);
   await app.register(publicSurveyRoutes);

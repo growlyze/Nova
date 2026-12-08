@@ -22,6 +22,7 @@ import { EmailComposer } from "./EmailComposer.js";
 import { SmsThread } from "./SmsThread.js";
 import { SlaCountdown } from "./SlaCountdown.js";
 import { CampaignAssets } from "./CampaignAssets.js";
+import { CompanyHierarchy } from "./CompanyHierarchy.js";
 import { RecordSidebar } from "./RecordSidebar.js";
 
 const PAGE_SIZE = 50;
@@ -994,6 +995,7 @@ function RecordDetail({
             }}
           />
           <CampaignAssets objectType={objectType.name} recordId={recordId} />
+          <CompanyHierarchy objectType={objectType.name} recordId={recordId} />
           <RecordTimeline objectType={objectType.name} recordId={recordId} refreshKey={timelineRefreshKey} />
         </div>
 

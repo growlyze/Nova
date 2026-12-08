@@ -925,6 +925,16 @@ export interface RecordSidebarPreferenceDto {
   hiddenCards: string[];
 }
 
+export interface CompanyHierarchyNodeDto {
+  id: string;
+  primaryLabel: string | null;
+}
+
+export interface CompanyHierarchyDto {
+  ancestors: CompanyHierarchyNodeDto[];
+  children: CompanyHierarchyNodeDto[];
+}
+
 export type ScopeConfigDto = { target: "self" | "associated"; label?: string };
 
 export interface WorkflowActionDto {
@@ -1253,6 +1263,9 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(data),
     }),
+  getCompanyHierarchy: (companyId: string) => request<CompanyHierarchyDto>(`/records/company/${companyId}/hierarchy`),
+  setCompanyParent: (companyId: string, parentCompanyId: string | null) =>
+    request<void>(`/records/company/${companyId}/hierarchy/parent`, { method: "PUT", body: JSON.stringify({ parentCompanyId }) }),
   listCustomTables: () => request<CustomTableDto[]>("/custom-tables"),
   createCustomTable: (data: { label: string; columns: CustomTableColumn[] }) =>
     request<CustomTableDto>("/custom-tables", { method: "POST", body: JSON.stringify(data) }),

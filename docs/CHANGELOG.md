@@ -2,6 +2,24 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Company parent/child hierarchy
+
+HubSpot-parity gap: no way to express that one Company is a subsidiary/
+branch of another. Built on the EXISTING generic Association model with
+a fixed, reserved label (`company_parent`) rather than a new schema
+column - `fromRecordId` is the child, `toRecordId` is the parent.
+`companyHierarchyService.ts` enforces "one parent per company" (setting
+a new parent replaces, rather than adds to, any existing one) and "no
+cycles" (walks the proposed parent's own ancestor chain before allowing
+it) explicitly in application code, rather than relying on the generic
+`AssociationDefinition.cardinality` mechanism - its `ONE_TO_MANY`
+semantics restrict whichever side is `toRecordId`, which reads confusingly
+for "one parent, many children" and would have been easy to get backwards.
+A new "Company hierarchy" section (self-hides for every object type
+except "company", same pattern as `SlaCountdown`/`CampaignAssets`) shows
+the ancestor breadcrumb and direct children, with a picker to set/clear
+the parent.
+
 ## 2026-12-09 - Workflow goal criteria + re-enrollment
 
 HubSpot-parity gap, closed from both directions at once. **Goal

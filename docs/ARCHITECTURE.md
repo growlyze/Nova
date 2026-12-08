@@ -3707,6 +3707,48 @@ reasonable future enhancement, not required for this to work. New `PATCH
 `PATCH /workflows/:workflowId/reenrollment` (`allowReenrollment:
 boolean`).
 
+## Company parent/child hierarchy (added 2026-12-09)
+
+Built on the existing generic `Association` model with a fixed, reserved
+label (`"company_parent"`) rather than a new schema column -
+`companyHierarchyService.ts` is a dedicated, explicitly-scoped module for
+one object type's business rule, same precedent as
+`campaignAssetsService.ts`'s `getCampaignAssets` (not the forbidden kind
+of per-object-type branching, which specifically means scattering
+`if (objectType === "x")` through `ObjectWorkspace.tsx`/
+`recordsService.ts`'s generic CRUD/rendering paths). Direction
+convention: `fromRecordId` is the CHILD, `toRecordId` is the PARENT -
+read forward, "the fromRecord's parent company is the toRecord."
+
+Deliberately does NOT use the generic `AssociationDefinition.cardinality`
+mechanism (`ONE_TO_ONE`/`ONE_TO_MANY`/`MANY_TO_MANY`) for "one parent,
+many children" - that mechanism's `ONE_TO_MANY` restricts whichever side
+is `toRecordId` to a single association, which would have meant the
+*parent* could only ever have one incoming link (one child total) unless
+the child/parent roles were assigned to `from`/`to` in the specific,
+easy-to-get-backwards direction that makes the enforcement correct. More
+explicit and more testable to enforce "one parent per company" (setting
+a new parent replaces, not adds to, any existing one - `setCompanyParent`
+deletes the old `company_parent` association before creating the new
+one) and "no cycles" (walks the proposed parent's own ancestor chain,
+via the same association-label query `getCompanyHierarchy` itself uses,
+before allowing it) directly in application code instead.
+
+`getCompanyHierarchy` returns the full root-first ancestor chain (not
+just the immediate parent) plus one level of direct children - a full
+multi-level descendant tree was considered and skipped for the default
+view: HubSpot's own card shows the parent breadcrumb + direct children,
+not an infinitely expandable org chart, and a deeply nested tree is
+unwieldy in a sidebar-card-sized UI anyway. New `CompanyHierarchy.tsx`
+(self-hides for every object type except "company", same pattern as
+`SlaCountdown`/`CampaignAssets`) shows the breadcrumb and children, with
+a picker (reusing `api.listRecords("company")`) to set or clear the
+parent. New `GET /records/company/:id/hierarchy` and `PUT
+/records/company/:id/hierarchy/parent` (`parentCompanyId: string |
+null`) - nested under the literal `/company/` path rather than a generic
+`:objectTypeName` param, since this feature only ever applies to that one
+object type.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -908,6 +908,11 @@ export interface AssociationDto {
   toRecord: CrmRecordDto & { objectTypeId: string };
 }
 
+export interface RecordSidebarPreferenceDto {
+  cardOrder: string[] | null;
+  hiddenCards: string[];
+}
+
 export type ScopeConfigDto = { target: "self" | "associated"; label?: string };
 
 export interface WorkflowActionDto {
@@ -1224,6 +1229,13 @@ export const api = {
     request<{ columns: string[] }>(`/object-list-preferences/${objectTypeName}`, {
       method: "PUT",
       body: JSON.stringify({ columns }),
+    }),
+  getRecordSidebarPreference: (objectType: string) =>
+    request<RecordSidebarPreferenceDto>(`/record-sidebar-preferences/${objectType}`),
+  setRecordSidebarPreference: (objectType: string, data: { cardOrder: string[]; hiddenCards: string[] }) =>
+    request<{ cardOrder: string[]; hiddenCards: string[] }>(`/record-sidebar-preferences/${objectType}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
     }),
   listCustomTables: () => request<CustomTableDto[]>("/custom-tables"),
   createCustomTable: (data: { label: string; columns: CustomTableColumn[] }) =>

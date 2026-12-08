@@ -114,6 +114,7 @@ model Tenant {
   lists                  List[]
   listMemberships        ListMembership[]
   objectListPreferences  ObjectListPreference[]
+  recordSidebarPreferences RecordSidebarPreference[]
   savedReports           SavedReport[]
   leadForms              LeadForm[]
   bookingPages           BookingPage[]
@@ -299,6 +300,7 @@ model ObjectTypeDefinition {
   incomingWebhookEndpoints IncomingWebhookEndpoint[]
   lists        List[]
   objectListPreferences ObjectListPreference[]
+  recordSidebarPreferences RecordSidebarPreference[]
   savedReports SavedReport[]
   leadForms    LeadForm[]
   objectPermissions ObjectPermission[]
@@ -1473,6 +1475,35 @@ model ObjectListPreference {
   objectType   ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
   userId       String
   columns      Json     // ordered string[] of property names
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, userId, objectTypeId])
+}
+
+/// Per-user "which association cards show, in what order" layout for a
+/// record detail page's right-hand sidebar (HubSpot-style: a card per
+/// OTHER associated object type - Companies, Deals, Tickets, etc. - rather
+/// than one flat list). One row per (user, the object type being VIEWED),
+/// same shape/justification as ObjectListPreference above: this is a
+/// personal display preference, not a tenant-visible saved view, so it
+/// gets its own table rather than overloading List. `cardOrder` is the
+/// ordered string[] of OTHER object types' machine names the user has
+/// explicitly arranged; absence (no row) means "no explicit order saved
+/// yet" and the frontend falls back to its own default (every object type
+/// with at least one current association, alphabetical). `hiddenCards` is
+/// a separate string[] rather than just omitting a type from `cardOrder`,
+/// so a type the user has hidden stays hidden even after a brand-new
+/// association of that type would otherwise have made it reappear.
+model RecordSidebarPreference {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  objectTypeId String   // the type being VIEWED (e.g. "contact") - cards are for every OTHER type
+  objectType   ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
+  userId       String
+  cardOrder    Json     // ordered string[] of OTHER object type machine names
+  hiddenCards  Json     // string[] of OTHER object type machine names to hide entirely
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

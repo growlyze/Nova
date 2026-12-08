@@ -3564,6 +3564,62 @@ interval - kept simple) and a "Pick winner now" button; a finished A/B
 test blast (`status: "sent"` and `subjectB` not null) shows which variant
 won.
 
+## Record detail sidebar (added 2026-12-08)
+
+Flagged against a live screenshot of `crm.growlyze.com`'s own Contact
+record page: `RecordDetail` (`ObjectWorkspace.tsx`) rendered a single flat
+column - properties, then a plain `<ul className="association-list">` of
+every association with no grouping, then a global "Associate with..."
+form - inside `.app-content`'s 1100px cap, leaving a large dead strip of
+background on any reasonably wide screen. HubSpot's own record pages use
+that space for a right-hand sidebar of per-associated-type cards
+(Companies, Deals, Tickets, etc.), each showing a few associated records
+with quick links and its own "+ Add", with the card set/order
+user-customizable.
+
+New `RecordSidebar.tsx` groups the record's existing `associations` (no
+extra fetch - same array `RecordDetail` already loads via `load()`) by the
+OTHER record's object type, same `a.fromRecordId === recordId ?
+a.toRecord : a.fromRecord` direction logic the old flat list already used
+- data-driven, not per-object-type branching. Each card shows up to 5
+linked records with a "View all N" toggle (local state only), and a
+scoped "+ Add" inline form (the type is already known, so no need to
+re-pick it - just `api.listRecords(type)` for the picker, a label input,
+and the same `createAssociation` call/direction the old global form used).
+
+Card set and order are a new per-user preference,
+`RecordSidebarPreference` (schema.prisma, next to `ObjectListPreference`
+- same "personal display preference, no audit log" precedent), backed by
+`recordSidebarPreferencesService.ts`/`recordSidebarPreferencesRoutes.ts`
+(`GET/PUT /record-sidebar-preferences/:objectTypeName`, plain
+`requireSession`-only auth - an exact mirror of
+`objectListPreferencesService.ts`/`objectListPreferencesRoutes.ts`'s
+pair). `cardOrder: null` (no row yet) means "no explicit order saved" -
+the frontend defaults to every object type with >=1 current association,
+alphabetical by label; once a preference exists, it's that saved
+`cardOrder` minus `hiddenCards`, plus any brand-new association type the
+user has never explicitly seen (not in `cardOrder` or `hiddenCards`)
+appended alphabetically, so a new kind of association is never silently
+hidden. The "Customize sidebar" panel (`ColumnEditor`'s exact
+checkbox-plus-▲/▼-reorder interaction, adapted from property names to
+object type names) lists every other object type in the tenant, not just
+currently-associated ones, so a tenant can pin an empty card to make
+adding easy later.
+
+`ObjectWorkspace.tsx`'s `RecordDetail` now renders
+`.record-detail-layout` (CSS grid: a flexible `.record-detail-main`
+column plus a fixed ~300px `.record-detail-sidebar`), replacing the old
+flat `<h3>Associations</h3>` block and global associate `<form>` entirely
+- that functionality now lives in the sidebar's own per-card "+ Add".
+Collapses to a single stacked column at the same 800px breakpoint as
+every other two-column layout in `styles.css` (`.home-columns`).
+
+`RecordSidebarPreference` was added to `packages/db/sql/enable-rls.sql`'s
+tenant-isolation table list and to `rlsCoverage.integration.test.ts`'s
+`EXPECTED_TENANT_SCOPED_TABLES` in the same change that added the table -
+see that file's own doc comment for why skipping either is a real
+security gap, not a stylistic one.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

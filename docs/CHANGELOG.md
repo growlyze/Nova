@@ -2,6 +2,25 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-08 - Record detail sidebar
+
+Flagged from a live screenshot of a Contact record page: the record
+detail view was a single flat column (properties, then every association
+in one plain `<ul>`, then a global "Associate with..." form) that topped
+out well short of the viewport inside `.app-content`'s 1100px cap,
+leaving a dead strip of background on the right - HubSpot's own record
+pages use that space for a right-hand sidebar of per-associated-type
+cards. Added one: `RecordSidebar.tsx` groups the record's existing
+associations by the other record's object type into cards ("Deals (3)",
+etc.), each with up to 5 linked records, a "View all" toggle, and its own
+scoped "+ Add" form. Card set/order is a new per-user preference
+(`RecordSidebarPreference`, `GET/PUT
+/record-sidebar-preferences/:objectTypeName` - mirrors the existing
+list-column-preference pair exactly), editable via a "Customize sidebar"
+panel that reuses the list view's own checkbox-plus-reorder UI. The old
+flat association list and global associate form are gone; both are
+replaced by the sidebar.
+
 ## 2026-12-07 - A/B subject-line testing for Email Blasts
 
 HubSpot-parity feature flagged in this session's audit: Email Blasts had no

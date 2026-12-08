@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   api,
   LIST_OPERATORS,
@@ -22,6 +22,7 @@ import { EmailComposer } from "./EmailComposer.js";
 import { SmsThread } from "./SmsThread.js";
 import { SlaCountdown } from "./SlaCountdown.js";
 import { CampaignAssets } from "./CampaignAssets.js";
+import { RecordSidebar } from "./RecordSidebar.js";
 
 const PAGE_SIZE = 50;
 
@@ -827,7 +828,6 @@ function RecordDetail({
   recordId: string;
   onBack: () => void;
 }) {
-  const { objectTypes, getById } = useObjectTypes();
   const users = useUsersIfNeeded(objectType);
   const teams = useTeams();
   const [record, setRecord] = useState<CrmRecordDto | null>(null);
@@ -840,11 +840,6 @@ function RecordDetail({
   // editing.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  const [assocTypeName, setAssocTypeName] = useState("");
-  const [assocOptions, setAssocOptions] = useState<CrmRecordDto[]>([]);
-  const [assocRecordId, setAssocRecordId] = useState("");
-  const [assocLabel, setAssocLabel] = useState("");
   const [timelineRefreshKey, setTimelineRefreshKey] = useState(0);
 
   async function load() {
@@ -866,10 +861,6 @@ function RecordDetail({
   useEffect(() => {
     load();
     setActionError(null);
-    setAssocTypeName("");
-    setAssocOptions([]);
-    setAssocRecordId("");
-    setAssocLabel("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [objectType.id, recordId]);
 
@@ -881,36 +872,6 @@ function RecordDetail({
       await load();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to save record");
-    }
-  }
-
-  async function onPickAssocType(name: string) {
-    setAssocTypeName(name);
-    setAssocRecordId("");
-    try {
-      setAssocOptions(name ? await api.listRecords(name) : []);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to load records to associate");
-    }
-  }
-
-  async function associate(e: FormEvent) {
-    e.preventDefault();
-    if (!assocTypeName || !assocRecordId || !assocLabel) return;
-    try {
-      await api.createAssociation({
-        fromRecordId: recordId,
-        toRecordId: assocRecordId,
-        fromObjectType: objectType.name,
-        toObjectType: assocTypeName,
-        label: assocLabel,
-      });
-      setAssocLabel("");
-      setAssocRecordId("");
-      setActionError(null);
-      await load();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Failed to create association");
     }
   }
 
@@ -954,123 +915,90 @@ function RecordDetail({
       <SlaCountdown objectType={objectType.name} recordId={recordId} />
       {actionError && <p className="error">{actionError}</p>}
 
-      <form className="record-detail-form" onSubmit={save}>
-        {pinnedProperties.length > 0 && (
-          <section className="record-detail-key-panel">
-            <h3>Key properties</h3>
-            <div className="record-detail-key-grid">
-              {pinnedProperties.map((p) => (
-                <PropertyField
-                  key={p.id}
-                  objectTypeName={objectType.name}
-                  recordId={recordId}
-                  property={p}
-                  value={edited[p.name] ?? ""}
-                  onChange={(v) => setEdited((prev) => ({ ...prev, [p.name]: v }))}
-                  users={users}
-                />
+      {/* HubSpot-style two-column record page (added 2026-12-08): the main
+          column (properties/composers/timeline) stays a single flow, and a
+          right-hand sidebar of per-associated-type cards replaces the old
+          flat association list - see RecordSidebar.tsx and
+          docs/ARCHITECTURE.md -> "Record detail sidebar". */}
+      <div className="record-detail-layout">
+        <div className="record-detail-main">
+          <form className="record-detail-form" onSubmit={save}>
+            {pinnedProperties.length > 0 && (
+              <section className="record-detail-key-panel">
+                <h3>Key properties</h3>
+                <div className="record-detail-key-grid">
+                  {pinnedProperties.map((p) => (
+                    <PropertyField
+                      key={p.id}
+                      objectTypeName={objectType.name}
+                      recordId={recordId}
+                      property={p}
+                      value={edited[p.name] ?? ""}
+                      onChange={(v) => setEdited((prev) => ({ ...prev, [p.name]: v }))}
+                      users={users}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <details className="record-detail-all-properties" open={pinnedProperties.length === 0}>
+              <summary>All properties</summary>
+              {groupedProperties.map(([groupName, props]) => (
+                <div className="record-detail-group" key={groupName}>
+                  <h4>{groupName}</h4>
+                  <div className="record-detail-group-grid">
+                    {props.map((p) => (
+                      <PropertyField
+                        key={p.id}
+                        objectTypeName={objectType.name}
+                        recordId={recordId}
+                        property={p}
+                        value={edited[p.name] ?? ""}
+                        onChange={(v) => setEdited((prev) => ({ ...prev, [p.name]: v }))}
+                        users={users}
+                      />
+                    ))}
+                  </div>
+                </div>
               ))}
-            </div>
-          </section>
-        )}
+            </details>
 
-        <details className="record-detail-all-properties" open={pinnedProperties.length === 0}>
-          <summary>All properties</summary>
-          {groupedProperties.map(([groupName, props]) => (
-            <div className="record-detail-group" key={groupName}>
-              <h4>{groupName}</h4>
-              <div className="record-detail-group-grid">
-                {props.map((p) => (
-                  <PropertyField
-                    key={p.id}
-                    objectTypeName={objectType.name}
-                    recordId={recordId}
-                    property={p}
-                    value={edited[p.name] ?? ""}
-                    onChange={(v) => setEdited((prev) => ({ ...prev, [p.name]: v }))}
-                    users={users}
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-        </details>
+            <VisibilityPicker teams={teams} value={visibleTeamId} onChange={setVisibleTeamId} />
+            <button type="submit">Save</button>
+            <button type="button" className="danger-button" onClick={remove}>
+              Delete
+            </button>
+          </form>
 
-        <VisibilityPicker teams={teams} value={visibleTeamId} onChange={setVisibleTeamId} />
-        <button type="submit">Save</button>
-        <button type="button" className="danger-button" onClick={remove}>
-          Delete
-        </button>
-      </form>
+          <SmsThread
+            objectType={objectType.name}
+            recordId={recordId}
+            defaultToNumber={typeof record?.properties.phone === "string" ? record.properties.phone : ""}
+            onSent={() => setTimelineRefreshKey((k) => k + 1)}
+          />
 
-      <h3>Associations</h3>
-      <ul className="association-list">
-        {associations.map((a) => {
-          const other = a.fromRecordId === recordId ? a.toRecord : a.fromRecord;
-          const otherType = getById(other.objectTypeId);
-          return (
-            <li key={a.id}>
-              <span className="association-label">{a.label}</span>
-              {otherType ? (
-                <Link to={`/objects/${otherType.name}/${other.id}`}>{other.primaryLabel ?? otherType.label}</Link>
-              ) : (
-                <span>{other.primaryLabel ?? other.id}</span>
-              )}
-            </li>
-          );
-        })}
-        {associations.length === 0 && <li>No associations yet.</li>}
-      </ul>
+          <EmailComposer
+            objectType={objectType.name}
+            recordId={recordId}
+            defaultToAddress={typeof record?.properties.email === "string" ? record.properties.email : ""}
+            onSent={() => setTimelineRefreshKey((k) => k + 1)}
+          />
 
-      <form className="inline-form" onSubmit={associate}>
-        <select value={assocTypeName} onChange={(e) => onPickAssocType(e.target.value)}>
-          <option value="">Associate with...</option>
-          {objectTypes
-            .filter((t) => t.id !== objectType.id)
-            .map((t) => (
-              <option key={t.id} value={t.name}>
-                {t.label}
-              </option>
-            ))}
-        </select>
-        <select value={assocRecordId} onChange={(e) => setAssocRecordId(e.target.value)} disabled={!assocTypeName}>
-          <option value="">Select record...</option>
-          {assocOptions.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.primaryLabel ?? r.id}
-            </option>
-          ))}
-        </select>
-        <input placeholder="label (e.g. employer)" value={assocLabel} onChange={(e) => setAssocLabel(e.target.value)} />
-        <button type="submit" disabled={!assocTypeName || !assocRecordId || !assocLabel}>
-          Associate
-        </button>
-      </form>
+          <EngagementComposer
+            objectType={objectType.name}
+            recordId={recordId}
+            onLogged={() => {
+              load();
+              setTimelineRefreshKey((k) => k + 1);
+            }}
+          />
+          <CampaignAssets objectType={objectType.name} recordId={recordId} />
+          <RecordTimeline objectType={objectType.name} recordId={recordId} refreshKey={timelineRefreshKey} />
+        </div>
 
-      <SmsThread
-        objectType={objectType.name}
-        recordId={recordId}
-        defaultToNumber={typeof record?.properties.phone === "string" ? record.properties.phone : ""}
-        onSent={() => setTimelineRefreshKey((k) => k + 1)}
-      />
-
-      <EmailComposer
-        objectType={objectType.name}
-        recordId={recordId}
-        defaultToAddress={typeof record?.properties.email === "string" ? record.properties.email : ""}
-        onSent={() => setTimelineRefreshKey((k) => k + 1)}
-      />
-
-      <EngagementComposer
-        objectType={objectType.name}
-        recordId={recordId}
-        onLogged={() => {
-          load();
-          setTimelineRefreshKey((k) => k + 1);
-        }}
-      />
-      <CampaignAssets objectType={objectType.name} recordId={recordId} />
-      <RecordTimeline objectType={objectType.name} recordId={recordId} refreshKey={timelineRefreshKey} />
+        <RecordSidebar objectType={objectType} recordId={recordId} associations={associations} onAssociationsChanged={load} />
+      </div>
     </section>
   );
 }

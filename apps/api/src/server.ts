@@ -14,6 +14,7 @@ import { propertiesRoutes } from "./modules/properties/propertiesRoutes.js";
 import { recordsRoutes } from "./modules/records/recordsRoutes.js";
 import { importExportRoutes } from "./modules/importExport/importExportRoutes.js";
 import { dedupRoutes } from "./modules/records/dedupRoutes.js";
+import { recordSidebarPreferencesRoutes } from "./modules/records/recordSidebarPreferencesRoutes.js";
 import { associationsRoutes } from "./modules/associations/associationsRoutes.js";
 import { workflowsRoutes } from "./modules/workflows/workflowsRoutes.js";
 import { WorkflowActionValidationError } from "./modules/workflows/workflowsService.js";
@@ -288,6 +289,7 @@ export async function buildServer() {
   await app.register(recordsRoutes);
   await app.register(importExportRoutes);
   await app.register(dedupRoutes);
+  await app.register(recordSidebarPreferencesRoutes);
   await app.register(associationsRoutes);
   await app.register(workflowsRoutes);
   await app.register(rollupsRoutes);

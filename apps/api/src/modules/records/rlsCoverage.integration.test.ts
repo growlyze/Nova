@@ -82,6 +82,7 @@ const EXPECTED_TENANT_SCOPED_TABLES = [
   "VideoView",
   "CustomTable",
   "CustomTableRow",
+  "RecordSidebarPreference",
 ];
 
 describe.skipIf(!dbAvailable)("row-level security coverage", () => {

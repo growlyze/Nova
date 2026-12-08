@@ -78,6 +78,7 @@ function TeamTab() {
   const [role, setRole] = useState("member");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingInviteLink, setPendingInviteLink] = useState<string | null>(null);
 
   async function refresh() {
     try {
@@ -98,12 +99,22 @@ function TeamTab() {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setPendingInviteLink(null);
     try {
-      await api.inviteUser({ email, name, role });
+      const result = await api.inviteUser({ email, name, role });
       setEmail("");
       setName("");
       setRole("member");
-      setNotice(`Invite sent to ${email}.`);
+      if (result.emailSent) {
+        setNotice(`Invite sent to ${email}.`);
+      } else {
+        // Email delivery isn't guaranteed to be configured (or can fail
+        // transiently) - the invite link itself is still valid, so don't
+        // block the action on delivery, just hand the admin the link to
+        // share manually instead.
+        setNotice(`Couldn't email the invite to ${email} - copy the link below and share it directly.`);
+        setPendingInviteLink(result.acceptUrl);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send invite");
     }
@@ -152,6 +163,14 @@ function TeamTab() {
             <button type="submit">Send invite</button>
           </form>
           {notice && <p>{notice}</p>}
+          {pendingInviteLink && (
+            <div className="inline-form">
+              <input readOnly value={pendingInviteLink} onFocus={(e) => e.target.select()} />
+              <button type="button" onClick={() => navigator.clipboard.writeText(pendingInviteLink)}>
+                Copy link
+              </button>
+            </div>
+          )}
         </>
       )}
       {error && <p className="error">{error}</p>}

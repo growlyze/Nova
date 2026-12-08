@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-08 - Invite-a-teammate no longer hard-fails on email delivery
+
+Found live: inviting someone from Settings -> Team threw a bare
+`internal_server_error`. `inviteUser` called `sendEmail` with no
+try/catch, so an environment with no SMTP configured (or any transient
+send failure) took the whole invite down with it, even though the
+invite's accept link is a self-contained signed JWT that's valid the
+moment it's created, independent of whether the notification email ever
+arrives. The email send is now best-effort: a failure is caught and
+logged, the invite still succeeds, and the response carries `emailSent`
+plus the `acceptUrl` itself so Settings can show "copy this link and
+share it directly" instead of silently failing.
+
 ## 2026-12-08 - Record detail sidebar
 
 Flagged from a live screenshot of a Contact record page: the record

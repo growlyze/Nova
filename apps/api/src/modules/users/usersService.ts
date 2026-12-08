@@ -40,11 +40,21 @@ export async function listUsers(db: TenantDb, tenantId: string) {
  * email right away) rather than a persisted invite row - accept-invite just
  * verifies the token and creates the User directly, so there is nothing to
  * clean up if it's never accepted.
+ *
+ * The invite email is sent best-effort (added 2026-12-08): the token/link
+ * itself is valid the moment it's signed, independent of delivery, so a
+ * tenant with no SMTP configured (or a transient send failure) must not
+ * turn "invite a teammate" into a hard failure - that used to surface as a
+ * bare 500 with no way to get the invite out at all. `acceptUrl` is
+ * returned either way so the admin doing the inviting can copy/share it
+ * directly when `emailSent` is false, same posture as this app's other
+ * "log clearly, never silently vanish" degraded-delivery paths (e.g.
+ * emailSender.ts's own suppressed-send handling).
  */
 export async function inviteUser(
   db: TenantDb,
   params: { tenantId: string; tenantName: string; email: string; name: string; role: string; actorId: string },
-) {
+): Promise<{ ok: true; acceptUrl: string; emailSent: boolean }> {
   const existing = await db.user.findUnique({
     where: { tenantId_email: { tenantId: params.tenantId, email: params.email } },
   });
@@ -64,23 +74,28 @@ export async function inviteUser(
   const token = jwt.sign(claims, env.jwtSecret, { expiresIn: "7d" });
   const acceptUrl = `${brand.url}/accept-invite?token=${encodeURIComponent(token)}`;
 
-  await sendEmail(db, {
-    tenantId: params.tenantId,
-    toAddress: params.email,
-    subject: `You're invited to join ${params.tenantName} on ${brand.name}`,
-    body: `${params.name}, you've been invited to join ${params.tenantName} on ${brand.name} as a ${params.role}.\n\nAccept your invite: ${acceptUrl}\n\nThis link expires in 7 days.`,
-    category: "transactional",
-  });
+  let emailSent = true;
+  try {
+    await sendEmail(db, {
+      tenantId: params.tenantId,
+      toAddress: params.email,
+      subject: `You're invited to join ${params.tenantName} on ${brand.name}`,
+      body: `${params.name}, you've been invited to join ${params.tenantName} on ${brand.name} as a ${params.role}.\n\nAccept your invite: ${acceptUrl}\n\nThis link expires in 7 days.`,
+      category: "transactional",
+    });
+  } catch {
+    emailSent = false;
+  }
 
   await recordAudit(db, {
     tenantId: params.tenantId,
     actorType: "USER",
     actorId: params.actorId,
     action: "user.invite",
-    after: { email: params.email, role: params.role },
+    after: { email: params.email, role: params.role, emailSent },
   });
 
-  return { ok: true as const };
+  return { ok: true as const, acceptUrl, emailSent };
 }
 
 export function verifyInviteToken(token: string): InviteClaims {

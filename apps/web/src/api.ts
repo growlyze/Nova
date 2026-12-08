@@ -1442,7 +1442,10 @@ export const api = {
     request<{ id: string }>(`/sequences/${sequenceId}/enroll`, { method: "POST", body: JSON.stringify({ recordId }) }),
   listUsers: () => request<UserDto[]>("/users"),
   inviteUser: (data: { email: string; name: string; role: string }) =>
-    request<{ ok: true }>("/users/invite", { method: "POST", body: JSON.stringify(data) }),
+    request<{ ok: true; acceptUrl: string; emailSent: boolean }>("/users/invite", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
   updateUserRole: (userId: string, role: string) =>
     request<UserDto>(`/users/${userId}`, { method: "PATCH", body: JSON.stringify({ role }) }),
   updateUserPermissionSet: (userId: string, permissionSetId: string | null) =>

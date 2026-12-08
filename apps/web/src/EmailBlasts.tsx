@@ -1,5 +1,62 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { api, type EmailBlastDto, type ListDto } from "./api.js";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { api, type EmailBlastDto, type EmailBlastVariantStatsDto, type ListDto } from "./api.js";
+
+/** Live standings for a blast currently running an A/B test (or already
+ * finished one) - fetched on demand via a refresh button, not polled on an
+ * interval, to keep this simple (added 2026-12-07, see
+ * docs/ARCHITECTURE.md -> "A/B subject-line testing for Email Blasts"). */
+function VariantStats({ blastId }: { blastId: string }) {
+  const [stats, setStats] = useState<EmailBlastVariantStatsDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      setStats(await api.getEmailBlastVariantStats(blastId));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load variant stats");
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, [blastId]);
+
+  if (error) return <p className="error">{error}</p>;
+  if (!stats) return null;
+
+  return (
+    <div>
+      <button type="button" onClick={load}>
+        Refresh standings
+      </button>
+      <table>
+        <thead>
+          <tr>
+            <th>Variant</th>
+            <th>Sent</th>
+            <th>Opened</th>
+            <th>Open rate</th>
+            <th>Clicked</th>
+            <th>Click rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stats.map((s) => (
+            <tr key={s.variant}>
+              <td>{s.variant}</td>
+              <td>{s.sent}</td>
+              <td>{s.opened}</td>
+              <td>{s.openRatePct}%</td>
+              <td>{s.clicked}</td>
+              <td>{s.clickRatePct}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export function EmailBlasts() {
   const [blasts, setBlasts] = useState<EmailBlastDto[]>([]);
@@ -8,8 +65,14 @@ export function EmailBlasts() {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [abTest, setAbTest] = useState(false);
+  const [subjectB, setSubjectB] = useState("");
+  const [testPercent, setTestPercent] = useState("20");
+  const [winnerMetric, setWinnerMetric] = useState<"open_rate" | "click_rate">("open_rate");
+  const [testDurationHours, setTestDurationHours] = useState("4");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [expandedStatsFor, setExpandedStatsFor] = useState<string | null>(null);
 
   async function refresh() {
     try {
@@ -29,10 +92,28 @@ export function EmailBlasts() {
   async function create(e: FormEvent) {
     e.preventDefault();
     try {
-      await api.createEmailBlast({ listId, name, subject, body });
+      await api.createEmailBlast({
+        listId,
+        name,
+        subject,
+        body,
+        ...(abTest
+          ? {
+              subjectB,
+              testPercent: Number(testPercent),
+              winnerMetric,
+              testDurationHours: Number(testDurationHours),
+            }
+          : {}),
+      });
       setName("");
       setSubject("");
       setBody("");
+      setAbTest(false);
+      setSubjectB("");
+      setTestPercent("20");
+      setWinnerMetric("open_rate");
+      setTestDurationHours("4");
       setError(null);
       await refresh();
     } catch (err) {
@@ -48,6 +129,17 @@ export function EmailBlasts() {
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send blast");
+    }
+  }
+
+  async function finalizeTest(blastId: string) {
+    if (!window.confirm("Pick the winning variant now and send it to the rest of the list? This can't be undone.")) return;
+    try {
+      await api.finalizeEmailBlastTest(blastId);
+      setNotice("Winner picked and sent to the remainder of the list.");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to finalize test");
     }
   }
 
@@ -78,6 +170,43 @@ export function EmailBlasts() {
         <input placeholder="Internal name" value={name} onChange={(e) => setName(e.target.value)} required />
         <input placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} required />
         <input placeholder="Body" value={body} onChange={(e) => setBody(e.target.value)} required />
+        <label>
+          <input type="checkbox" checked={abTest} onChange={(e) => setAbTest(e.target.checked)} />
+          Enable A/B subject line test
+        </label>
+        {abTest && (
+          <div>
+            <input placeholder="Subject B" value={subjectB} onChange={(e) => setSubjectB(e.target.value)} required />
+            <label>
+              Test sample %
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={testPercent}
+                onChange={(e) => setTestPercent(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Winning metric
+              <select value={winnerMetric} onChange={(e) => setWinnerMetric(e.target.value as "open_rate" | "click_rate")}>
+                <option value="open_rate">Open rate</option>
+                <option value="click_rate">Click rate</option>
+              </select>
+            </label>
+            <label>
+              Test duration (hours)
+              <input
+                type="number"
+                min={1}
+                value={testDurationHours}
+                onChange={(e) => setTestDurationHours(e.target.value)}
+                required
+              />
+            </label>
+          </div>
+        )}
         <button type="submit" disabled={!listId}>
           Save as draft
         </button>
@@ -97,22 +226,49 @@ export function EmailBlasts() {
         </thead>
         <tbody>
           {blasts.map((b) => (
-            <tr key={b.id}>
-              <td>{b.name}</td>
-              <td>{b.list.name}</td>
-              <td>{b.status}</td>
-              <td>{b.recipientCount ?? "-"}</td>
-              <td>
-                {b.status === "draft" && (
-                  <button type="button" onClick={() => send(b.id)}>
-                    Send now
+            <Fragment key={b.id}>
+              <tr>
+                <td>{b.name}</td>
+                <td>{b.list.name}</td>
+                <td>
+                  {b.status}
+                  {b.status === "sent" && b.subjectB !== null && b.winningVariant && ` (variant ${b.winningVariant} won)`}
+                </td>
+                <td>{b.recipientCount ?? "-"}</td>
+                <td>
+                  {b.status === "draft" && (
+                    <button type="button" onClick={() => send(b.id)}>
+                      Send now
+                    </button>
+                  )}
+                  {b.status === "testing" && (
+                    <>
+                      <button type="button" onClick={() => setExpandedStatsFor(expandedStatsFor === b.id ? null : b.id)}>
+                        {expandedStatsFor === b.id ? "Hide standings" : "Show standings"}
+                      </button>
+                      <button type="button" onClick={() => finalizeTest(b.id)}>
+                        Pick winner now
+                      </button>
+                    </>
+                  )}
+                  {b.status === "sent" && b.subjectB !== null && (
+                    <button type="button" onClick={() => setExpandedStatsFor(expandedStatsFor === b.id ? null : b.id)}>
+                      {expandedStatsFor === b.id ? "Hide results" : "Show results"}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => remove(b.id)}>
+                    Delete
                   </button>
-                )}
-                <button type="button" onClick={() => remove(b.id)}>
-                  Delete
-                </button>
-              </td>
-            </tr>
+                </td>
+              </tr>
+              {expandedStatsFor === b.id && (
+                <tr>
+                  <td colSpan={5}>
+                    <VariantStats blastId={b.id} />
+                  </td>
+                </tr>
+              )}
+            </Fragment>
           ))}
           {blasts.length === 0 && (
             <tr>

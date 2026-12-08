@@ -578,10 +578,28 @@ export interface EmailBlastDto {
   name: string;
   subject: string;
   body: string;
-  status: "draft" | "sent";
+  status: "draft" | "testing" | "sent";
   sentAt: string | null;
   recipientCount: number | null;
   createdAt: string;
+  // A/B subject-line testing (added 2026-12-07) - subjectB's presence is
+  // what marks this blast as a test.
+  subjectB: string | null;
+  testPercent: number | null;
+  winnerMetric: "open_rate" | "click_rate" | null;
+  testDurationHours: number | null;
+  testSentAt: string | null;
+  finalizeAt: string | null;
+  winningVariant: "A" | "B" | null;
+}
+
+export interface EmailBlastVariantStatsDto {
+  variant: "A" | "B";
+  sent: number;
+  opened: number;
+  openRatePct: number;
+  clicked: number;
+  clickRatePct: number;
 }
 
 export interface SlaRuleDto {
@@ -1173,9 +1191,21 @@ export const api = {
   getSurveyResults: (surveyId: string) => request<SurveyResultsDto>(`/surveys/${surveyId}/results`),
   getLeadScores: (objectType: string) => request<LeadScoreDto[]>(`/object-types/${objectType}/lead-scores`),
   listEmailBlasts: () => request<EmailBlastDto[]>("/email-blasts"),
-  createEmailBlast: (data: { listId: string; name: string; subject: string; body: string }) =>
-    request<EmailBlastDto>("/email-blasts", { method: "POST", body: JSON.stringify(data) }),
+  createEmailBlast: (data: {
+    listId: string;
+    name: string;
+    subject: string;
+    body: string;
+    subjectB?: string;
+    testPercent?: number;
+    winnerMetric?: "open_rate" | "click_rate";
+    testDurationHours?: number;
+  }) => request<EmailBlastDto>("/email-blasts", { method: "POST", body: JSON.stringify(data) }),
   sendEmailBlast: (blastId: string) => request<EmailBlastDto>(`/email-blasts/${blastId}/send`, { method: "POST" }),
+  finalizeEmailBlastTest: (blastId: string) =>
+    request<EmailBlastDto>(`/email-blasts/${blastId}/finalize-test`, { method: "POST" }),
+  getEmailBlastVariantStats: (blastId: string) =>
+    request<EmailBlastVariantStatsDto[]>(`/email-blasts/${blastId}/variant-stats`),
   deleteEmailBlast: (blastId: string) => request<void>(`/email-blasts/${blastId}`, { method: "DELETE" }),
   listLists: () => request<ListDto[]>("/lists"),
   createList: (data: {

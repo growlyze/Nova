@@ -2,6 +2,37 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-07 - A/B subject-line testing for Email Blasts
+
+HubSpot-parity feature flagged in this session's audit: Email Blasts had no
+variant concept at all - every blast was a single subject/body sent to
+100% of the list in one shot. `EmailBlast` gained `subjectB` (its presence
+marks a blast as an A/B test, same "optional plain field, no separate
+boolean" convention as `LandingPage.customThemeId`), plus `testPercent`,
+`winnerMetric` (`open_rate`/`click_rate`), `testDurationHours`,
+`testSentAt`, `finalizeAt`, and `winningVariant`. `status` gains a new
+value in practice, `"testing"`, between `"draft"` and `"sent"`.
+`EmailSendLog` gained `blastId`/`variant` so each send can be attributed
+back to its blast/variant for open/click-rate comparison.
+
+Sending a test blast (`sendEmailBlastTest`, dispatched from
+`sendEmailBlast` when `subjectB` is set) sends only to a deterministic
+`testPercent`% sample of the list's current membership, split ~50/50
+between variant A (`subject`) and variant B (`subjectB`) - same body for
+both, subject-line-only testing. New `emailBlastTestProcessor.ts` polls
+every 5 minutes (same shape as `workflowDelayProcessor.ts` - `FOR UPDATE
+SKIP LOCKED` claim, one poller per API instance) for blasts whose
+`finalizeAt` has passed and calls `finalizeEmailBlastTest`, which picks the
+winner by the chosen metric (ties go to A, same open/click-rate
+definition as `reportsService.ts`'s communications analytics), then sends
+the winning subject to everyone on the list's current membership who
+wasn't already part of the test sample. A manual "pick winner now" route
+(`POST /email-blasts/:blastId/finalize-test`) bypasses the timer, matching
+HubSpot's own manual-finalize button. New `GET
+/email-blasts/:blastId/variant-stats` backs live per-variant standings
+(sent/opened/open rate/clicked/click rate) in the UI while a test is
+running, and the final result once finalized.
+
 ## 2026-12-07 - Campaign lifecycle + unified assets view
 
 The biggest marketing gap flagged in this session's HubSpot audit:

@@ -5,6 +5,7 @@ import { processPendingWebhookDeliveries } from "./modules/webhooks/webhookDeliv
 import { processSlaRules } from "./modules/sla/slaService.js";
 import { processAllDueSocialPosts } from "./modules/social/socialPostsService.js";
 import { processAllDueWorkflowDelays } from "./modules/workflows/workflowDelayProcessor.js";
+import { processAllDueEmailBlastTests } from "./modules/emailBlasts/emailBlastTestProcessor.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
 import { backfillDefaultTicketPipelines } from "./modules/helpdesk/helpDeskService.js";
 
@@ -61,3 +62,11 @@ const WORKFLOW_DELAY_POLL_INTERVAL_MS = 300_000;
 setInterval(() => {
   processAllDueWorkflowDelays().catch((err) => app.log.error({ err }, "workflow delay processing failed"));
 }, WORKFLOW_DELAY_POLL_INTERVAL_MS);
+
+// Same slower reasoning as the SLA/workflow-delay pollers above - an email
+// blast A/B test duration is measured in hours, not seconds. See
+// docs/ARCHITECTURE.md -> "A/B subject-line testing for Email Blasts".
+const EMAIL_BLAST_TEST_POLL_INTERVAL_MS = 300_000;
+setInterval(() => {
+  processAllDueEmailBlastTests().catch((err) => app.log.error({ err }, "email blast test finalization failed"));
+}, EMAIL_BLAST_TEST_POLL_INTERVAL_MS);

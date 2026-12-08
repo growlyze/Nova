@@ -131,6 +131,13 @@ export async function sendEmail(
     sequenceId?: string;
     recordId?: string;
     category?: "transactional" | "marketing";
+    /** A/B subject-line testing attribution (added 2026-12-07) - which
+     * EmailBlast/variant this send belongs to, so open/click rate can later
+     * be computed per variant. Both optional and unrelated to every other
+     * caller of this function (sequences, the one-off composer, the
+     * workflow send_email action never pass these). */
+    blastId?: string;
+    variant?: "A" | "B";
   },
 ): Promise<void> {
   const category = params.category ?? "marketing";
@@ -144,6 +151,8 @@ export async function sendEmail(
         status: "suppressed",
         sequenceId: params.sequenceId,
         recordId: params.recordId,
+        blastId: params.blastId,
+        variant: params.variant,
       },
     });
     return;
@@ -181,6 +190,8 @@ export async function sendEmail(
         status: "sent",
         sequenceId: params.sequenceId,
         recordId: params.recordId,
+        blastId: params.blastId,
+        variant: params.variant,
       },
     });
   } catch (err) {
@@ -194,6 +205,8 @@ export async function sendEmail(
         error: err instanceof Error ? err.message : String(err),
         sequenceId: params.sequenceId,
         recordId: params.recordId,
+        blastId: params.blastId,
+        variant: params.variant,
       },
     });
     throw err;

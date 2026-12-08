@@ -3480,6 +3480,90 @@ tool also surfaces visits/submissions per campaign, not just $
 attribution) - noted here as a followup, since the asset-association gap
 was the one explicitly flagged as biggest.
 
+## A/B subject-line testing for Email Blasts (added 2026-12-07)
+
+HubSpot-parity gap flagged in this session's audit: Email Blasts had no
+variant concept at all - every blast was a single subject/body sent to
+100% of the list in one shot. HubSpot's own "A/B test email" sends a test
+sample immediately, waits out a duration, then auto-sends the winning
+variant to the rest of the list - this pass builds the subject-line-only
+version of that (the common case; body-variant testing is not built).
+
+`EmailBlast` gained `subjectB String?` - its presence is what marks a
+blast as an A/B test, `null` meaning "not a test", same "optional plain
+field, no separate boolean" convention as `LandingPage.customThemeId`.
+Alongside it: `testPercent Int?` (1-100, % of the list in the test
+sample), `winnerMetric String?` (`"open_rate"` | `"click_rate"`, plain
+String like `EmailBlast.status` already is), `testDurationHours Int?`,
+`testSentAt DateTime?` (when the test-sample sends went out),
+`finalizeAt DateTime?` (`testSentAt + testDurationHours`, computed at
+test-send time - the poller watches this), `winningVariant String?`
+(`"A"` | `"B"`, set once finalized). `status` keeps its existing
+plain-String shape but gains a new value in practice, `"testing"`
+(test sample sent, remainder pending), between `"draft"` and `"sent"`.
+`EmailSendLog` gained `blastId String?` and `variant String?`
+(`"A"`/`"B"`) plus `@@index([tenantId, blastId])`, so every send can be
+attributed back to which blast/variant it belongs to - needed to compute
+open/click rate per variant. `sendEmail` (`emailSender.ts`) now accepts
+optional `blastId`/`variant` and passes them through on every
+`EmailSendLog.create` call site (sent, failed, and suppressed), with no
+other change to its control flow.
+
+`emailBlastsService.ts`: `createEmailBlast` validates that if `subjectB`
+is set, `testPercent`/`winnerMetric`/`testDurationHours` are all also
+provided (new `EmailBlastTestConfigError`, mapped to a 400 in
+`server.ts`) - there's no sane partial-test configuration. `sendEmailBlast`
+dispatches to a new `sendEmailBlastTest` when `subjectB` is set, leaving
+its own non-test behavior (subjectB null) unchanged. `sendEmailBlastTest`
+resolves the list's CURRENT membership via `getListRecords` (same
+always-live, never-cached read as the rest of this service),
+deterministically takes the first `testPercent`% of that list as the test
+sample (no shuffle needed - list membership is already dynamic/live, so
+there's no "sample must match on resend" requirement), and splits it
+~50/50 by alternating index parity into variant A (`subject`) / variant B
+(`subjectB`) - same body for both. Only the sample is sent to here; sets
+`status: "testing"`, `testSentAt`, `finalizeAt`, `recipientCount` (sample
+sends only).
+
+New `finalizeEmailBlastTest(db, {tenantId, blastId})` throws
+`EmailBlastNotTestingError` unless the blast is currently `"testing"`
+(idempotency guard - can't finalize twice, or a blast never tested).
+Computes each variant's open/click rate from `EmailSendLog` rows grouped
+by `variant` for this `blastId`, same `sent`-rows-only definition as
+`reportsService.ts`'s `getCommunicationsAnalytics`, picks the winner by
+`winnerMetric` (ties go to A), re-resolves the list's CURRENT membership
+again, excludes everyone who already has an `EmailSendLog` row for this
+`blastId` (matched by `recordId` OR `toAddress`, so a same-email
+recipient who left and rejoined the list under a new record still isn't
+double-sent to), and sends the winning subject to everyone remaining.
+Updates the blast to `status: "sent"`, `sentAt`, `winningVariant`, and
+adds the remainder's successful-send count onto `recipientCount`. New
+`listEmailBlastVariantStats` returns per-variant `{variant, sent, opened,
+openRatePct, clicked, clickRatePct}` for the UI's live/final standings.
+
+New `emailBlastTestProcessor.ts` (`resumeDueEmailBlastTestsForTenant`/
+`processAllDueEmailBlastTests`) is the background finalizer - same `FOR
+UPDATE SKIP LOCKED` claim-then-process shape as
+`workflowDelayProcessor.ts`, same per-tenant iteration as
+`processAllDueWorkflowDelays`/`processAllDueEmailSequences` (no job queue
+yet, see `docs/ROADMAP.md`). Registered in `apps/api/src/index.ts` on its
+own 5-minute `setInterval` (`EMAIL_BLAST_TEST_POLL_INTERVAL_MS`, same
+precedent as `WORKFLOW_DELAY_POLL_INTERVAL_MS`). A manual "pick winner
+now" route (`POST /email-blasts/:blastId/finalize-test`) calls
+`finalizeEmailBlastTest` directly, bypassing the timer entirely - matches
+HubSpot's own manual-finalize button, so the UI isn't solely at the
+mercy of the 5-minute poll. New `GET /email-blasts/:blastId/variant-stats`
+backs the UI's live standings.
+
+`EmailBlasts.tsx`: the create form gains an "Enable A/B subject line
+test" checkbox that reveals Subject B / test-percent / winner-metric /
+test-duration-hours inputs only when checked - unchecked, behavior is
+pixel-identical to before this feature. A `"testing"`-status blast shows
+live per-variant stats (fetched on a manual refresh, not polled on an
+interval - kept simple) and a "Pick winner now" button; a finished A/B
+test blast (`status: "sent"` and `subjectB` not null) shows which variant
+won.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

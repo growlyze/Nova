@@ -670,8 +670,15 @@ model EmailSendLog {
   firstClickedAt  DateTime?
   clickCount      Int       @default(0)
   createdAt  DateTime @default(now())
+  /// A/B subject-line testing attribution (added 2026-12-07) - which
+  /// EmailBlast and which variant ("A"/"B") this send belongs to, so open/
+  /// click rate can be computed per variant. Both null for every non-blast
+  /// send (sequences, one-off composer, workflow send_email action).
+  blastId    String?
+  variant    String?
 
   @@index([tenantId, createdAt])
+  @@index([tenantId, blastId])
 }
 
 /// Deliverability/compliance: an address that opted out of MARKETING email
@@ -1849,12 +1856,25 @@ model EmailBlast {
   name           String
   subject        String
   body           String
-  status         String    @default("draft") // draft | sent
+  status         String    @default("draft") // draft | testing | sent
   sentAt         DateTime?
   recipientCount Int?
   createdAt      DateTime  @default(now())
   // See SocialPost.campaignId's comment (added 2026-12-07).
   campaignId     String?
+
+  /// A/B subject-line testing (added 2026-12-07, see docs/ARCHITECTURE.md ->
+  /// "A/B subject-line testing for Email Blasts"). `subjectB`'s presence is
+  /// what marks a blast as a test - null means "not a test" - same "optional
+  /// plain field, no separate boolean" convention as `LandingPage.customThemeId`.
+  /// The other test fields are only meaningful once `subjectB` is set.
+  subjectB          String?
+  testPercent       Int?      // 1-100, % of the list in the test sample
+  winnerMetric      String?   // open_rate | click_rate
+  testDurationHours Int?
+  testSentAt        DateTime?
+  finalizeAt        DateTime? // testSentAt + testDurationHours; the poller watches this
+  winningVariant    String?   // A | B, set once finalized
 
   @@index([tenantId, campaignId])
 }

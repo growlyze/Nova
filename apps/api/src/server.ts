@@ -43,7 +43,7 @@ import { helpDeskRoutes } from "./modules/helpdesk/helpDeskRoutes.js";
 import { surveysRoutes } from "./modules/surveys/surveysRoutes.js";
 import { publicSurveyRoutes } from "./modules/surveys/publicSurveyRoutes.js";
 import { emailBlastsRoutes } from "./modules/emailBlasts/emailBlastsRoutes.js";
-import { EmailBlastAlreadySentError } from "./modules/emailBlasts/emailBlastsService.js";
+import { EmailBlastAlreadySentError, EmailBlastTestConfigError, EmailBlastNotTestingError } from "./modules/emailBlasts/emailBlastsService.js";
 import { knowledgeBaseRoutes } from "./modules/knowledgeBase/knowledgeBaseRoutes.js";
 import { publicKnowledgeBaseRoutes } from "./modules/knowledgeBase/publicKnowledgeBaseRoutes.js";
 import { publicPortalRoutes } from "./modules/portal/publicPortalRoutes.js";
@@ -151,7 +151,9 @@ export async function buildServer() {
       error instanceof InvalidTimeZoneError ||
       error instanceof UnsupportedFileTypeError ||
       error instanceof FileTooLargeError ||
-      error instanceof WorkflowActionValidationError
+      error instanceof WorkflowActionValidationError ||
+      error instanceof EmailBlastTestConfigError ||
+      error instanceof EmailBlastNotTestingError
     ) {
       return reply.code(400).send({ error: error.message });
     }

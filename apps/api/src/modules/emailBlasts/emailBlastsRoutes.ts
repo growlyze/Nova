@@ -2,14 +2,36 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { createEmailBlast, deleteEmailBlast, getEmailBlast, listEmailBlasts, sendEmailBlast } from "./emailBlastsService.js";
+import {
+  createEmailBlast,
+  deleteEmailBlast,
+  finalizeEmailBlastTest,
+  getEmailBlast,
+  listEmailBlastVariantStats,
+  listEmailBlasts,
+  sendEmailBlast,
+} from "./emailBlastsService.js";
 
-const CreateBody = z.object({
-  listId: z.string().uuid(),
-  name: z.string().min(1),
-  subject: z.string().min(1),
-  body: z.string().min(1),
-});
+// Cross-field validation (subjectB set => testPercent/winnerMetric/
+// testDurationHours all required) is also enforced in createEmailBlast
+// itself (EmailBlastTestConfigError, mapped to a 400 in server.ts) - the
+// refine here just gives a slightly earlier/cleaner validation_error for
+// the common case of the UI sending a half-filled form.
+const CreateBody = z
+  .object({
+    listId: z.string().uuid(),
+    name: z.string().min(1),
+    subject: z.string().min(1),
+    body: z.string().min(1),
+    subjectB: z.string().min(1).optional(),
+    testPercent: z.number().int().min(1).max(100).optional(),
+    winnerMetric: z.enum(["open_rate", "click_rate"]).optional(),
+    testDurationHours: z.number().positive().optional(),
+  })
+  .refine(
+    (data) => !data.subjectB || (data.testPercent !== undefined && data.winnerMetric !== undefined && data.testDurationHours !== undefined),
+    { message: "testPercent, winnerMetric, and testDurationHours are all required when subjectB is set" },
+  );
 
 export async function emailBlastsRoutes(app: FastifyInstance) {
   app.get("/email-blasts", async (req) => {
@@ -34,6 +56,21 @@ export async function emailBlastsRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { blastId } = req.params as { blastId: string };
     return withTenant(session.tenantId, (db) => sendEmailBlast(db, { tenantId: session.tenantId, blastId }));
+  });
+
+  // Manual "pick a winner now" override (matches HubSpot's own
+  // manual-finalize button) - the 5-minute poller
+  // (emailBlastTestProcessor.ts) isn't the only way to finalize a test.
+  app.post("/email-blasts/:blastId/finalize-test", async (req) => {
+    const session = requireSession(req);
+    const { blastId } = req.params as { blastId: string };
+    return withTenant(session.tenantId, (db) => finalizeEmailBlastTest(db, { tenantId: session.tenantId, blastId }));
+  });
+
+  app.get("/email-blasts/:blastId/variant-stats", async (req) => {
+    const session = requireSession(req);
+    const { blastId } = req.params as { blastId: string };
+    return withTenant(session.tenantId, (db) => listEmailBlastVariantStats(db, session.tenantId, blastId));
   });
 
   app.delete("/email-blasts/:blastId", async (req, reply) => {

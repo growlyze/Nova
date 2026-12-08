@@ -2,6 +2,15 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Canned-reply snippets in the SMS composer
+
+`EmailComposer.tsx` already prefilled from the generic `canned_reply`
+object type; `SmsThread.tsx`'s composer didn't. Added the identical
+`api.listRecords("canned_reply")` + "Insert snippet..." picker, loaded
+once on mount (this thread is always visible, unlike the email
+composer's collapsed-until-clicked form) - no backend changes, pure
+reuse of an existing mechanism.
+
 ## 2026-12-09 - Call-outcome picklist
 
 HubSpot-parity gap: `CallActivity.status` is a technical delivery status

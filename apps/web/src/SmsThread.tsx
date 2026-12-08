@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type SmsMessageDto } from "./api.js";
+import { api, type CrmRecordDto, type SmsMessageDto } from "./api.js";
 
 const STATUS_LABEL: Record<SmsMessageDto["status"], string> = {
   QUEUED: "Queued",
@@ -43,9 +43,29 @@ export function SmsThread({
   const [messages, setMessages] = useState<SmsMessageDto[] | null>(null);
   const [toNumber, setToNumber] = useState(defaultToNumber);
   const [body, setBody] = useState("");
+  const [cannedReplies, setCannedReplies] = useState<CrmRecordDto[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toNumberTouched = useRef(false);
+
+  // Canned-reply snippet prefill (added 2026-12-09, see
+  // docs/ARCHITECTURE.md -> "Canned-reply snippets in the SMS composer") -
+  // same api.listRecords("canned_reply") mechanism EmailComposer.tsx
+  // already uses, just loaded once on mount instead of lazily on open,
+  // since this thread (unlike EmailComposer's collapsed-until-clicked
+  // form) is always visible.
+  useEffect(() => {
+    api
+      .listRecords("canned_reply")
+      .then(setCannedReplies)
+      .catch(() => {}); // snippet prefill is a convenience, not essential - fail silently
+  }, []);
+
+  function insertSnippet(cannedReplyId: string) {
+    const reply = cannedReplies.find((r) => r.id === cannedReplyId);
+    if (!reply) return;
+    setBody(String(reply.properties.body ?? ""));
+  }
 
   useEffect(() => {
     if (!toNumberTouched.current) setToNumber(defaultToNumber);
@@ -122,6 +142,18 @@ export function SmsThread({
           }}
           required
         />
+        {cannedReplies.length > 0 && (
+          <select defaultValue="" onChange={(e) => insertSnippet(e.target.value)}>
+            <option value="" disabled>
+              Insert snippet...
+            </option>
+            {cannedReplies.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.primaryLabel ?? "Untitled"}
+              </option>
+            ))}
+          </select>
+        )}
         <textarea placeholder="Write a text..." value={body} onChange={(e) => setBody(e.target.value)} required />
         <div className="sms-compose-footer">
           <span className="sms-segment-counter">

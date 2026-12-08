@@ -40,6 +40,53 @@ describe.skipIf(!dbAvailable)("pages", () => {
     });
   });
 
+  it("creating a page with a goal seeds its starter blocks and records the goal", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const page = await createPage(db, {
+        tenantId,
+        slug: "get-the-guide",
+        title: "Get the guide",
+        goal: "lead_generation",
+        actorType: "USER",
+        actorId: "test",
+      });
+      const blocks = page.blocks as { type: string }[];
+      expect(page.goal).toBe("lead_generation");
+      expect(blocks.length).toBeGreaterThan(0);
+      expect(blocks.some((b) => b.type === "form")).toBe(true);
+    });
+  });
+
+  it("creating a page with no goal stays blank, same as before this feature existed", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const page = await createPage(db, { tenantId, slug: "blank-page", title: "Blank", actorType: "USER", actorId: "test" });
+      expect(page.goal).toBeNull();
+      expect(page.blocks).toEqual([]);
+    });
+  });
+
+  it("rejects an unrecognized goal", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      await expect(
+        createPage(db, {
+          tenantId,
+          slug: "bad-goal",
+          title: "Bad goal",
+          // @ts-expect-error - deliberately invalid, same as a raw API caller would send
+          goal: "not_a_real_goal",
+          actorType: "USER",
+          actorId: "test",
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
   it("rejects an unknown block type", async () => {
     tenantId = await createTestTenant();
 

@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import {
   api,
+  PAGE_GOALS,
+  PAGE_GOAL_LABELS,
   type CrmRecordDto,
   type LandingPageDto,
   type LeadFormDto,
   type PageAnalyticsDto,
   type PageBlockDto,
+  type PageGoal,
   type PageTheme,
   type VideoDto,
 } from "./api.js";
@@ -136,6 +139,7 @@ export function Pages() {
   const [error, setError] = useState<string | null>(null);
   const [newSlug, setNewSlug] = useState("");
   const [newTitle, setNewTitle] = useState("");
+  const [newGoal, setNewGoal] = useState<PageGoal | "">("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [blocks, setBlocks] = useState<PageBlockDto[]>([]);
   const [metaDescription, setMetaDescription] = useState("");
@@ -243,9 +247,10 @@ export function Pages() {
   async function createPage(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const page = await api.createPage(newSlug, newTitle);
+      const page = await api.createPage(newSlug, newTitle, newGoal || undefined);
       setNewSlug("");
       setNewTitle("");
+      setNewGoal("");
       await refresh();
       selectPage(page);
     } catch (err) {
@@ -298,6 +303,14 @@ export function Pages() {
       <form onSubmit={createPage} className="inline-form">
         <input placeholder="slug (e.g. pricing)" value={newSlug} onChange={(e) => setNewSlug(e.target.value)} required />
         <input placeholder="Page title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} required />
+        <select value={newGoal} onChange={(e) => setNewGoal(e.target.value as PageGoal | "")}>
+          <option value="">Blank page</option>
+          {PAGE_GOALS.map((g) => (
+            <option key={g} value={g}>
+              {PAGE_GOAL_LABELS[g]}
+            </option>
+          ))}
+        </select>
         <button type="submit">Create page</button>
       </form>
 
@@ -306,6 +319,7 @@ export function Pages() {
           <tr>
             <th>Title</th>
             <th>Slug</th>
+            <th>Goal</th>
             <th>Status</th>
             <th>Link</th>
           </tr>
@@ -315,6 +329,7 @@ export function Pages() {
             <tr key={p.id} className={p.id === selectedId ? "page-row-selected" : ""} onClick={() => selectPage(p)}>
               <td>{p.title}</td>
               <td>{p.slug}</td>
+              <td>{p.goal ? <span className="page-goal-tag">{PAGE_GOAL_LABELS[p.goal]}</span> : "-"}</td>
               <td>{p.status}</td>
               <td>
                 {p.status === "PUBLISHED" && (

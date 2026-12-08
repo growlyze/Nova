@@ -750,6 +750,13 @@ model LandingPage {
   blocks    Json              @default("[]") // ordered array of {type, ...props}
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
+  // Goal-tagged starter templates (added 2026-12-09, see
+  // docs/ARCHITECTURE.md -> "Landing page goal-tagged starter templates").
+  // One of PAGE_GOALS (pagesService.ts) - set once at creation if the
+  // tenant picked a goal/template, null for a blank page. Purely a label
+  // plus the one-time starter blocks it seeded; nothing else about the
+  // page behaves differently based on this value.
+  goal      String?
 
   pageViews       PageView[]
   abTestVariantA  PageAbTest[] @relation("AbTestVariantA")

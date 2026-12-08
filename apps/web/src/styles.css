@@ -419,6 +419,17 @@ button:disabled {
   background: var(--color-highlight-bg);
 }
 
+/* Shows which goal-tagged starter template a page was created from
+   (added 2026-12-09, see docs/ARCHITECTURE.md -> "Landing page
+   goal-tagged starter templates"). */
+.page-goal-tag {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-strong);
+  font-size: 0.8rem;
+}
+
 .page-editor {
   margin-top: 1rem;
   padding: 1rem;

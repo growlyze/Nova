@@ -249,10 +249,21 @@ export interface LandingPageDto {
   // trusted as-is. Use api.listRecords("page_theme") to fetch the catalog.
   customThemeId: string | null;
   blocks: PageBlockDto[];
+  goal: PageGoal | null;
   publicUrl: string;
   createdAt: string;
   updatedAt: string;
 }
+
+export const PAGE_GOALS = ["lead_generation", "click_through", "event_registration", "coming_soon", "thank_you"] as const;
+export type PageGoal = (typeof PAGE_GOALS)[number];
+export const PAGE_GOAL_LABELS: Record<PageGoal, string> = {
+  lead_generation: "Collect leads",
+  click_through: "Click-through",
+  event_registration: "Event registration",
+  coming_soon: "Coming soon",
+  thank_you: "Thank you page",
+};
 
 export type CalendarStatusDto = { connected: false } | { connected: true; googleEmail: string; connectedAt: string };
 export type QuickBooksStatusDto = { connected: boolean; realmId?: string };
@@ -1256,8 +1267,8 @@ export const api = {
   removeFromList: (listId: string, recordId: string) =>
     request<void>(`/lists/${listId}/members/${recordId}`, { method: "DELETE" }),
   listPages: () => request<LandingPageDto[]>("/pages"),
-  createPage: (slug: string, title: string) =>
-    request<LandingPageDto>("/pages", { method: "POST", body: JSON.stringify({ slug, title }) }),
+  createPage: (slug: string, title: string, goal?: PageGoal) =>
+    request<LandingPageDto>("/pages", { method: "POST", body: JSON.stringify({ slug, title, goal }) }),
   updatePageBlocks: (pageId: string, blocks: PageBlockDto[]) =>
     request<LandingPageDto>(`/pages/${pageId}/blocks`, { method: "PATCH", body: JSON.stringify({ blocks }) }),
   setPageStatus: (pageId: string, status: "DRAFT" | "PUBLISHED") =>

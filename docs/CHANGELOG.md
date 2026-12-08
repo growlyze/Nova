@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Landing page goal-tagged starter templates
+
+HubSpot-parity gap: every new landing page started as a blank canvas.
+Added `LandingPage.goal` (one of `lead_generation`/`click_through`/
+`event_registration`/`coming_soon`/`thank_you`) plus a fixed set of
+starter block layouts (`pageGoals.ts`) built entirely from this app's own
+existing block types - no new rendering path. Picking a goal at creation
+time seeds `blocks` with that layout (a form/button block included with
+an empty id, same "wire it up afterward" posture as adding one by hand);
+leaving it blank keeps today's behavior exactly as it was. The page list
+shows the goal as a tag next to each page.
+
+
 ## 2026-12-09 - Scheduled blog publishing
 
 HubSpot-parity gap: `BlogPost` already had tags end-to-end (model,

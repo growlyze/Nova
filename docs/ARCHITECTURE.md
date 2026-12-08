@@ -3642,6 +3642,26 @@ should go out close to on time. `publishedAt` is stamped to the
 notice. `PATCH /blog/posts/:postId/schedule` (`scheduledAt: string |
 null`) both schedules and cancels.
 
+## Landing page goal-tagged starter templates (added 2026-12-09)
+
+Every new landing page started as a blank canvas - HubSpot instead lets
+you pick a goal ("Collect leads", "Promote content", "Coming soon", ...)
+and starts you from a template matching it. `LandingPage` gained `goal`
+(one of `PAGE_GOALS` in `pageGoals.ts`: `lead_generation`/
+`click_through`/`event_registration`/`coming_soon`/`thank_you` - a plain
+string column, not a Postgres enum, same "small fixed option set,
+validated at the API layer" posture as `EmailBlast.winnerMetric`).
+`pageGoals.ts`'s `STARTER_BLOCKS_BY_GOAL` defines each goal's starting
+layout using only this app's own existing block types (`pagesService.ts`'s
+`BLOCK_TYPES`) - no new rendering path in `pageRenderer.ts`. `createPage`
+seeds `blocks` from the chosen goal's template at creation time only;
+after that, the goal is just a label - nothing else about the page
+behaves differently. A `form`/`button` block is seeded with an empty id/
+href, the same "wire it up after" posture as adding one by hand -
+`BlockList.tsx`'s existing per-type editor is how a tenant then picks a
+real form. Leaving the goal blank keeps the exact pre-existing behavior
+(empty `blocks: []`). The page list shows the goal as a tag per page.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

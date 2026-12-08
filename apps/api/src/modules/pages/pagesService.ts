@@ -6,6 +6,7 @@ import { ValidationError } from "../records/recordsService.js";
 import { CONDITION_OPERATORS, matchesCondition, type FilterCondition } from "../../lib/conditionMatching.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { THEME_VARS } from "./pageRenderer.js";
+import { getStarterBlocksForGoal, PAGE_GOALS, type PageGoal } from "./pageGoals.js";
 
 export class PageSlugConflictError extends Error {}
 
@@ -103,7 +104,7 @@ export function validateBlocks(blocks: unknown, depth = 0): PageBlock[] {
 
 export async function createPage(
   db: TenantDb,
-  params: { tenantId: string; slug: string; title: string; actorType: ActorType; actorId: string },
+  params: { tenantId: string; slug: string; title: string; goal?: PageGoal; actorType: ActorType; actorId: string },
 ) {
   const existing = await db.landingPage.findUnique({
     where: { tenantId_slug: { tenantId: params.tenantId, slug: params.slug } },
@@ -111,9 +112,18 @@ export async function createPage(
   if (existing) {
     throw new PageSlugConflictError(`A page with slug "${params.slug}" already exists`);
   }
+  if (params.goal !== undefined && !PAGE_GOALS.includes(params.goal)) {
+    throw new ValidationError(`goal must be one of: ${PAGE_GOALS.join(", ")}`);
+  }
 
   const page = await db.landingPage.create({
-    data: { tenantId: params.tenantId, slug: params.slug, title: params.title, blocks: [] },
+    data: {
+      tenantId: params.tenantId,
+      slug: params.slug,
+      title: params.title,
+      goal: params.goal ?? null,
+      blocks: (params.goal ? getStarterBlocksForGoal(params.goal) : []) as object,
+    },
   });
 
   await recordAudit(db, {
@@ -122,7 +132,7 @@ export async function createPage(
     actorId: params.actorId,
     action: "page.create",
     recordId: page.id,
-    after: { slug: params.slug, title: params.title },
+    after: { slug: params.slug, title: params.title, goal: params.goal },
   });
 
   return withPublicUrl(db, params.tenantId, page);

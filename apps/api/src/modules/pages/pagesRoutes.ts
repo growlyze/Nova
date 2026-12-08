@@ -15,10 +15,12 @@ import {
   updatePageTheme,
 } from "./pagesService.js";
 import { renderPageHtml } from "./pageRenderer.js";
+import { PAGE_GOALS } from "./pageGoals.js";
 
 const CreatePageBody = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "lowercase letters, numbers, and dashes only"),
   title: z.string().min(1),
+  goal: z.enum(PAGE_GOALS).optional(),
 });
 
 const PAGE_THEMES = ["DEFAULT", "DARK", "BOLD", "MINIMAL"] as const;

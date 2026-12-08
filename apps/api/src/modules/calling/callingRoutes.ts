@@ -5,6 +5,7 @@ import { brand } from "@nova/config";
 import { requireSession } from "../../plugins/auth.js";
 import { decryptSecret } from "../../lib/crypto.js";
 import {
+  CALL_OUTCOMES,
   connectTwilio,
   disconnectTwilio,
   findDefaultForwardingNumber,
@@ -16,6 +17,7 @@ import {
   recordInboundCall,
   renderBridgeTwiml,
   renderInboundTwiml,
+  setCallOutcome,
   setMyCallingNumber,
   verifyTwilioSignature,
 } from "./callingService.js";
@@ -57,6 +59,18 @@ export async function callingRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { recordId } = req.query as { recordId?: string };
     return withTenant(session.tenantId, (db) => listCallActivities(db, session.tenantId, recordId));
+  });
+
+  // Settable on any call - real (Twilio) or manually logged - since a real
+  // call's outcome usually isn't known until after it ends. See
+  // docs/ARCHITECTURE.md -> "Call-outcome picklist".
+  app.patch("/calling/calls/:callId/outcome", async (req) => {
+    const session = requireSession(req);
+    const { callId } = req.params as { callId: string };
+    const { outcome } = z.object({ outcome: z.enum(CALL_OUTCOMES).nullable() }).parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      setCallOutcome(db, { tenantId: session.tenantId, callId, outcome, actorType: "USER", actorId: session.userId }),
+    );
   });
 
   // Self-service, not admin-gated like /users/:userId - every rep sets

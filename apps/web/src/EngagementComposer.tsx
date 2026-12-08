@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, type EngagementInput } from "./api.js";
+import { api, CALL_OUTCOMES, CALL_OUTCOME_LABELS, type CallOutcome, type EngagementInput } from "./api.js";
 
 type EngagementType = EngagementInput["type"];
 
@@ -35,6 +35,7 @@ export function EngagementComposer({
   const [callDirection, setCallDirection] = useState<"OUTBOUND" | "INBOUND">("OUTBOUND");
   const [callDuration, setCallDuration] = useState("");
   const [callNotes, setCallNotes] = useState("");
+  const [callOutcome, setCallOutcome] = useState<CallOutcome | "">("");
   const [taskSubject, setTaskSubject] = useState("");
   const [taskDueDate, setTaskDueDate] = useState("");
   const [meetingTitle, setMeetingTitle] = useState("");
@@ -50,6 +51,7 @@ export function EngagementComposer({
     setCallDirection("OUTBOUND");
     setCallDuration("");
     setCallNotes("");
+    setCallOutcome("");
     setTaskSubject("");
     setTaskDueDate("");
     setMeetingTitle("");
@@ -113,6 +115,7 @@ export function EngagementComposer({
               direction: callDirection,
               durationSeconds: callDuration ? Number(callDuration) : undefined,
               notes: callNotes || undefined,
+              outcome: callOutcome || undefined,
             })
           }
         >
@@ -128,6 +131,14 @@ export function EngagementComposer({
             onChange={(e) => setCallDuration(e.target.value)}
           />
           <input placeholder="What did you discuss?" value={callNotes} onChange={(e) => setCallNotes(e.target.value)} />
+          <select value={callOutcome} onChange={(e) => setCallOutcome(e.target.value as CallOutcome | "")}>
+            <option value="">Outcome...</option>
+            {CALL_OUTCOMES.map((o) => (
+              <option key={o} value={o}>
+                {CALL_OUTCOME_LABELS[o]}
+              </option>
+            ))}
+          </select>
           <button type="submit" disabled={submitting}>
             Log call
           </button>

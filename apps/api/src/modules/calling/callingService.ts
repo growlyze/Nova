@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { TenantDb } from "@nova/db";
-import type { CallStatus } from "@prisma/client";
+import type { ActorType, CallStatus } from "@prisma/client";
 import { env, brand } from "@nova/config";
 import { recordAudit } from "../audit/auditService.js";
 import { decryptSecret, encryptSecret } from "../../lib/crypto.js";
@@ -290,6 +290,42 @@ export async function listCallActivities(db: TenantDb, tenantId: string, recordI
     where: { tenantId, ...(recordId ? { recordId } : {}) },
     orderBy: { createdAt: "desc" },
   });
+}
+
+/** Call-outcome picklist (added 2026-12-09, see docs/ARCHITECTURE.md ->
+ * "Call-outcome picklist") - HubSpot's own fixed set of business-level
+ * call results, distinct from CallActivity.status (a technical delivery
+ * status). Shared by both logEngagement's "call" input (set at
+ * manual-log time) and setCallOutcome below (set/changed afterward, on
+ * any call - real or logged). */
+export const CALL_OUTCOMES = ["connected", "left_voicemail", "left_live_message", "no_answer", "busy", "wrong_number"] as const;
+export type CallOutcome = (typeof CALL_OUTCOMES)[number];
+
+export class InvalidCallOutcomeError extends Error {}
+
+export async function setCallOutcome(
+  db: TenantDb,
+  params: { tenantId: string; callId: string; outcome: CallOutcome | null; actorType: ActorType; actorId: string },
+) {
+  if (params.outcome && !CALL_OUTCOMES.includes(params.outcome)) {
+    throw new InvalidCallOutcomeError(`outcome must be one of: ${CALL_OUTCOMES.join(", ")}`);
+  }
+  await db.callActivity.findFirstOrThrow({ where: { id: params.callId, tenantId: params.tenantId } });
+  const call = await db.callActivity.update({
+    where: { id: params.callId },
+    data: { outcome: params.outcome },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "call.set_outcome",
+    recordId: call.recordId ?? undefined,
+    after: { callId: call.id, outcome: params.outcome },
+  });
+
+  return call;
 }
 
 /** Twilio signs every status-callback request with X-Twilio-Signature:

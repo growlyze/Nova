@@ -1067,6 +1067,16 @@ model CallActivity {
   /// Twilio-backed call (placeCall/recordInboundCall never pass this).
   notes           String?
   externalCallSid String?
+  // Call-outcome picklist (added 2026-12-09, see docs/ARCHITECTURE.md ->
+  // "Call-outcome picklist") - a business-level result ("Connected", "Left
+  // voicemail", ...), distinct from `status` above (a technical delivery
+  // status from Twilio's perspective, or COMPLETED for a manually logged
+  // call). Plain string validated against a fixed list at the API layer
+  // (callingService.ts's CALL_OUTCOMES), same convention as
+  // EmailBlast.winnerMetric. Settable at manual-log time (logEngagement)
+  // or afterward on any call, real or logged (setCallOutcome) - a real
+  // call's outcome usually isn't known until after it ends.
+  outcome         String?
   createdBy       String
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

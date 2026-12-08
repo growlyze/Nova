@@ -7,7 +7,7 @@ import { createAssociation } from "../associations/associationsService.js";
 
 export type EngagementInput =
   | { type: "note"; body: string }
-  | { type: "call"; direction: "INBOUND" | "OUTBOUND"; durationSeconds?: number; notes?: string }
+  | { type: "call"; direction: "INBOUND" | "OUTBOUND"; durationSeconds?: number; notes?: string; outcome?: string }
   | { type: "task"; subject: string; dueDate?: string }
   | { type: "meeting"; title: string; startTime: string };
 
@@ -75,6 +75,7 @@ export async function logEngagement(
         status: "COMPLETED",
         durationSeconds: input.durationSeconds,
         notes: input.notes,
+        outcome: input.outcome,
         createdBy: actorId,
       },
     });

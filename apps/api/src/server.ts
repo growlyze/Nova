@@ -42,6 +42,7 @@ import { slaRoutes } from "./modules/sla/slaRoutes.js";
 import { campaignAssetsRoutes } from "./modules/campaigns/campaignAssetsRoutes.js";
 import { companyHierarchyRoutes } from "./modules/companies/companyHierarchyRoutes.js";
 import { InvalidParentCompanyError } from "./modules/companies/companyHierarchyService.js";
+import { InvalidCallOutcomeError } from "./modules/calling/callingService.js";
 import { helpDeskRoutes } from "./modules/helpdesk/helpDeskRoutes.js";
 import { surveysRoutes } from "./modules/surveys/surveysRoutes.js";
 import { publicSurveyRoutes } from "./modules/surveys/publicSurveyRoutes.js";
@@ -158,7 +159,8 @@ export async function buildServer() {
       error instanceof EmailBlastTestConfigError ||
       error instanceof EmailBlastNotTestingError ||
       error instanceof InvalidScheduleError ||
-      error instanceof InvalidParentCompanyError
+      error instanceof InvalidParentCompanyError ||
+      error instanceof InvalidCallOutcomeError
     ) {
       return reply.code(400).send({ error: error.message });
     }

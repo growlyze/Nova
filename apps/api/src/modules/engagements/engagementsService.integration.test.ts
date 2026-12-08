@@ -92,6 +92,25 @@ describe.skipIf(!dbAvailable)("manual engagement logging", () => {
     expect(call!.summary).toContain("Discussed pricing");
   });
 
+  it("logs a manual call's outcome (added 2026-12-09, see docs/ARCHITECTURE.md -> \"Call-outcome picklist\")", async () => {
+    tenantId = await createTestTenant();
+    const callId = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      const call = await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "call", direction: "OUTBOUND", outcome: "left_voicemail" },
+      });
+      return call.id;
+    });
+
+    const stored = await withTenant(tenantId, (db) => db.callActivity.findUniqueOrThrow({ where: { id: callId } }));
+    expect(stored.outcome).toBe("left_voicemail");
+  });
+
   it("logs a task, associates it with the origin record, and shows it in the origin's timeline", async () => {
     tenantId = await createTestTenant();
     const { contactId, taskId } = await withTenant(tenantId, async (db) => {

@@ -3749,6 +3749,32 @@ null`) - nested under the literal `/company/` path rather than a generic
 `:objectTypeName` param, since this feature only ever applies to that one
 object type.
 
+## Call-outcome picklist (added 2026-12-09)
+
+`CallActivity.status` is a technical delivery status from Twilio's own
+perspective (`QUEUED`/`RINGING`/`IN_PROGRESS`/`COMPLETED`/`FAILED`/
+`NO_ANSWER`, or always `COMPLETED` for a manually logged call) - there
+was no business-level "what actually happened on the call" field, the
+gap HubSpot's own call-outcome dropdown closes. Added `CallActivity.
+outcome` (plain string, validated against a fixed `CALL_OUTCOMES` list
+in `callingService.ts` at the API layer - `connected`/`left_voicemail`/
+`left_live_message`/`no_answer`/`busy`/`wrong_number` - same "small fixed
+option set, validated server-side, not a Postgres enum" convention as
+`EmailBlast.winnerMetric`/`BlogPost.goal`).
+
+Two write paths, both reusing the exact same `CALL_OUTCOMES` list:
+- `logEngagement`'s existing "call" input (`engagementsService.ts`)
+  gained an optional `outcome`, for setting it at manual-log time -
+  `EngagementComposer.tsx`'s Call form grew the matching picker.
+- New `setCallOutcome` (`callingService.ts`), reachable via `PATCH
+  /calling/calls/:callId/outcome`, for setting or changing it
+  AFTERWARD on any call, real (Twilio-tracked, created by `placeCall`/
+  `recordInboundCall`) or manually logged - this is the common case, not
+  an afterthought, since a real call's outcome genuinely isn't known
+  until after it ends. `Calling.tsx`'s own call-log table gained an
+  inline-editable "Outcome" column backing this directly, so a rep can
+  set it right from the list without opening each call individually.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Call-outcome picklist
+
+HubSpot-parity gap: `CallActivity.status` is a technical delivery status
+(QUEUED/RINGING/.../COMPLETED/FAILED/NO_ANSWER), not a business-level
+result - there was no way to record "Connected", "Left voicemail", etc.
+Added `CallActivity.outcome` (plain string validated against a fixed
+`CALL_OUTCOMES` list at the API layer, same convention as `EmailBlast.
+winnerMetric`), settable in two places: at manual-log time
+(`EngagementComposer.tsx`'s Call form), or afterward on ANY call - real
+(Twilio-tracked) or manually logged - via a new inline-editable dropdown
+on the Calling page's own table (`PATCH /calling/calls/:callId/outcome`).
+A real call's outcome usually isn't known until after it ends, so
+"afterward" is the common case, not an afterthought.
+
 ## 2026-12-09 - Company parent/child hierarchy
 
 HubSpot-parity gap: no way to express that one Company is a subsidiary/

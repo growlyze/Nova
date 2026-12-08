@@ -7,6 +7,7 @@ import { resolveRecordViewer } from "../../lib/recordViewer.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { getRecord } from "../records/recordsService.js";
 import { logEngagement } from "./engagementsService.js";
+import { CALL_OUTCOMES } from "../calling/callingService.js";
 
 const EngagementBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("note"), body: z.string().min(1) }),
@@ -15,6 +16,7 @@ const EngagementBody = z.discriminatedUnion("type", [
     direction: z.enum(["INBOUND", "OUTBOUND"]),
     durationSeconds: z.coerce.number().int().min(0).optional(),
     notes: z.string().optional(),
+    outcome: z.enum(CALL_OUTCOMES).optional(),
   }),
   z.object({ type: z.literal("task"), subject: z.string().min(1), dueDate: z.string().optional() }),
   z.object({ type: z.literal("meeting"), title: z.string().min(1), startTime: z.string().min(1) }),

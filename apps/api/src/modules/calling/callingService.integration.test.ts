@@ -4,7 +4,13 @@ import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { createRecord } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
-import { findDefaultForwardingNumber, recordInboundCall, renderInboundTwiml } from "./callingService.js";
+import {
+  findDefaultForwardingNumber,
+  InvalidCallOutcomeError,
+  recordInboundCall,
+  renderInboundTwiml,
+  setCallOutcome,
+} from "./callingService.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -87,6 +93,57 @@ describe.skipIf(!dbAvailable)("inbound call tracking", () => {
       await db.user.create({ data: { tenantId, email: "nobody@example.com", name: "Nobody", role: "owner", passwordHash: "x" } });
       expect(await findDefaultForwardingNumber(db, tenantId)).toBeNull();
     });
+  });
+});
+
+describe.skipIf(!dbAvailable)("setCallOutcome", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("sets and clears an outcome on a real (Twilio-tracked) call after the fact", async () => {
+    tenantId = await createTestTenant();
+    const callId = await withTenant(tenantId, async (db) => {
+      const call = await recordInboundCall(db, {
+        tenantId,
+        fromNumber: "+15551230000",
+        toNumber: "+15559998888",
+        callSid: "CA_test_outcome_1",
+      });
+      return call.id;
+    });
+
+    const withOutcome = await withTenant(tenantId, (db) =>
+      setCallOutcome(db, { tenantId, callId, outcome: "connected", actorType: "USER", actorId: "u1" }),
+    );
+    expect(withOutcome.outcome).toBe("connected");
+
+    const cleared = await withTenant(tenantId, (db) =>
+      setCallOutcome(db, { tenantId, callId, outcome: null, actorType: "USER", actorId: "u1" }),
+    );
+    expect(cleared.outcome).toBeNull();
+  });
+
+  it("rejects an outcome that isn't one of the fixed CALL_OUTCOMES values", async () => {
+    tenantId = await createTestTenant();
+    const callId = await withTenant(tenantId, async (db) => {
+      const call = await recordInboundCall(db, {
+        tenantId,
+        fromNumber: "+15551230000",
+        toNumber: "+15559998888",
+        callSid: "CA_test_outcome_2",
+      });
+      return call.id;
+    });
+
+    await withTenant(tenantId, (db) =>
+      // @ts-expect-error - deliberately invalid, same as a raw API caller would send
+      expect(setCallOutcome(db, { tenantId, callId, outcome: "not_a_real_outcome", actorType: "USER", actorId: "u1" })).rejects.toThrow(
+        InvalidCallOutcomeError,
+      ),
+    );
   });
 });
 

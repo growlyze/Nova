@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type CallActivityDto } from "./api.js";
+import { api, CALL_OUTCOMES, CALL_OUTCOME_LABELS, type CallActivityDto, type CallOutcome } from "./api.js";
 
 export function Calling() {
   const [calls, setCalls] = useState<CallActivityDto[]>([]);
@@ -27,6 +27,15 @@ export function Calling() {
       setError(err instanceof Error ? err.message : "Failed to save your number");
     } finally {
       setSavingNumber(false);
+    }
+  }
+
+  async function updateOutcome(callId: string, outcome: string) {
+    try {
+      await api.setCallOutcome(callId, (outcome || null) as CallOutcome | null);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set outcome");
     }
   }
 
@@ -75,6 +84,7 @@ export function Calling() {
             <th>From</th>
             <th>To</th>
             <th>Status</th>
+            <th>Outcome</th>
             <th>Duration</th>
             <th>When</th>
           </tr>
@@ -86,13 +96,23 @@ export function Calling() {
               <td>{c.fromNumber}</td>
               <td>{c.toNumber}</td>
               <td>{c.status}</td>
+              <td>
+                <select value={c.outcome ?? ""} onChange={(e) => updateOutcome(c.id, e.target.value)}>
+                  <option value="">-</option>
+                  {CALL_OUTCOMES.map((o) => (
+                    <option key={o} value={o}>
+                      {CALL_OUTCOME_LABELS[o]}
+                    </option>
+                  ))}
+                </select>
+              </td>
               <td>{c.durationSeconds ?? "-"}</td>
               <td>{new Date(c.createdAt).toLocaleString()}</td>
             </tr>
           ))}
           {calls.length === 0 && (
             <tr>
-              <td colSpan={6}>No calls yet.</td>
+              <td colSpan={7}>No calls yet.</td>
             </tr>
           )}
         </tbody>

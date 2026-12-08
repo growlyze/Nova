@@ -196,9 +196,20 @@ export interface TimelineEntryDto {
   details?: Record<string, unknown>;
 }
 
+export const CALL_OUTCOMES = ["connected", "left_voicemail", "left_live_message", "no_answer", "busy", "wrong_number"] as const;
+export type CallOutcome = (typeof CALL_OUTCOMES)[number];
+export const CALL_OUTCOME_LABELS: Record<CallOutcome, string> = {
+  connected: "Connected",
+  left_voicemail: "Left voicemail",
+  left_live_message: "Left live message",
+  no_answer: "No answer",
+  busy: "Busy",
+  wrong_number: "Wrong number",
+};
+
 export type EngagementInput =
   | { type: "note"; body: string }
-  | { type: "call"; direction: "INBOUND" | "OUTBOUND"; durationSeconds?: number; notes?: string }
+  | { type: "call"; direction: "INBOUND" | "OUTBOUND"; durationSeconds?: number; notes?: string; outcome?: CallOutcome }
   | { type: "task"; subject: string; dueDate?: string }
   | { type: "meeting"; title: string; startTime: string };
 
@@ -307,6 +318,7 @@ export interface CallActivityDto {
   status: "QUEUED" | "RINGING" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "NO_ANSWER";
   durationSeconds: number | null;
   recordingUrl: string | null;
+  outcome: CallOutcome | null;
   createdAt: string;
 }
 
@@ -1353,6 +1365,8 @@ export const api = {
     request<CallActivityDto>("/calling/calls", { method: "POST", body: JSON.stringify({ toNumber, recordId }) }),
   listCallActivities: (recordId?: string) =>
     request<CallActivityDto[]>(`/calling/calls${recordId ? `?recordId=${recordId}` : ""}`),
+  setCallOutcome: (callId: string, outcome: CallOutcome | null) =>
+    request<CallActivityDto>(`/calling/calls/${callId}/outcome`, { method: "PATCH", body: JSON.stringify({ outcome }) }),
   getMyCallingNumber: () => request<{ callForwardingNumber: string | null }>("/calling/my-number"),
   setMyCallingNumber: (callForwardingNumber: string | null) =>
     request<{ callForwardingNumber: string | null }>("/calling/my-number", {

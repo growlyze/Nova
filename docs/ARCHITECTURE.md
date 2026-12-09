@@ -3814,6 +3814,53 @@ optional name override, defaulting to the template's own label.
 cards above the existing manual builder, each a single "Use this
 template" button away from a working report.
 
+## Settings visual overhaul (added 2026-12-09, part 1)
+
+Settings.tsx had accumulated into a functional-but-plain prototype:
+every `<button>` shared the same global filled-primary style regardless
+of what it did (Save and Remove looked equally prominent), create
+flows were always-open inline forms, and `ObjectsTab` stacked every
+object type's full property list vertically in one long page - the
+exact comparison point a live HubSpot screenshot flagged. This pass
+adds a small set of reusable primitives, all additive (nothing existing
+changes behavior):
+
+- `.btn-secondary`/`.btn-danger-link` (styles.css) - opt-in button
+  variants layered on top of the existing global `<button>` default
+  (still the filled primary), used for neutral ("Cancel") and
+  destructive ("Remove"/"Delete") row actions respectively, matching
+  HubSpot's own one-filled-CTA-per-section convention instead of every
+  button being equally loud.
+- `.settings-section`/`.settings-section-header` - a titled card with
+  its one primary action pinned top-right (People + "+ Invite",
+  Objects & properties + "+ Create object type", ...).
+- `SlideOver.tsx` (new) - a shared right-hand slide-over panel
+  (backdrop + panel + header with a close button), replacing an
+  always-open inline form for anything with more than 2-3 fields
+  (inviting a user, creating a permission set, creating a property).
+- `RoleBadge` (Settings.tsx) - owner/admin/member pills colored by
+  role instead of the one flat gray `.role-badge` every badge used to
+  share.
+- `.object-type-picker` - a row of pill tabs for picking which object
+  type's properties to view, replacing "every object type's card,
+  stacked forever."
+
+`ObjectsTab` restructured around this: a pill picker selects one
+object type, `ObjectTypeCard` now renders that type's properties as a
+real `<table>` (Label/Internal name/Field type/Group/pinned/Edit)
+instead of a `<ul>`, and "+ Create property" opens a `SlideOver` scoped
+to the selected type. `PropertyRow`'s inline edit-in-place behavior is
+unchanged - only its container moved from `<li>` to `<tr>`/`<td>`.
+
+Pure visual/structural change: no new routes, no schema change, no
+behavior change to any save/invite/permission call - verified via
+Puppeteer that invite (incl. the email-fallback copy-link path),
+permission-set creation, object-type switching, property creation and
+inline property editing all still work. `IntegrationsSettings.tsx` and
+`ConnectedApps.tsx` are deliberately NOT touched in this pass - same
+treatment, as a part 2, so this ships as one coherent, testable unit
+rather than one giant diff across three files.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

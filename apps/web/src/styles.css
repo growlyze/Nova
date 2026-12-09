@@ -1602,6 +1602,188 @@ button.hub-nav-tab:hover {
   font: inherit;
 }
 
+/* Button hierarchy (added 2026-12-09, see docs/ARCHITECTURE.md -> "Settings
+   visual overhaul") - every <button> used to render as the same filled
+   orange primary CTA regardless of what it did, so "Remove"/"Cancel"/
+   "Delete" looked exactly as prominent as "Save"/"Send invite". HubSpot
+   (and most real UIs) reserve the filled color for the one primary action
+   per section and demote everything else - a plain bordered secondary
+   button for neutral actions ("Cancel"), a plain red text link for
+   destructive row actions ("Remove"/"Delete"), matching the row-action
+   style HubSpot itself uses in its own settings tables. These are additive
+   classes - the bare <button> default (still the filled primary) is
+   unchanged, so every existing primary button needs no change at all. */
+button.btn-secondary {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+button.btn-secondary:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
+}
+
+button.btn-danger-link {
+  background: none;
+  border: none;
+  padding: 0.2rem 0.4rem;
+  color: var(--color-danger);
+  font-weight: 500;
+}
+
+button.btn-danger-link:hover:not(:disabled) {
+  background: var(--color-danger-bg);
+  border: none;
+}
+
+/* A settings "card": one management unit (People, Teams, Permission
+   sets, Objects & properties, ...) - a titled section with its one
+   primary action (if any) pinned top-right, HubSpot's own settings-page
+   pattern, replacing a bare <h3> followed immediately by an always-open
+   inline form. */
+.settings-section {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.settings-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.settings-section-header h3 {
+  margin: 0;
+}
+
+.settings-section table {
+  margin-top: 0.5rem;
+}
+
+.settings-table-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+/* Role/status pills - colored by meaning instead of the one flat gray
+   .role-badge every badge used to share, regardless of whether it said
+   "Owner", "Admin", "pinned", or "built-in". */
+.role-badge-owner,
+.role-badge-admin,
+.role-badge-member {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  font-weight: 600;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.role-badge-owner {
+  background: #fdece0;
+  color: var(--color-primary-hover);
+}
+
+.role-badge-admin {
+  background: #efe7fd;
+  color: #6b3fd4;
+}
+
+.role-badge-member {
+  background: var(--color-surface-strong);
+  color: var(--color-text-muted);
+}
+
+/* Object-type picker - a row of pill tabs above the properties table,
+   replacing the old "one big card per object type, stacked vertically
+   forever" layout (unusable past 4-5 object types). */
+.object-type-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.object-type-picker-item {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+  font-size: 0.85rem;
+}
+
+.object-type-picker-item:hover {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
+}
+
+.object-type-picker-item.active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+/* Slide-over panel - the create/edit surface for anything with more than
+   2-3 fields (inviting a user, creating a property, creating a permission
+   set), replacing an inline form that used to push the rest of the page
+   down every time it was open. Same idea as HubSpot's own right-hand
+   slide-over panels for "Create property" etc. */
+.slide-over-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 8, 39, 0.35);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 50;
+}
+
+.slide-over {
+  background: var(--color-surface);
+  width: min(420px, 100vw);
+  height: 100%;
+  overflow-y: auto;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+}
+
+.slide-over-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.25rem 1.25rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.slide-over-header h3 {
+  margin: 0;
+}
+
+.slide-over-body {
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.slide-over-body .inline-form {
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: 0;
+}
+
+.slide-over-close {
+  padding: 0.25rem 0.6rem;
+}
+
 .dashboard-layout {
   display: flex;
   gap: 1.5rem;

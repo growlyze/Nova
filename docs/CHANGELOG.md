@@ -2,6 +2,27 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Settings visual overhaul, part 1 (Users & Teams, Objects & properties)
+
+Settings looked like a working prototype, not HubSpot: every button
+(Save, Cancel, Remove, Delete) rendered as the same filled orange
+primary CTA with no visual hierarchy, the "Invite someone"/"Add
+property" forms were always-open inline forms that pushed the rest of
+the page down, and Objects & properties stacked every object type's
+entire property list vertically forever - unusable past a handful of
+types. Added a small reusable set of primitives (`.btn-secondary`/
+`.btn-danger-link` button variants, `.settings-section` card with a
+title + primary action header, a `SlideOver` panel component, colored
+`RoleBadge`s, an `.object-type-picker` pill row) and applied them to
+`TeamTab`, `PermissionSetsSection`, `TeamsSection`, `ObjectsTab`/
+`ObjectTypeCard`/`PropertyRow`, `AccountTab`, `EmailTab` and
+`CallingTab`. Objects & properties now has a real properties data table
+per object type, selected via a pill picker, with "+ Create property"
+opening a slide-over instead of an always-visible form. Pure visual/
+structural change - no backend, no behavior change to any save/invite/
+permission flow. `IntegrationsSettings.tsx`/`ConnectedApps.tsx` are next
+(part 2).
+
 ## 2026-12-09 - Pre-built report/dashboard templates
 
 Building a custom report from scratch (object type + group-by property +

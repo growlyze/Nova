@@ -18,6 +18,13 @@ import { useSession } from "./session.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 import { IntegrationsSettings } from "./IntegrationsSettings.js";
 import { ConnectedApps } from "./ConnectedApps.js";
+import { SlideOver } from "./SlideOver.js";
+
+function RoleBadge({ role }: { role: string }) {
+  const className =
+    role === "owner" ? "role-badge-owner" : role === "admin" ? "role-badge-admin" : "role-badge-member";
+  return <span className={className}>{role}</span>;
+}
 
 const FIELD_TYPES = ["TEXT", "NUMBER", "BOOLEAN", "DATE", "DATETIME", "ENUM", "EMAIL", "PHONE", "URL", "USER"];
 type SettingsTab = "team" | "objects" | "account" | "email" | "calling" | "integrations" | "connectedApps";
@@ -122,6 +129,7 @@ function TeamTab() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingInviteLink, setPendingInviteLink] = useState<string | null>(null);
+  const [showInvite, setShowInvite] = useState(false);
 
   async function refresh() {
     try {
@@ -148,6 +156,7 @@ function TeamTab() {
       setEmail("");
       setName("");
       setRole("member");
+      setShowInvite(false);
       if (result.emailSent) {
         setNotice(`Invite sent to ${email}.`);
       } else {
@@ -192,9 +201,80 @@ function TeamTab() {
 
   return (
     <div>
-      {canManage && (
-        <>
-          <h3>Invite someone</h3>
+      <div className="settings-section">
+        <div className="settings-section-header">
+          <h3>People</h3>
+          {canManage && (
+            <button type="button" onClick={() => setShowInvite(true)}>
+              + Invite
+            </button>
+          )}
+        </div>
+        {error && <p className="error">{error}</p>}
+        {notice && <p>{notice}</p>}
+        {pendingInviteLink && (
+          <div className="inline-form">
+            <input readOnly value={pendingInviteLink} onFocus={(e) => e.target.select()} />
+            <button type="button" onClick={() => navigator.clipboard.writeText(pendingInviteLink)}>
+              Copy link
+            </button>
+          </div>
+        )}
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Permission set</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((u) => (
+              <tr key={u.id}>
+                <td>{u.name}</td>
+                <td>{u.email}</td>
+                <td>
+                  {canManage ? (
+                    <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)}>
+                      <option value="member">Member</option>
+                      <option value="admin">Admin</option>
+                      <option value="owner">Owner</option>
+                    </select>
+                  ) : (
+                    <RoleBadge role={u.role} />
+                  )}
+                </td>
+                <td>
+                  <select
+                    value={u.permissionSetId ?? ""}
+                    onChange={(e) => changePermissionSet(u.id, e.target.value)}
+                    disabled={!canManage}
+                  >
+                    <option value="">(use role above)</option>
+                    {permissionSets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="settings-table-actions">
+                  {canManage && (
+                    <button type="button" className="btn-danger-link" onClick={() => remove(u.id)}>
+                      Remove
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {showInvite && (
+        <SlideOver title="Invite someone" onClose={() => setShowInvite(false)}>
           <form className="inline-form" onSubmit={invite}>
             <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
             <input placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -205,67 +285,9 @@ function TeamTab() {
             </select>
             <button type="submit">Send invite</button>
           </form>
-          {notice && <p>{notice}</p>}
-          {pendingInviteLink && (
-            <div className="inline-form">
-              <input readOnly value={pendingInviteLink} onFocus={(e) => e.target.select()} />
-              <button type="button" onClick={() => navigator.clipboard.writeText(pendingInviteLink)}>
-                Copy link
-              </button>
-            </div>
-          )}
-        </>
+          {error && <p className="error">{error}</p>}
+        </SlideOver>
       )}
-      {error && <p className="error">{error}</p>}
-
-      <h3>People</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Email</th>
-            <th>Role</th>
-            <th>Permission set</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((u) => (
-            <tr key={u.id}>
-              <td>{u.name}</td>
-              <td>{u.email}</td>
-              <td>
-                <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)} disabled={!canManage}>
-                  <option value="member">Member</option>
-                  <option value="admin">Admin</option>
-                  <option value="owner">Owner</option>
-                </select>
-              </td>
-              <td>
-                <select
-                  value={u.permissionSetId ?? ""}
-                  onChange={(e) => changePermissionSet(u.id, e.target.value)}
-                  disabled={!canManage}
-                >
-                  <option value="">(use role above)</option>
-                  {permissionSets.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </td>
-              <td>
-                {canManage && (
-                  <button type="button" onClick={() => remove(u.id)}>
-                    Remove
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
 
       <PermissionSetsSection canManage={canManage} permissionSets={permissionSets} onChanged={refresh} />
       <TeamsSection canManage={canManage} users={users} />
@@ -285,6 +307,7 @@ function PermissionSetsSection({
   const [name, setName] = useState("");
   const [capabilities, setCapabilities] = useState<Set<Capability>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
 
   function toggle(capability: Capability) {
     setCapabilities((prev) => {
@@ -302,6 +325,7 @@ function PermissionSetsSection({
       await api.createPermissionSet({ name, capabilities: Array.from(capabilities) });
       setName("");
       setCapabilities(new Set());
+      setShowCreate(false);
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create permission set");
@@ -316,23 +340,16 @@ function PermissionSetsSection({
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
-    <div>
-      <h3>Permission sets</h3>
-      <p>A named, custom alternative to the fixed owner/admin/member role - assign one to a person above instead.</p>
-      {canManage && (
-        <form className="inline-form" onSubmit={create}>
-          <input placeholder="Name (e.g. Billing manager)" value={name} onChange={(e) => setName(e.target.value)} required />
-          {CAPABILITIES.map((c) => (
-            <label key={c} className="checkbox-field">
-              <input type="checkbox" checked={capabilities.has(c)} onChange={() => toggle(c)} />
-              {c}
-            </label>
-          ))}
-          <button type="submit" disabled={capabilities.size === 0}>
-            Create permission set
+    <div className="settings-section">
+      <div className="settings-section-header">
+        <h3>Permission sets</h3>
+        {canManage && (
+          <button type="button" onClick={() => setShowCreate(true)}>
+            + Create permission set
           </button>
-        </form>
-      )}
+        )}
+      </div>
+      <p className="nova-hint">A named, custom alternative to the fixed owner/admin/member role - assign one to a person above instead.</p>
       {error && <p className="error">{error}</p>}
       <table>
         <thead>
@@ -347,12 +364,12 @@ function PermissionSetsSection({
             <tr key={p.id}>
               <td>{p.name}</td>
               <td>{p.capabilities.join(", ")}</td>
-              <td>
-                <button type="button" onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}>
+              <td className="settings-table-actions">
+                <button type="button" className="btn-secondary" onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}>
                   {expandedId === p.id ? "Hide object permissions" : "Object permissions"}
                 </button>
                 {canManage && (
-                  <button type="button" onClick={() => remove(p.id)}>
+                  <button type="button" className="btn-danger-link" onClick={() => remove(p.id)}>
                     Delete
                   </button>
                 )}
@@ -371,6 +388,23 @@ function PermissionSetsSection({
           <ObjectPermissionsEditor permissionSetId={expandedId} canManage={canManage} />
           <FieldPermissionsEditor permissionSetId={expandedId} canManage={canManage} />
         </>
+      )}
+
+      {showCreate && (
+        <SlideOver title="Create permission set" onClose={() => setShowCreate(false)}>
+          <form className="inline-form" onSubmit={create}>
+            <input placeholder="Name (e.g. Billing manager)" value={name} onChange={(e) => setName(e.target.value)} required />
+            {CAPABILITIES.map((c) => (
+              <label key={c} className="checkbox-field">
+                <input type="checkbox" checked={capabilities.has(c)} onChange={() => toggle(c)} />
+                {c}
+              </label>
+            ))}
+            <button type="submit" disabled={capabilities.size === 0}>
+              Create permission set
+            </button>
+          </form>
+        </SlideOver>
       )}
     </div>
   );
@@ -601,8 +635,8 @@ function EmailSuppressionsSection() {
   }
 
   return (
-    <div className="object-type-card">
-      <strong>Unsubscribed / suppressed emails</strong>
+    <div className="settings-section">
+      <h3>Unsubscribed / suppressed emails</h3>
       <p className="nova-hint">Addresses that clicked the unsubscribe link on a marketing email - they're skipped on future sends.</p>
       {error && <p className="error">{error}</p>}
       <table>
@@ -620,8 +654,8 @@ function EmailSuppressionsSection() {
               <td>{s.email}</td>
               <td>{s.reason}</td>
               <td>{new Date(s.createdAt).toLocaleDateString()}</td>
-              <td>
-                <button type="button" onClick={() => remove(s.id)}>
+              <td className="settings-table-actions">
+                <button type="button" className="btn-secondary" onClick={() => remove(s.id)}>
                   Re-allow
                 </button>
               </td>
@@ -667,8 +701,8 @@ function TwilioSection() {
   }
 
   return (
-    <div className="object-type-card">
-      <strong>Calling</strong>
+    <div className="settings-section">
+      <h3>Calling</h3>
       <p className="nova-hint">A real phone number is provisioned for you automatically - no Twilio account or API keys needed.</p>
       {error && <p className="error">{error}</p>}
       {status?.connected ? (
@@ -676,7 +710,7 @@ function TwilioSection() {
           <p>
             Calling enabled - your number is <code>{status.fromNumber}</code>.
           </p>
-          <button type="button" onClick={disconnect}>
+          <button type="button" className="btn-secondary" onClick={disconnect}>
             Disable calling
           </button>
         </>
@@ -740,9 +774,11 @@ function TeamsSection({ canManage, users }: { canManage: boolean; users: UserDto
   }
 
   return (
-    <div>
-      <h3>Teams</h3>
-      <p>
+    <div className="settings-section">
+      <div className="settings-section-header">
+        <h3>Teams</h3>
+      </div>
+      <p className="nova-hint">
         Restrict any record to a team via the "Visibility" field on that record's own detail page - an owner/admin always
         sees everything regardless.
       </p>
@@ -755,18 +791,20 @@ function TeamsSection({ canManage, users }: { canManage: boolean; users: UserDto
       {error && <p className="error">{error}</p>}
       {teams.map((t) => (
         <div key={t.id} className="object-type-card">
-          <strong>{t.name}</strong>
-          {canManage && (
-            <button type="button" onClick={() => remove(t.id)}>
-              Delete team
-            </button>
-          )}
+          <div className="settings-section-header">
+            <strong>{t.name}</strong>
+            {canManage && (
+              <button type="button" className="btn-danger-link" onClick={() => remove(t.id)}>
+                Delete team
+              </button>
+            )}
+          </div>
           <ul className="property-list">
             {t.members.map((m) => (
               <li key={m.user.id}>
                 {m.user.name}
                 {canManage && (
-                  <button type="button" onClick={() => removeMember(t.id, m.user.id)}>
+                  <button type="button" className="btn-danger-link" onClick={() => removeMember(t.id, m.user.id)}>
                     x
                   </button>
                 )}
@@ -791,7 +829,7 @@ function TeamsSection({ canManage, users }: { canManage: boolean; users: UserDto
                   </button>
                 </>
               ) : (
-                <button type="button" onClick={() => setAddMemberFor(t.id)}>
+                <button type="button" className="btn-secondary" onClick={() => setAddMemberFor(t.id)}>
                   + Add member
                 </button>
               )}
@@ -810,15 +848,21 @@ function ObjectsTab() {
   const [label, setLabel] = useState("");
   const [pluralLabel, setPluralLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showCreateType, setShowCreateType] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const selected = objectTypes.find((t) => t.id === selectedId) ?? objectTypes[0];
 
   async function createType(e: FormEvent) {
     e.preventDefault();
     setError(null);
     try {
-      await api.createObjectType({ name, label, pluralLabel });
+      const created = await api.createObjectType({ name, label, pluralLabel });
       setName("");
       setLabel("");
       setPluralLabel("");
+      setShowCreateType(false);
+      setSelectedId(created.id);
       refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create object type");
@@ -826,25 +870,44 @@ function ObjectsTab() {
   }
 
   return (
-    <div>
-      <h3>New object type</h3>
-      <form className="inline-form" onSubmit={createType}>
-        <input placeholder="machine name (e.g. project)" value={name} onChange={(e) => setName(e.target.value)} required />
-        <input placeholder="Label (e.g. Project)" value={label} onChange={(e) => setLabel(e.target.value)} required />
-        <input
-          placeholder="Plural label (e.g. Projects)"
-          value={pluralLabel}
-          onChange={(e) => setPluralLabel(e.target.value)}
-          required
-        />
-        <button type="submit">Create object type</button>
-      </form>
-      {error && <p className="error">{error}</p>}
+    <div className="settings-section">
+      <div className="settings-section-header">
+        <h3>Objects &amp; properties</h3>
+        <button type="button" onClick={() => setShowCreateType(true)}>
+          + Create object type
+        </button>
+      </div>
+      <div className="object-type-picker">
+        {objectTypes.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`object-type-picker-item${selected?.id === t.id ? " active" : ""}`}
+            onClick={() => setSelectedId(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {selected && <ObjectTypeCard objectType={selected} onChanged={refresh} />}
+      {!selected && <p>No object types yet.</p>}
 
-      <h3>Existing object types</h3>
-      {objectTypes.map((t) => (
-        <ObjectTypeCard key={t.id} objectType={t} onChanged={refresh} />
-      ))}
+      {showCreateType && (
+        <SlideOver title="New object type" onClose={() => setShowCreateType(false)}>
+          <form className="inline-form" onSubmit={createType}>
+            <input placeholder="machine name (e.g. project)" value={name} onChange={(e) => setName(e.target.value)} required />
+            <input placeholder="Label (e.g. Project)" value={label} onChange={(e) => setLabel(e.target.value)} required />
+            <input
+              placeholder="Plural label (e.g. Projects)"
+              value={pluralLabel}
+              onChange={(e) => setPluralLabel(e.target.value)}
+              required
+            />
+            <button type="submit">Create object type</button>
+          </form>
+          {error && <p className="error">{error}</p>}
+        </SlideOver>
+      )}
     </div>
   );
 }
@@ -887,33 +950,39 @@ function PropertyRow({
 
   if (!editing) {
     return (
-      <li>
-        {property.label} <span className="property-type">({property.fieldType})</span>
-        {property.isPinned && <span className="role-badge">pinned</span>}
-        {property.group && <span className="nova-hint"> &middot; {property.group}</span>}{" "}
-        <button type="button" className="link-button" onClick={() => setEditing(true)}>
-          Edit
-        </button>
-      </li>
+      <tr>
+        <td>{property.label}</td>
+        <td className="property-type">{property.name}</td>
+        <td>{property.fieldType}</td>
+        <td>{property.group || <span className="nova-hint">-</span>}</td>
+        <td>{property.isPinned && <span className="role-badge">pinned</span>}</td>
+        <td className="settings-table-actions">
+          <button type="button" className="btn-secondary" onClick={() => setEditing(true)}>
+            Edit
+          </button>
+        </td>
+      </tr>
     );
   }
 
   return (
-    <li>
-      <form className="inline-form" onSubmit={save}>
-        <input placeholder="Label" value={label} onChange={(e) => setLabel(e.target.value)} required />
-        <input placeholder="Group (e.g. Contact information)" value={group} onChange={(e) => setGroup(e.target.value)} />
-        <label className="checkbox-field">
-          <input type="checkbox" checked={isPinned} onChange={(e) => setIsPinned(e.target.checked)} />
-          Pinned (key property)
-        </label>
-        <button type="submit">Save</button>
-        <button type="button" onClick={() => setEditing(false)}>
-          Cancel
-        </button>
-      </form>
-      {error && <p className="error">{error}</p>}
-    </li>
+    <tr>
+      <td colSpan={6}>
+        <form className="inline-form" onSubmit={save}>
+          <input placeholder="Label" value={label} onChange={(e) => setLabel(e.target.value)} required />
+          <input placeholder="Group (e.g. Contact information)" value={group} onChange={(e) => setGroup(e.target.value)} />
+          <label className="checkbox-field">
+            <input type="checkbox" checked={isPinned} onChange={(e) => setIsPinned(e.target.checked)} />
+            Pinned (key property)
+          </label>
+          <button type="submit">Save</button>
+          <button type="button" className="btn-secondary" onClick={() => setEditing(false)}>
+            Cancel
+          </button>
+        </form>
+        {error && <p className="error">{error}</p>}
+      </td>
+    </tr>
   );
 }
 
@@ -924,6 +993,7 @@ function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; 
   const [propGroup, setPropGroup] = useState("");
   const [propPinned, setPropPinned] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
 
   async function addProperty(e: FormEvent) {
     e.preventDefault();
@@ -941,6 +1011,7 @@ function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; 
       setFieldType("TEXT");
       setPropGroup("");
       setPropPinned(false);
+      setShowAdd(false);
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add property");
@@ -948,33 +1019,60 @@ function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; 
   }
 
   return (
-    <div className="object-type-card">
-      <strong>
-        {objectType.label} {objectType.isSystem && <span className="role-badge">built-in</span>}
-      </strong>
-      <ul className="property-list">
-        {objectType.properties.map((p) => (
-          <PropertyRow key={p.id} objectTypeName={objectType.name} property={p} onChanged={onChanged} />
-        ))}
-      </ul>
-      <form className="inline-form" onSubmit={addProperty}>
-        <input placeholder="machine name" value={propName} onChange={(e) => setPropName(e.target.value)} required />
-        <input placeholder="Label" value={propLabel} onChange={(e) => setPropLabel(e.target.value)} required />
-        <select value={fieldType} onChange={(e) => setFieldType(e.target.value)}>
-          {FIELD_TYPES.map((ft) => (
-            <option key={ft} value={ft}>
-              {ft}
-            </option>
+    <div>
+      <div className="settings-section-header">
+        <strong>
+          {objectType.label} {objectType.isSystem && <span className="role-badge">built-in</span>}
+        </strong>
+        <button type="button" onClick={() => setShowAdd(true)}>
+          + Create property
+        </button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Label</th>
+            <th>Internal name</th>
+            <th>Field type</th>
+            <th>Group</th>
+            <th></th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {objectType.properties.map((p) => (
+            <PropertyRow key={p.id} objectTypeName={objectType.name} property={p} onChanged={onChanged} />
           ))}
-        </select>
-        <input placeholder="Group (optional)" value={propGroup} onChange={(e) => setPropGroup(e.target.value)} />
-        <label className="checkbox-field">
-          <input type="checkbox" checked={propPinned} onChange={(e) => setPropPinned(e.target.checked)} />
-          Pinned
-        </label>
-        <button type="submit">Add property</button>
-      </form>
-      {error && <p className="error">{error}</p>}
+          {objectType.properties.length === 0 && (
+            <tr>
+              <td colSpan={6}>No properties yet.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      {showAdd && (
+        <SlideOver title={`New property on ${objectType.label}`} onClose={() => setShowAdd(false)}>
+          <form className="inline-form" onSubmit={addProperty}>
+            <input placeholder="machine name" value={propName} onChange={(e) => setPropName(e.target.value)} required />
+            <input placeholder="Label" value={propLabel} onChange={(e) => setPropLabel(e.target.value)} required />
+            <select value={fieldType} onChange={(e) => setFieldType(e.target.value)}>
+              {FIELD_TYPES.map((ft) => (
+                <option key={ft} value={ft}>
+                  {ft}
+                </option>
+              ))}
+            </select>
+            <input placeholder="Group (optional)" value={propGroup} onChange={(e) => setPropGroup(e.target.value)} />
+            <label className="checkbox-field">
+              <input type="checkbox" checked={propPinned} onChange={(e) => setPropPinned(e.target.checked)} />
+              Pinned
+            </label>
+            <button type="submit">Create property</button>
+          </form>
+          {error && <p className="error">{error}</p>}
+        </SlideOver>
+      )}
     </div>
   );
 }
@@ -1002,40 +1100,45 @@ function AccountTab() {
 
   return (
     <div>
-      <p>
-        Tenant ID: <code>{me.tenantId}</code>
-        <br />
-        Slug: <code>{me.tenantSlug}</code>
-        {me.teams.length > 0 && (
-          <>
-            <br />
-            Your teams: {me.teams.map((t) => t.name).join(", ")}
-          </>
+      <div className="settings-section">
+        <h3>Account</h3>
+        <p>
+          Tenant ID: <code>{me.tenantId}</code>
+          <br />
+          Slug: <code>{me.tenantSlug}</code>
+          {me.teams.length > 0 && (
+            <>
+              <br />
+              Your teams: {me.teams.map((t) => t.name).join(", ")}
+            </>
+          )}
+          {me.permissionSetName && (
+            <>
+              <br />
+              Permission set: {me.permissionSetName}
+            </>
+          )}
+        </p>
+        {canManage ? (
+          <form className="inline-form" onSubmit={rename}>
+            <input value={name} onChange={(e) => setName(e.target.value)} required />
+            <button type="submit">Rename</button>
+          </form>
+        ) : (
+          <p className="nova-hint">You don't have access to rename the account.</p>
         )}
-        {me.permissionSetName && (
-          <>
-            <br />
-            Permission set: {me.permissionSetName}
-          </>
-        )}
-      </p>
-      {canManage ? (
-        <form className="inline-form" onSubmit={rename}>
-          <input value={name} onChange={(e) => setName(e.target.value)} required />
-          <button type="submit">Rename</button>
-        </form>
-      ) : (
-        <p>You don't have access to rename the account.</p>
-      )}
-      {notice && <p>{notice}</p>}
-      {error && <p className="error">{error}</p>}
+        {notice && <p>{notice}</p>}
+        {error && <p className="error">{error}</p>}
+      </div>
 
-      <h3>Customer portal</h3>
-      <p>
-        Share this link with customers - they sign in with a magic link emailed to their contact address (no
-        password) and see their own tickets and quotes, read-only.
-      </p>
-      <code>{`${window.location.origin}/public/portal/${me.tenantSlug}`}</code>
+      <div className="settings-section">
+        <h3>Customer portal</h3>
+        <p className="nova-hint">
+          Share this link with customers - they sign in with a magic link emailed to their contact address (no
+          password) and see their own tickets and quotes, read-only.
+        </p>
+        <code>{`${window.location.origin}/public/portal/${me.tenantSlug}`}</code>
+      </div>
     </div>
   );
 }
@@ -1043,7 +1146,6 @@ function AccountTab() {
 function EmailTab() {
   return (
     <div>
-      <h3>Email deliverability</h3>
       <EmailSuppressionsSection />
     </div>
   );
@@ -1052,7 +1154,6 @@ function EmailTab() {
 function CallingTab() {
   return (
     <div>
-      <h3>Calling</h3>
       <TwilioSection />
     </div>
   );

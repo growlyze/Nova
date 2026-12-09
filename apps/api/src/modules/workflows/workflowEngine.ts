@@ -370,6 +370,26 @@ export async function runAction(
   }
 }
 
+export interface BranchArm {
+  id: string;
+  label: string;
+  /** null = the "else"/default arm - always matches, should be last. */
+  condition: FilterCondition | null;
+}
+
+/** Evaluates a "branch" action's arms in array order, first match wins -
+ * exactly the same precedence as a normal if/elseif/.../else chain. An arm
+ * with `condition: null` always matches (the "else" catch-all) - the caller
+ * decides where to put it, this just checks in order. Returns null when no
+ * arm matched (no default arm present), in which case nothing "inside" this
+ * branch runs and execution falls straight through to the join point. */
+function resolveBranchArm(properties: Record<string, unknown>, arms: BranchArm[]): BranchArm | null {
+  for (const arm of arms) {
+    if (arm.condition === null || matchesCondition(properties, arm.condition)) return arm;
+  }
+  return null;
+}
+
 export interface ActionRunResult {
   steps: WorkflowRunStepInput[];
   /** Set only when a "delay" action was reached - see "Workflow delay
@@ -379,6 +399,13 @@ export interface ActionRunResult {
    * this same function again with `fromOrderExclusive` set to
    * `resumeActionOrder`. */
   pausedAt?: Pick<WorkflowRunPauseInput, "resumeAt" | "resumeActionOrder">;
+  /** Multi-path branching (added 2026-12-10, see docs/ARCHITECTURE.md ->
+   * "Workflow branching") - every branch arm id that has won so far in this
+   * run, INCLUDING ones carried over from `resolvedArmIds` on entry. The
+   * caller persists this onto WorkflowRun.resolvedBranchArmIds so a run that
+   * pauses on a later delay action resumes with the same arms still
+   * "active" - a `branch` action only ever resolves once per run. */
+  resolvedArmIds: string[];
 }
 
 /**
@@ -397,6 +424,13 @@ export interface ActionRunResult {
  * `fromOrderExclusive = that run's resumeActionOrder`) - extracted so
  * resuming is calling the exact same per-action logic a fresh run uses,
  * not a second hand-written copy of it.
+ *
+ * `resolvedArmIds` (added 2026-12-10, multi-path branching - see
+ * docs/ARCHITECTURE.md -> "Workflow branching") seeds which branch arms
+ * have already won in this run: empty for a fresh run, or the WorkflowRun's
+ * own `resolvedBranchArmIds` when resuming after a delay (a `branch` action
+ * resolves only once per run, so a resume must not re-evaluate one it
+ * already passed).
  */
 export async function executeActionsFrom(
   db: TenantDb,
@@ -404,11 +438,19 @@ export async function executeActionsFrom(
   ctx: TriggerContext,
   depth: number,
   fromOrderExclusive: number,
+  resolvedArmIds: string[] = [],
 ): Promise<ActionRunResult> {
   const steps: WorkflowRunStepInput[] = [];
+  const executingArmIds = new Set(resolvedArmIds);
 
   for (const action of workflow.actions) {
     if (action.order <= fromOrderExclusive) continue;
+
+    // Branch scoping (added 2026-12-10): an action tagged with a
+    // `branchArmId` only runs if that arm already won - checked ahead of
+    // the action's own `condition` gate below (both apply independently;
+    // an arm-scoped action can still have its own if/then on top).
+    if (action.branchArmId && !executingArmIds.has(action.branchArmId)) continue;
 
     try {
       if (!(await actionConditionMatches(db, action, ctx))) {
@@ -427,6 +469,32 @@ export async function executeActionsFrom(
           order: action.order,
           status: "SKIPPED",
           summary: summarizeSkipReason(action.condition as unknown as FilterCondition),
+        });
+        continue;
+      }
+
+      if (action.actionType === "branch") {
+        const config = action.config as { arms?: BranchArm[] };
+        const arms = config.arms ?? [];
+        const record = await db.crmRecord.findUniqueOrThrow({ where: { id: ctx.recordId } });
+        const matched = resolveBranchArm(record.properties as Record<string, unknown>, arms);
+        if (matched) executingArmIds.add(matched.id);
+
+        await recordAudit(db, {
+          tenantId: ctx.tenantId,
+          actorType: "SYSTEM",
+          actorId: `workflow:${workflow.id}`,
+          action: "workflow.action.branch",
+          objectType: ctx.objectTypeId,
+          recordId: ctx.recordId,
+          after: { matchedArmId: matched?.id ?? null, matchedLabel: matched?.label ?? null },
+        });
+        steps.push({
+          actionId: action.id,
+          actionType: action.actionType,
+          order: action.order,
+          status: "RAN",
+          summary: matched ? `Branch: matched "${matched.label}"` : "Branch: no path matched",
         });
         continue;
       }
@@ -453,7 +521,7 @@ export async function executeActionsFrom(
           status: "RAN",
           summary: `Waiting ${config.durationHours}h (resumes ${resumeAt.toISOString()})`,
         });
-        return { steps, pausedAt: { resumeAt, resumeActionOrder: action.order } };
+        return { steps, pausedAt: { resumeAt, resumeActionOrder: action.order }, resolvedArmIds: [...executingArmIds] };
       }
 
       await runAction(db, action, ctx, depth);
@@ -495,7 +563,7 @@ export async function executeActionsFrom(
     }
   }
 
-  return { steps };
+  return { steps, resolvedArmIds: [...executingArmIds] };
 }
 
 /**
@@ -578,7 +646,7 @@ export async function evaluateTriggers(
       continue;
     }
 
-    const { steps, pausedAt } = await executeActionsFrom(db, workflow, ctx, depth, -1);
+    const { steps, pausedAt, resolvedArmIds } = await executeActionsFrom(db, workflow, ctx, depth, -1);
 
     await recordWorkflowRun(db, {
       tenantId: ctx.tenantId,
@@ -587,6 +655,7 @@ export async function evaluateTriggers(
       recordId: ctx.recordId,
       steps,
       waitingAt: pausedAt ? { ...pausedAt, resumeDepth: depth } : undefined,
+      resolvedArmIds,
     });
   }
 }

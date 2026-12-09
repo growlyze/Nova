@@ -9,6 +9,7 @@ import {
   type ListOperator,
   type ScopeConfigDto,
   type WorkflowActionDto,
+  type WorkflowBranchArmDto,
   type WorkflowDto,
   type WorkflowRunDetailDto,
   type WorkflowRunStatus,
@@ -26,6 +27,7 @@ const ACTION_TYPES = [
   "run_code",
   "send_slack_message",
   "delay",
+  "branch",
 ] as const;
 type ActionType = (typeof ACTION_TYPES)[number];
 
@@ -46,7 +48,26 @@ const ACTION_META: Record<ActionType, { label: string; icon: string; description
     icon: "\u{23F1}\u{FE0F}",
     description: "Pause this workflow run for a number of hours before running the next step.",
   },
+  branch: {
+    label: "Branch",
+    icon: "\u{1F500}",
+    description: "Split into multiple paths - each later step can be assigned to run on only one path.",
+  },
 };
+
+/** Multi-path branching (added 2026-12-10, see docs/ARCHITECTURE.md ->
+ * "Workflow branching") - every path declared by every "branch" step
+ * currently in this workflow, labeled with that step's own position so two
+ * branch steps' paths aren't ambiguous in the dropdown. Shared by
+ * WorkflowActionCard (to show which path a step belongs to) and
+ * ActionEditorPanel (to offer them as options). */
+function collectBranchArms(actions: WorkflowActionDto[]): { armId: string; stepNumber: number; arm: WorkflowBranchArmDto }[] {
+  return actions.flatMap((a, i) => {
+    if (a.actionType !== "branch") return [];
+    const arms = ((a.config as { arms?: WorkflowBranchArmDto[] }).arms ?? []);
+    return arms.map((arm) => ({ armId: arm.id, stepNumber: i + 1, arm }));
+  });
+}
 
 const TRIGGER_EVENT_LABELS: Record<string, string> = {
   record_created: "a record is created",
@@ -72,9 +93,19 @@ function describeConfig(actionType: string, config: Record<string, unknown>): st
       return `Slack: "${config.template}"`;
     case "delay":
       return `Wait ${config.durationHours}h`;
+    case "branch": {
+      const arms = (config.arms as WorkflowBranchArmDto[] | undefined) ?? [];
+      return arms.length ? `Paths: ${arms.map((a) => a.label || "(untitled)").join(", ")}` : "No paths configured yet";
+    }
     default:
       return actionType;
   }
+}
+
+function describeArmCondition(condition: ListFilterCondition | null): string {
+  if (!condition) return "always (default path)";
+  const value = condition.value !== undefined && condition.value !== null ? ` "${String(condition.value)}"` : "";
+  return `if ${condition.property} ${condition.operator}${value}`;
 }
 
 /**
@@ -243,6 +274,7 @@ export function WorkflowBuilder() {
             key={action.id}
             action={action}
             index={index}
+            branchArms={collectBranchArms(workflow.actions)}
             isDragOver={overIndex === index}
             onDragStart={() => setDragIndex(index)}
             onDragOver={() => setOverIndex(index)}
@@ -572,6 +604,7 @@ function WorkflowHistory({ workflowId }: { workflowId: string }) {
 function WorkflowActionCard({
   action,
   index,
+  branchArms,
   isDragOver,
   onDragStart,
   onDragOver,
@@ -583,6 +616,7 @@ function WorkflowActionCard({
 }: {
   action: WorkflowActionDto;
   index: number;
+  branchArms: { armId: string; stepNumber: number; arm: WorkflowBranchArmDto }[];
   isDragOver: boolean;
   onDragStart: () => void;
   onDragOver: () => void;
@@ -593,6 +627,8 @@ function WorkflowActionCard({
   onRemove: () => void;
 }) {
   const meta = ACTION_META[action.actionType as ActionType];
+  const ownArms = action.actionType === "branch" ? ((action.config as { arms?: WorkflowBranchArmDto[] }).arms ?? []) : [];
+  const assignedArm = action.branchArmId ? branchArms.find((b) => b.armId === action.branchArmId) : undefined;
   return (
     <>
       <div
@@ -617,7 +653,16 @@ function WorkflowActionCard({
         <div className="workflow-node-body">
           <strong>{meta?.label ?? action.actionType}</strong>
           <p>{describeConfig(action.actionType, action.config)}</p>
-          {action.actionType !== "delay" && (
+          {action.actionType === "branch" && ownArms.length > 0 && (
+            <ul className="workflow-branch-arms">
+              {ownArms.map((arm) => (
+                <li key={arm.id}>
+                  <strong>{arm.label || "(untitled)"}</strong> - {describeArmCondition(arm.condition)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {action.actionType !== "delay" && action.actionType !== "branch" && (
             <span className="nova-hint">
               {action.scopeConfig.target === "associated" ? `Applies to: associated "${action.scopeConfig.label}"` : "Applies to: this record"}
             </span>
@@ -626,6 +671,11 @@ function WorkflowActionCard({
             <span className="workflow-condition-badge">
               Only if {action.condition.property} {action.condition.operator}
               {action.condition.value !== undefined && action.condition.value !== null ? ` "${String(action.condition.value)}"` : ""}
+            </span>
+          )}
+          {assignedArm && (
+            <span className="workflow-branch-path-badge">
+              Path: step {assignedArm.stepNumber} &rarr; {assignedArm.arm.label || "(untitled)"}
             </span>
           )}
         </div>
@@ -685,10 +735,35 @@ function ActionEditorPanel({
   const [slackTemplate, setSlackTemplate] = useState(String(existingConfig.template ?? ""));
   const [delayHours, setDelayHours] = useState(String(existingConfig.durationHours ?? ""));
 
+  const existingArms = (existingConfig.arms as WorkflowBranchArmDto[] | undefined) ?? [];
+  const [arms, setArms] = useState<
+    { id: string; label: string; isDefault: boolean; condProperty: string; condOperator: ListOperator; condValue: string }[]
+  >(
+    existingArms.length > 0
+      ? existingArms.map((a) => ({
+          id: a.id,
+          label: a.label,
+          isDefault: a.condition === null,
+          condProperty: a.condition?.property ?? "",
+          condOperator: (a.condition?.operator as ListOperator) ?? "equals",
+          condValue: a.condition?.value !== undefined ? String(a.condition.value) : "",
+        }))
+      : [{ id: crypto.randomUUID(), label: "", isDefault: false, condProperty: "", condOperator: "equals", condValue: "" }],
+  );
+
+  function updateArm(index: number, patch: Partial<(typeof arms)[number]>) {
+    setArms((rows) => rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  }
+
   const [useCondition, setUseCondition] = useState(!!existing?.condition);
   const [condProperty, setCondProperty] = useState(existing?.condition?.property ?? "");
   const [condOperator, setCondOperator] = useState<ListOperator>((existing?.condition?.operator as ListOperator) ?? "equals");
   const [condValue, setCondValue] = useState(existing?.condition?.value !== undefined ? String(existing.condition.value) : "");
+
+  // Multi-path branching (added 2026-12-10) - every path declared by every
+  // OTHER "branch" step in this workflow (a branch can't be its own child).
+  const branchArmOptions = collectBranchArms(workflow.actions.filter((a) => a.id !== editor.actionId));
+  const [branchArmId, setBranchArmId] = useState(existing?.branchArmId ?? "");
 
   useEffect(() => {
     if (assocObjType) api.listRecords(assocObjType).then(setAssocRecordOptions).catch(() => setAssocRecordOptions([]));
@@ -726,6 +801,20 @@ function ActionEditorPanel({
         return { template: slackTemplate };
       case "delay":
         return { durationHours: Number(delayHours) };
+      case "branch":
+        return {
+          arms: arms.map((a) => ({
+            id: a.id,
+            label: a.label,
+            condition: a.isDefault
+              ? null
+              : {
+                  property: a.condProperty,
+                  operator: a.condOperator,
+                  value: a.condOperator === "is_empty" || a.condOperator === "is_not_empty" ? undefined : a.condValue,
+                },
+          })),
+        };
     }
   }
 
@@ -748,6 +837,8 @@ function ActionEditorPanel({
         return !!slackTemplate.trim();
       case "delay":
         return Number(delayHours) > 0;
+      case "branch":
+        return arms.length > 0 && arms.every((a) => a.label.trim() && (a.isDefault || a.condProperty.trim()));
     }
   }
 
@@ -764,9 +855,21 @@ function ActionEditorPanel({
 
     try {
       if (editor.mode === "edit" && editor.actionId) {
-        await api.updateWorkflowAction(workflow.id, editor.actionId, { actionType: pickedType, config: buildConfig(pickedType), scopeConfig, condition });
+        await api.updateWorkflowAction(workflow.id, editor.actionId, {
+          actionType: pickedType,
+          config: buildConfig(pickedType),
+          scopeConfig,
+          condition,
+          branchArmId: branchArmId || undefined,
+        });
       } else {
-        await api.addWorkflowAction(workflow.id, { actionType: pickedType, config: buildConfig(pickedType), scopeConfig, condition });
+        await api.addWorkflowAction(workflow.id, {
+          actionType: pickedType,
+          config: buildConfig(pickedType),
+          scopeConfig,
+          condition,
+          branchArmId: branchArmId || undefined,
+        });
       }
       await onSaved();
     } catch (err) {
@@ -922,7 +1025,61 @@ function ActionEditorPanel({
         </div>
       )}
 
-      {pickedType !== "delay" && (
+      {pickedType === "branch" && (
+        <div>
+          <p className="nova-hint">
+            Each path below has its own condition, checked in order - the first one that matches wins, and only it runs. Mark one path
+            "always (default)" to act as an else/catch-all; otherwise a record that matches no path just falls through to whatever
+            comes after this step.
+          </p>
+          {arms.map((arm, i) => (
+            <div key={arm.id} className="workflow-branch-arm-row">
+              <input
+                placeholder={`Path ${i + 1} name`}
+                value={arm.label}
+                onChange={(e) => updateArm(i, { label: e.target.value })}
+              />
+              <label className="workflow-condition-toggle">
+                <input type="checkbox" checked={arm.isDefault} onChange={(e) => updateArm(i, { isDefault: e.target.checked })} /> Always (default
+                path)
+              </label>
+              {!arm.isDefault && (
+                <div className="inline-form">
+                  <input placeholder="property" value={arm.condProperty} onChange={(e) => updateArm(i, { condProperty: e.target.value })} />
+                  <select value={arm.condOperator} onChange={(e) => updateArm(i, { condOperator: e.target.value as ListOperator })}>
+                    {LIST_OPERATORS.map((op) => (
+                      <option key={op} value={op}>
+                        {op}
+                      </option>
+                    ))}
+                  </select>
+                  {arm.condOperator !== "is_empty" && arm.condOperator !== "is_not_empty" && (
+                    <input placeholder="value" value={arm.condValue} onChange={(e) => updateArm(i, { condValue: e.target.value })} />
+                  )}
+                </div>
+              )}
+              {arms.length > 1 && (
+                <button type="button" className="danger-button" onClick={() => setArms((rows) => rows.filter((_, idx) => idx !== i))}>
+                  Remove path
+                </button>
+              )}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() =>
+              setArms((rows) => [
+                ...rows,
+                { id: crypto.randomUUID(), label: "", isDefault: false, condProperty: "", condOperator: "equals", condValue: "" },
+              ])
+            }
+          >
+            + Add path
+          </button>
+        </div>
+      )}
+
+      {pickedType !== "delay" && pickedType !== "branch" && (
         <>
           <label className="workflow-scope-label">
             Applies to
@@ -935,6 +1092,20 @@ function ActionEditorPanel({
             <input placeholder="Association label (e.g. employer)" value={scopeLabel} onChange={(e) => setScopeLabel(e.target.value)} />
           )}
         </>
+      )}
+
+      {branchArmOptions.length > 0 && (
+        <label className="workflow-scope-label">
+          Branch path
+          <select value={branchArmId} onChange={(e) => setBranchArmId(e.target.value)}>
+            <option value="">(not part of a branch)</option>
+            {branchArmOptions.map((b) => (
+              <option key={b.armId} value={b.armId}>
+                Step {b.stepNumber} &rarr; {b.arm.label || "(untitled)"}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
 
       <label className="workflow-condition-toggle">

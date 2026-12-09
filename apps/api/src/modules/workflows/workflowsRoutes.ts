@@ -51,10 +51,15 @@ const AddActionBody = z.object({
     "send_slack_message",
     "send_sms",
     "delay",
+    "branch",
   ]),
   config: z.unknown(),
   scopeConfig: ScopeConfig,
   condition: ConditionSchema.optional(),
+  /** Multi-path branching (added 2026-12-10, see docs/ARCHITECTURE.md ->
+   * "Workflow branching") - set only on an action that lives inside one arm
+   * of an earlier "branch" action in this same workflow. */
+  branchArmId: z.string().optional(),
 });
 
 export async function workflowsRoutes(app: FastifyInstance) {

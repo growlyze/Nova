@@ -4149,6 +4149,82 @@ name since both the rail and `AdminMenu`/`AccountMenu` still reference
 it), just anchored to the right of an icon (`left: 100%`) instead of
 below a tab (`top: 100%`).
 
+## Workflow branching (added 2026-12-10)
+
+Closes the last real HubSpot workflow-builder gap: before this, a
+workflow's `WorkflowAction[]` was a flat, strictly sequential list (see
+"Workflow conditional actions (if/then)" above) - every action either ran
+or was individually skipped by its own condition, but there was no way to
+fork into multiple paths and have only one of them run.
+
+**Data model**: a new `actionType: "branch"` whose `config` holds `{arms:
+{id, label, condition: FilterCondition | null}[]}` - the exact same
+`FilterCondition` shape (`{property, operator, value?}`) every other
+per-action condition already uses, so no new condition-building UI or
+matching logic was needed. Arms are evaluated in array order, first match
+wins - a normal if/elseif/.../else chain; `condition: null` is the
+else/default arm (always matches). A new `WorkflowAction.branchArmId`
+(nullable string) tags an action as living "inside" one specific arm -
+set to that arm's own `id` from some `branch` action's `config.arms`,
+NOT the branch action's own id. An action with no `branchArmId` always
+runs (subject to its own ordinary `condition`, unchanged) - this is
+deliberately how every arm "rejoins": there's no explicit join-point
+marker, an untagged action simply runs regardless of which arm won,
+because by the time execution reaches it every candidate arm has already
+been decided.
+
+**Engine**: `executeActionsFrom` (workflowEngine.ts) now carries an
+`executingArmIds: Set<string>` alongside its existing per-action loop.
+Reaching a `branch` action fetches the record fresh (same "fetch fresh,
+not ctx.after" reasoning `actionConditionMatches`/`recordMatchesGoal`
+already use), resolves the first matching arm via the existing
+`matchesCondition` helper, and adds its id to the set; a non-branch
+action is skipped outright - before its own `condition` is even checked -
+when it has a `branchArmId` that isn't in the set yet. This needed no new
+"scope end" bookkeeping: the set only ever grows, and an untagged action
+simply isn't gated by it at all.
+
+**Delay interaction**: a `branch` action only ever resolves once per run,
+but a `delay` action inside one of its arms can pause the run for hours,
+so which arm "won" has to survive that pause. `WorkflowRun` gained
+`resolvedBranchArmIds: Json` (a `string[]`), written by
+`executeActionsFrom`'s return value (`resolvedArmIds`) every time
+`recordWorkflowRun`/`appendWorkflowRunSteps` persists the run - on
+resume, `workflowDelayProcessor.ts` seeds `executeActionsFrom`'s new
+6th parameter from this column instead of starting the set empty, so a
+resumed run re-enters the same arm rather than re-evaluating (or losing)
+the branch.
+
+**Builder UI**: `WorkflowBuilder.tsx` gained a "Branch" step type with a
+repeatable path editor (label + condition per path, one path markable
+"Always (default path)" to clear its condition). Every OTHER step's
+editor panel gained an optional "Branch path" dropdown - populated from
+every arm declared by every branch step currently in the workflow
+(`collectBranchArms`), labeled by that branch step's position so two
+branch steps' paths are never ambiguous - picking one sets that action's
+`branchArmId`. The canvas shows a branch step's own paths inline (label +
+plain-language condition), and any other step assigned to a path shows a
+small "Path: step N → label" badge, mirroring the existing condition
+badge's visual treatment.
+
+**Validation**: `workflowsService.ts`'s `assertValidBranchConfig` rejects
+a branch step with zero arms or duplicate arm ids; `
+assertValidBranchArmReference` rejects a `branchArmId` that doesn't match
+any arm declared by any branch step in the same workflow - both surface
+as the existing `WorkflowActionValidationError` -> 400 mapping, not a
+bare 500.
+
+**Scope, deliberately not covered**: one level of branching only - the
+builder UI has no way to nest a branch inside another branch's arm
+(though the data model doesn't forbid it, since `branchArmId` is just a
+plain nullable column with no tree structure enforced). Also not covered:
+deleting a branch step, or editing one to drop an arm, silently orphans
+any action still tagged with that arm's id - it just never runs again
+rather than erroring or cascading the deletion. Both are reasonable
+future enhancements, not required for this to close the actual gap
+(a single level of if/then/else is what HubSpot's own builder is used
+for in the overwhelming majority of real workflows).
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

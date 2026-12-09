@@ -979,6 +979,15 @@ export interface WorkflowActionDto {
   config: Record<string, unknown>;
   scopeConfig: ScopeConfigDto;
   condition: ListFilterCondition | null;
+  /** Multi-path branching (added 2026-12-10) - set only on an action that
+   * lives inside one arm of an earlier "branch" action's config.arms. */
+  branchArmId: string | null;
+}
+
+export interface WorkflowBranchArmDto {
+  id: string;
+  label: string;
+  condition: ListFilterCondition | null;
 }
 
 export interface WorkflowDto {
@@ -1483,12 +1492,12 @@ export const api = {
     request<WorkflowDto>(`/workflows/${workflowId}`, { method: "PATCH", body: JSON.stringify({ name }) }),
   addWorkflowAction: (
     workflowId: string,
-    data: { actionType: string; config: unknown; scopeConfig: ScopeConfigDto; condition?: ListFilterCondition },
+    data: { actionType: string; config: unknown; scopeConfig: ScopeConfigDto; condition?: ListFilterCondition; branchArmId?: string },
   ) => request<WorkflowActionDto>(`/workflows/${workflowId}/actions`, { method: "POST", body: JSON.stringify(data) }),
   updateWorkflowAction: (
     workflowId: string,
     actionId: string,
-    data: { actionType: string; config: unknown; scopeConfig: ScopeConfigDto; condition?: ListFilterCondition },
+    data: { actionType: string; config: unknown; scopeConfig: ScopeConfigDto; condition?: ListFilterCondition; branchArmId?: string },
   ) => request<WorkflowActionDto>(`/workflows/${workflowId}/actions/${actionId}`, { method: "PATCH", body: JSON.stringify(data) }),
   reorderWorkflowActions: (workflowId: string, actionIds: string[]) =>
     request<WorkflowActionDto[]>(`/workflows/${workflowId}/actions/reorder`, { method: "PATCH", body: JSON.stringify({ actionIds }) }),

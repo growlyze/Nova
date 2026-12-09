@@ -11,6 +11,48 @@ import type { FilterCondition, FilterConfig } from "../../lib/conditionMatching.
  * instead of a clear 400 message. */
 export class WorkflowActionValidationError extends Error {}
 
+/** Multi-path branching (added 2026-12-10, see docs/ARCHITECTURE.md ->
+ * "Workflow branching") - a "branch" action's config must carry at least
+ * one arm, with unique ids (an arm's id is what later actions' own
+ * `branchArmId` points at - a duplicate would make that ambiguous). Every
+ * other action type's config shape is validated by the Zod schema at the
+ * route layer, same as before; this one extra check needs the config's
+ * actual contents, not just its outer shape, so it lives here. */
+function assertValidBranchConfig(actionType: string, config: unknown) {
+  if (actionType !== "branch") return;
+  const arms = (config as { arms?: { id?: string }[] }).arms;
+  if (!arms || arms.length === 0) {
+    throw new WorkflowActionValidationError('A "branch" action requires at least one path.');
+  }
+  const ids = new Set<string>();
+  for (const arm of arms) {
+    if (!arm.id || ids.has(arm.id)) {
+      throw new WorkflowActionValidationError("Each branch path needs its own unique id.");
+    }
+    ids.add(arm.id);
+  }
+}
+
+/** A non-branch action's `branchArmId` (if set) must reference an arm id
+ * some "branch" action in this same workflow actually declared - otherwise
+ * it can never run (executeActionsFrom only ever adds REAL arm ids to its
+ * winning set). Checked against every branch action currently in the
+ * workflow regardless of order, same "exists somewhere in this workflow"
+ * looseness addWorkflowAction/updateWorkflowAction already apply to
+ * scopeConfig labels - enforcing "must come after its own branch action" is
+ * left to the builder UI, not this guard. */
+function assertValidBranchArmReference(existingActions: { actionType: string; config: unknown }[], branchArmId: string | undefined) {
+  if (!branchArmId) return;
+  const knownArmIds = new Set(
+    existingActions
+      .filter((a) => a.actionType === "branch")
+      .flatMap((a) => ((a.config as { arms?: { id: string }[] }).arms ?? []).map((arm) => arm.id)),
+  );
+  if (!knownArmIds.has(branchArmId)) {
+    throw new WorkflowActionValidationError("This step's branch path doesn't match any path on a branch step in this workflow.");
+  }
+}
+
 export async function listWorkflows(db: TenantDb, tenantId: string) {
   return db.workflowDefinition.findMany({
     where: { tenantId },
@@ -69,6 +111,7 @@ export async function addWorkflowAction(
     config: unknown;
     scopeConfig: { target: "self" | "associated"; label?: string };
     condition?: FilterCondition;
+    branchArmId?: string;
     actorType: ActorType;
     actorId: string;
   },
@@ -83,6 +126,8 @@ export async function addWorkflowAction(
       'An association label is required when applying this action to an associated record - there is no "all associated" option.',
     );
   }
+  assertValidBranchConfig(params.actionType, params.config);
+  assertValidBranchArmReference(workflow.actions, params.branchArmId);
 
   // max(order)+1, not actions.length: once an action can be deleted (see
   // removeWorkflowAction below), the count no longer matches the highest
@@ -99,6 +144,7 @@ export async function addWorkflowAction(
       config: params.config as object,
       scopeConfig: params.scopeConfig as object,
       condition: params.condition ? (params.condition as object) : undefined,
+      branchArmId: params.branchArmId ?? null,
     },
   });
 
@@ -129,11 +175,15 @@ export async function updateWorkflowAction(
     config: unknown;
     scopeConfig: { target: "self" | "associated"; label?: string };
     condition?: FilterCondition;
+    branchArmId?: string;
     actorType: ActorType;
     actorId: string;
   },
 ) {
-  await db.workflowDefinition.findFirstOrThrow({ where: { id: params.workflowId, tenantId: params.tenantId } });
+  const workflow = await db.workflowDefinition.findFirstOrThrow({
+    where: { id: params.workflowId, tenantId: params.tenantId },
+    include: { actions: true },
+  });
   await db.workflowAction.findFirstOrThrow({ where: { id: params.actionId, workflowId: params.workflowId } });
 
   if (params.scopeConfig.target === "associated" && !params.scopeConfig.label) {
@@ -141,6 +191,11 @@ export async function updateWorkflowAction(
       'An association label is required when applying this action to an associated record - there is no "all associated" option.',
     );
   }
+  assertValidBranchConfig(params.actionType, params.config);
+  assertValidBranchArmReference(
+    workflow.actions.filter((a) => a.id !== params.actionId),
+    params.branchArmId,
+  );
 
   const updated = await db.workflowAction.update({
     where: { id: params.actionId },
@@ -149,6 +204,7 @@ export async function updateWorkflowAction(
       config: params.config as object,
       scopeConfig: params.scopeConfig as object,
       condition: params.condition ? (params.condition as object) : Prisma.JsonNull,
+      branchArmId: params.branchArmId ?? null,
     },
   });
 
@@ -236,6 +292,13 @@ export async function renameWorkflow(
   return updated;
 }
 
+/** Known limitation (branching, added 2026-12-10): deleting a "branch"
+ * action, or editing one to drop an arm, orphans any action still tagged
+ * with that arm's id - it simply never runs again (executeActionsFrom only
+ * ever adds REAL arm ids from a still-existing branch action to its
+ * winning set), rather than erroring. Acceptable for this MVP; cascading
+ * that cleanup is a reasonable future enhancement, not required for
+ * correctness today. */
 export async function removeWorkflowAction(
   db: TenantDb,
   params: { tenantId: string; workflowId: string; actionId: string; actorType: ActorType; actorId: string },

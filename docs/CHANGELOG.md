@@ -2,6 +2,38 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Workflow branching (multi-path IF/THEN/ELSE)
+
+Workflows could previously only run one straight-line list of actions -
+no "if X do this, else do that" split, the last real gap against
+HubSpot's own workflow builder. Added a new `"branch"` action type whose
+config holds an ordered list of paths ("arms"), each with its own
+condition (reusing the exact same `{property, operator, value}` shape
+every other per-action condition already uses) - evaluated in order,
+first match wins; a path with `condition: null` is the else/default,
+always matches. Any later action can be tagged with a new
+`WorkflowAction.branchArmId` to mark it as living inside one specific
+path - it only runs if that path won when the branch action was
+evaluated for this run; an untagged action (including the branch action
+itself and anything after the last tagged action) runs unconditionally,
+which is how all the paths "rejoin" without any extra join-point
+bookkeeping. `workflowEngine.ts`'s `executeActionsFrom` tracks the
+growing set of winning arm ids as it walks the action list; a run that
+pauses on a `delay` action inside a path persists that set
+(`WorkflowRun.resolvedBranchArmIds`) so a later resume via
+`workflowDelayProcessor.ts` re-enters the same path rather than
+re-evaluating the branch. `WorkflowBuilder.tsx` gained a branch step
+type with a repeatable path editor (label + condition, one path
+markable "always/default"), and every other step's editor gained an
+optional "Branch path" dropdown listing every path declared by any
+branch step in the workflow - the canvas shows a path's steps with a
+"Path: step N → label" badge. Deliberately one level deep (no nested
+branches in the builder UI, though the data model doesn't forbid it) -
+the smallest version that actually closes the gap; see
+`docs/ARCHITECTURE.md` -> "Workflow branching" for the full design,
+including the known limitation around deleting/editing a path out from
+under actions still tagged with it.
+
 ## 2026-12-10 - Playbooks embedded on records, with fillable fields and usage tracking
 
 Playbooks (shipped 2026-11-30) was reachable only from a standalone nav

@@ -37,6 +37,8 @@ export function summarizeStepAction(actionType: string, config: Record<string, u
       return "Ran custom code";
     case "send_slack_message":
       return "Sent a Slack message";
+    case "branch":
+      return "Evaluated branch paths";
     default:
       return actionType;
   }
@@ -94,6 +96,11 @@ export async function recordWorkflowRun(
      * precedence over waitingAt/computeRunStatus (mutually exclusive in
      * practice - evaluateTriggers never sets both). */
     goalMet?: boolean;
+    /** Multi-path branching (added 2026-12-10) - every branch arm id
+     * resolved so far in this run, from executeActionsFrom's own return
+     * value. Persisted unconditionally (not just while WAITING) so a
+     * finished run's history still shows which paths it took. */
+    resolvedArmIds?: string[];
   },
 ) {
   await db.workflowRun.create({
@@ -107,6 +114,7 @@ export async function recordWorkflowRun(
       resumeAt: params.waitingAt?.resumeAt ?? null,
       resumeActionOrder: params.waitingAt?.resumeActionOrder ?? null,
       resumeDepth: params.waitingAt?.resumeDepth ?? null,
+      resolvedBranchArmIds: params.resolvedArmIds ?? [],
       steps: {
         create: params.steps.map((s) => ({
           actionId: s.actionId,
@@ -132,7 +140,15 @@ export async function recordWorkflowRun(
  */
 export async function appendWorkflowRunSteps(
   db: TenantDb,
-  params: { runId: string; steps: WorkflowRunStepInput[]; waitingAt?: WorkflowRunPauseInput },
+  params: {
+    runId: string;
+    steps: WorkflowRunStepInput[];
+    waitingAt?: WorkflowRunPauseInput;
+    /** Multi-path branching (added 2026-12-10) - see recordWorkflowRun's
+     * own doc comment; persisted here too since a resume batch can resolve
+     * further branch actions after the original pause. */
+    resolvedArmIds?: string[];
+  },
 ) {
   if (params.steps.length > 0) {
     await db.workflowRunStep.createMany({
@@ -155,6 +171,7 @@ export async function appendWorkflowRunSteps(
         resumeAt: params.waitingAt.resumeAt,
         resumeActionOrder: params.waitingAt.resumeActionOrder,
         resumeDepth: params.waitingAt.resumeDepth,
+        ...(params.resolvedArmIds ? { resolvedBranchArmIds: params.resolvedArmIds } : {}),
       },
     });
     return;
@@ -169,6 +186,7 @@ export async function appendWorkflowRunSteps(
       resumeAt: null,
       resumeActionOrder: null,
       resumeDepth: null,
+      ...(params.resolvedArmIds ? { resolvedBranchArmIds: params.resolvedArmIds } : {}),
     },
   });
 }

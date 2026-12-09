@@ -69,12 +69,20 @@ async function resumeDueWorkflowRunsForTenant(db: TenantDb, tenantId: string, no
       actorId: "workflow-delay-processor",
     };
 
-    const { steps, pausedAt } = await executeActionsFrom(db, run.workflow, ctx, run.resumeDepth ?? 0, run.resumeActionOrder ?? -1);
+    const { steps, pausedAt, resolvedArmIds } = await executeActionsFrom(
+      db,
+      run.workflow,
+      ctx,
+      run.resumeDepth ?? 0,
+      run.resumeActionOrder ?? -1,
+      run.resolvedBranchArmIds as string[],
+    );
 
     await appendWorkflowRunSteps(db, {
       runId: run.id,
       steps,
       waitingAt: pausedAt ? { ...pausedAt, resumeDepth: run.resumeDepth ?? 0 } : undefined,
+      resolvedArmIds,
     });
   }
 }

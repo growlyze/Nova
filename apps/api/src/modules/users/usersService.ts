@@ -3,10 +3,12 @@ import type { TenantDb } from "@nova/db";
 import { env, brand } from "@nova/config";
 import { recordAudit } from "../audit/auditService.js";
 import { sendEmail } from "../email/emailSender.js";
+import { hashPassword, verifyPassword } from "../../lib/auth.js";
 
 export class UserAlreadyExistsError extends Error {}
 export class InvalidInviteError extends Error {}
 export class LastOwnerError extends Error {}
+export class InvalidCurrentPasswordError extends Error {}
 
 const INVITE_PURPOSE = "user_invite";
 interface InviteClaims {
@@ -164,4 +166,37 @@ export async function removeUser(db: TenantDb, params: { tenantId: string; userI
   const existing = await db.user.findFirstOrThrow({ where: { id: params.userId, tenantId: params.tenantId } });
   await assertNotLastOwner(db, { tenantId: params.tenantId, userId: params.userId, currentRole: existing.role });
   await db.user.delete({ where: { id: params.userId } });
+}
+
+/**
+ * A user changing their OWN name - deliberately separate from
+ * updateUserRole (which requires manage_team and targets another user's
+ * role/permission set). Every user can do this for themselves regardless
+ * of capabilities, same as HubSpot's own "Profile & Preferences".
+ */
+export async function updateOwnProfile(db: TenantDb, params: { tenantId: string; userId: string; name: string }) {
+  return db.user.update({
+    where: { id: params.userId },
+    data: { name: params.name },
+    select: { id: true, email: true, name: true, role: true },
+  });
+}
+
+export async function changeOwnPassword(
+  db: TenantDb,
+  params: { tenantId: string; userId: string; currentPassword: string; newPassword: string },
+) {
+  const user = await db.user.findFirstOrThrow({ where: { id: params.userId, tenantId: params.tenantId } });
+  const valid = await verifyPassword(params.currentPassword, user.passwordHash);
+  if (!valid) {
+    throw new InvalidCurrentPasswordError("Current password is incorrect");
+  }
+  const passwordHash = await hashPassword(params.newPassword);
+  await db.user.update({ where: { id: params.userId }, data: { passwordHash } });
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: "USER",
+    actorId: params.userId,
+    action: "user.change_own_password",
+  });
 }

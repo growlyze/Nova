@@ -3870,6 +3870,44 @@ panels (API tokens, outgoing webhooks, incoming webhooks) and
 backend change; verified via Puppeteer that token create/revoke still
 works end to end (secret-reveal banner, table row, revoke).
 
+## Account dropdown + self-service profile (added 2026-12-09)
+
+HubSpot has two separate header menus: a gear icon (Settings/Billing
+navigation - Nova's existing `AdminMenu.tsx`) and a distinct avatar
+dropdown for the signed-in person's own account. Added `AccountMenu.tsx`
+for the latter, replacing the old inline `{name} {role} [Log out]` block
+in `Layout.tsx`: avatar (initials) + name/email header, "Profile &
+Preferences" (`/profile`), tenant name/ID, a `manage_team`-gated "Create a
+user" link, "Account & Billing", "Sign out". HubSpot's marketing-only
+entries (Academy, Checklists, Product Updates, "Share navigation
+feedback", Pricing & Features, Training & Services, Privacy policy) have
+no real Nova destination and are deliberately omitted rather than linking
+somewhere fake.
+
+"Create a user" deep-links into Settings' Users & Teams invite flow via
+`/settings?tab=team&invite=1` - `TeamTab` reads an `invite` query param on
+mount and auto-opens the invite `SlideOver` when it's `"1"`.
+
+Scoping the "Profile & Preferences" destination surfaced a real,
+previously-undiscovered gap: Nova had `updateUserRole` (admin changing
+*another* user's role) but no path for a user to change their own name or
+password. Closed it: `usersService.ts` gained `updateOwnProfile(db,
+{tenantId, userId, name})` and `changeOwnPassword(db, {tenantId, userId,
+currentPassword, newPassword})` - the latter re-verifies the current
+password with the existing `verifyPassword` bcrypt helper (same one
+signup/login/accept-invite use) before hashing and saving the new one,
+throwing a new `InvalidCurrentPasswordError` (mapped to 400 in
+`server.ts`, alongside the other validation-style errors) on a mismatch.
+Exposed as `PATCH /users/me` and `PATCH /users/me/password`, registered
+right after `GET /users` - Fastify's router matches the static `me`
+segment before the `:userId` param segment regardless of registration
+order, so no route-ordering risk versus the existing `/users/:userId`
+routes. New `Profile.tsx` page (reuses the `.settings-section`/
+`inline-form` primitives from the Settings redesign) has a name-edit form
+and a change-password form (current/new/confirm, client-side confirm-
+match check plus the server's `min(8)` length requirement mirrored in the
+input's `minLength`).
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

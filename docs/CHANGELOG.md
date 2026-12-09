@@ -2,6 +2,35 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Rich account dropdown + self-service profile/password
+
+HubSpot's header has two distinct menus: a gear icon for Settings/Billing
+navigation, and a separate avatar dropdown for the signed-in person's own
+account (profile, billing, sign out). Nova only had the former
+(`AdminMenu`) - the header's user block was a bare `{name} {role} [Log out]`
+row. Added `AccountMenu.tsx`: an avatar (initials) dropdown with name/email,
+"Profile & Preferences", the account name + ID, a capability-gated "Create
+a user" link that deep-links straight into the Users & Teams invite
+slide-over (`/settings?tab=team&invite=1` - `TeamTab` now reads an
+`invite=1` query param to auto-open it), "Account & Billing", and
+"Sign out". HubSpot's marketing-only items (Academy, Checklists, Product
+Updates, "Share navigation feedback", Pricing & Features, Training &
+Services, Privacy policy) have no real Nova destination and were
+deliberately left out rather than linking somewhere fake.
+
+Building a real destination for "Profile & Preferences" surfaced a genuine
+gap: Nova had an admin-only `updateUserRole` (another user's role) but no
+way for a user to change their own name or password. Closed it:
+`usersService.ts` gained `updateOwnProfile`/`changeOwnPassword` (the
+latter re-verifies the current password via the existing bcrypt
+`verifyPassword` helper before hashing and saving a new one, throwing a
+new `InvalidCurrentPasswordError` - mapped to 400 in `server.ts` - on a
+mismatch), exposed as `PATCH /users/me` and `PATCH /users/me/password`.
+New `Profile.tsx` page (name-edit form + change-password form, both using
+the existing `.settings-section`/`inline-form` primitives from the
+Settings redesign). 3 new integration tests cover rename, wrong-current-
+password rejection (hash left untouched), and a correct-password change.
+
 ## 2026-12-09 - Settings visual overhaul, part 2 (API & Webhooks, Connected apps)
 
 Same primitives from part 1 (`.settings-section` card, `SlideOver`,

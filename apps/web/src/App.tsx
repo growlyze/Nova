@@ -34,6 +34,7 @@ import { WorkflowBuilder } from "./WorkflowBuilder.js";
 import { Sequences } from "./Sequences.js";
 import { Settings } from "./Settings.js";
 import { Billing } from "./Billing.js";
+import { Profile } from "./Profile.js";
 import { Dashboards } from "./Dashboards.js";
 import { CustomReports } from "./CustomReports.js";
 import { SocialPosts } from "./SocialPosts.js";
@@ -125,6 +126,7 @@ export default function App() {
               <Route path="automation/sequences" element={<Sequences />} />
               <Route path="settings" element={<Settings />} />
               <Route path="billing" element={<Billing />} />
+              <Route path="profile" element={<Profile />} />
               <Route path="*" element={<Navigate to="/objects/contact" replace />} />
             </Route>
           </Routes>

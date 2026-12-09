@@ -120,6 +120,7 @@ export function Settings() {
 
 function TeamTab() {
   const { me } = useSession();
+  const [searchParams] = useSearchParams();
   const canManage = me.capabilities.includes("manage_team");
   const [users, setUsers] = useState<UserDto[]>([]);
   const [permissionSets, setPermissionSets] = useState<PermissionSetDto[]>([]);
@@ -129,7 +130,7 @@ function TeamTab() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingInviteLink, setPendingInviteLink] = useState<string | null>(null);
-  const [showInvite, setShowInvite] = useState(false);
+  const [showInvite, setShowInvite] = useState(canManage && searchParams.get("invite") === "1");
 
   async function refresh() {
     try {

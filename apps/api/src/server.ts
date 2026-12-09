@@ -75,7 +75,7 @@ import { PageSlugConflictError } from "./modules/pages/pagesService.js";
 import { ArticleSlugConflictError } from "./modules/knowledgeBase/knowledgeBaseService.js";
 import { CalendarNotConnectedError } from "./modules/calendar/calendarService.js";
 import { InvalidTimeZoneError } from "./modules/meetings/bookingPagesService.js";
-import { UserAlreadyExistsError, InvalidInviteError, LastOwnerError } from "./modules/users/usersService.js";
+import { UserAlreadyExistsError, InvalidInviteError, LastOwnerError, InvalidCurrentPasswordError } from "./modules/users/usersService.js";
 import { ForbiddenError } from "./lib/roles.js";
 import { BillingNotConfiguredError } from "./modules/billing/billingService.js";
 import { SequenceEnrollmentError } from "./modules/email/sequencesService.js";
@@ -160,7 +160,8 @@ export async function buildServer() {
       error instanceof EmailBlastNotTestingError ||
       error instanceof InvalidScheduleError ||
       error instanceof InvalidParentCompanyError ||
-      error instanceof InvalidCallOutcomeError
+      error instanceof InvalidCallOutcomeError ||
+      error instanceof InvalidCurrentPasswordError
     ) {
       return reply.code(400).send({ error: error.message });
     }

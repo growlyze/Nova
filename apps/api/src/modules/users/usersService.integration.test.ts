@@ -2,7 +2,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
-import { inviteUser, UserAlreadyExistsError, verifyInviteToken } from "./usersService.js";
+import {
+  changeOwnPassword,
+  inviteUser,
+  InvalidCurrentPasswordError,
+  updateOwnProfile,
+  UserAlreadyExistsError,
+  verifyInviteToken,
+} from "./usersService.js";
+import { hashPassword, verifyPassword } from "../../lib/auth.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -71,5 +79,70 @@ describe.skipIf(!dbAvailable)("inviteUser", () => {
         }),
       ).rejects.toThrow(UserAlreadyExistsError),
     );
+  });
+});
+
+describe.skipIf(!dbAvailable)("updateOwnProfile / changeOwnPassword", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("updateOwnProfile renames the user", async () => {
+    tenantId = await createTestTenant();
+    const userId = await withTenant(tenantId, async (db) => {
+      const user = await db.user.create({
+        data: { tenantId, email: "self@example.com", name: "Old Name", role: "member", passwordHash: "x" },
+      });
+      return user.id;
+    });
+
+    const updated = await withTenant(tenantId, (db) => updateOwnProfile(db, { tenantId, userId, name: "New Name" }));
+    expect(updated.name).toBe("New Name");
+  });
+
+  it("changeOwnPassword rejects a wrong current password and leaves the hash untouched", async () => {
+    tenantId = await createTestTenant();
+    const originalHash = await hashPassword("correct-password-123");
+    const userId = await withTenant(tenantId, async (db) => {
+      const user = await db.user.create({
+        data: { tenantId, email: "self2@example.com", name: "Self", role: "member", passwordHash: originalHash },
+      });
+      return user.id;
+    });
+
+    await withTenant(tenantId, (db) =>
+      expect(
+        changeOwnPassword(db, { tenantId, userId, currentPassword: "wrong-password", newPassword: "brand-new-pass-1" }),
+      ).rejects.toThrow(InvalidCurrentPasswordError),
+    );
+
+    const stillHasOriginal = await withTenant(tenantId, async (db) => {
+      const user = await db.user.findFirstOrThrow({ where: { id: userId } });
+      return verifyPassword("correct-password-123", user.passwordHash);
+    });
+    expect(stillHasOriginal).toBe(true);
+  });
+
+  it("changeOwnPassword updates the hash when the current password is correct", async () => {
+    tenantId = await createTestTenant();
+    const originalHash = await hashPassword("correct-password-123");
+    const userId = await withTenant(tenantId, async (db) => {
+      const user = await db.user.create({
+        data: { tenantId, email: "self3@example.com", name: "Self", role: "member", passwordHash: originalHash },
+      });
+      return user.id;
+    });
+
+    await withTenant(tenantId, (db) =>
+      changeOwnPassword(db, { tenantId, userId, currentPassword: "correct-password-123", newPassword: "brand-new-pass-1" }),
+    );
+
+    const matchesNew = await withTenant(tenantId, async (db) => {
+      const user = await db.user.findFirstOrThrow({ where: { id: userId } });
+      return verifyPassword("brand-new-pass-1", user.passwordHash);
+    });
+    expect(matchesNew).toBe(true);
   });
 });

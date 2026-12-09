@@ -1516,6 +1516,13 @@ export const api = {
   updateUserPermissionSet: (userId: string, permissionSetId: string | null) =>
     request<UserDto>(`/users/${userId}`, { method: "PATCH", body: JSON.stringify({ permissionSetId }) }),
   removeUser: (userId: string) => request<void>(`/users/${userId}`, { method: "DELETE" }),
+  updateOwnProfile: (name: string) =>
+    request<UserDto>("/users/me", { method: "PATCH", body: JSON.stringify({ name }) }),
+  changeOwnPassword: (currentPassword: string, newPassword: string) =>
+    request<void>("/users/me/password", {
+      method: "PATCH",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
   listPermissionSets: () => request<PermissionSetDto[]>("/permission-sets"),
   createPermissionSet: (data: { name: string; capabilities: Capability[] }) =>
     request<PermissionSetDto>("/permission-sets", { method: "POST", body: JSON.stringify(data) }),

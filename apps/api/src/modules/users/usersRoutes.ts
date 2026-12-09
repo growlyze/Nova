@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma, withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
 import { requireCapability } from "../../lib/roles.js";
-import { inviteUser, listUsers, removeUser, updateUserRole } from "./usersService.js";
+import { changeOwnPassword, inviteUser, listUsers, removeUser, updateOwnProfile, updateUserRole } from "./usersService.js";
 
 const InviteBody = z.object({
   email: z.string().email(),
@@ -16,10 +16,42 @@ const UpdateRoleBody = z.object({
   permissionSetId: z.string().uuid().nullable().optional(),
 });
 
+const UpdateOwnProfileBody = z.object({
+  name: z.string().min(1),
+});
+
+const ChangeOwnPasswordBody = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8),
+});
+
 export async function usersRoutes(app: FastifyInstance) {
   app.get("/users", async (req) => {
     const session = requireSession(req);
     return withTenant(session.tenantId, (db) => listUsers(db, session.tenantId));
+  });
+
+  // "me" is a reserved static segment, matched before "/users/:userId" by
+  // Fastify's router regardless of registration order - every user can
+  // always act on their own profile, no manage_team capability needed.
+  app.patch("/users/me", async (req) => {
+    const session = requireSession(req);
+    const body = UpdateOwnProfileBody.parse(req.body);
+    return withTenant(session.tenantId, (db) => updateOwnProfile(db, { tenantId: session.tenantId, userId: session.userId, name: body.name }));
+  });
+
+  app.patch("/users/me/password", async (req, reply) => {
+    const session = requireSession(req);
+    const body = ChangeOwnPasswordBody.parse(req.body);
+    await withTenant(session.tenantId, (db) =>
+      changeOwnPassword(db, {
+        tenantId: session.tenantId,
+        userId: session.userId,
+        currentPassword: body.currentPassword,
+        newPassword: body.newPassword,
+      }),
+    );
+    return reply.code(204).send();
   });
 
   app.post("/users/invite", async (req, reply) => {

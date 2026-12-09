@@ -2,6 +2,31 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Power dialer
+
+Added a power dialer (`PowerDialer.tsx`, linked from a new "Power dial"
+action on any list whose object type has a phone-type property, and from
+a `Sales` nav entry at `/power-dialer`): pick a list, then step through
+its records one at a time - call, log an outcome (`CALL_OUTCOMES`), and
+the queue advances automatically to the next contact with a phone number,
+ending on a "Dialed N of M" summary. Built entirely by recomposing
+existing machinery - `placeCall`, `setCallOutcome`, `listCallActivities`,
+and `getListRecords` - no new backend routes, no new persisted state; the
+queue and progress live only in the component's own state, so refreshing
+or leaving the page simply ends the session. The phone property is found
+generically (first property on the object type with `fieldType ===
+"PHONE"`), not hardcoded to `contact`, so it works for any dialable
+object type.
+
+Documented limitation, not a bug: Nova's calling integration is a
+two-leg click-to-call model (Twilio rings the rep's own phone first, then
+bridges to the contact once they pick up) with no browser Voice SDK. That
+means the power dialer re-rings the rep's phone for every contact in the
+queue, rather than connecting seamlessly in-browser the way HubSpot's
+(WebRTC-based) power dialer does. Building real browser calling would
+mean adding Twilio Voice SDK support, which is a much larger, separate
+piece of work and wasn't asked for here.
+
 ## 2026-12-09 - Manual meeting logs now sync to Google Calendar
 
 The public booking page already creates a real Google Calendar event when

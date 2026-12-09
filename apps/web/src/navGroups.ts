@@ -71,6 +71,7 @@ export const BASE_GROUPS: NavGroup[] = [
       { to: "/lead-scoring", label: "Lead scoring" },
       { to: "/playbooks", label: "Playbooks" },
       { to: "/calling", label: "Calling" },
+      { to: "/power-dialer", label: "Power dialer" },
       { to: "/sales-documents", label: "Documents" },
       { to: "/videos", label: "Videos" },
       { to: "/automation/sequences", label: "Sequences" },

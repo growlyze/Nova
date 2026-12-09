@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import {
   api,
   LIST_OPERATORS,
@@ -10,7 +11,7 @@ import {
 import { useObjectTypes } from "./objectTypesContext.js";
 
 export function Lists() {
-  const { objectTypes } = useObjectTypes();
+  const { objectTypes, getByName } = useObjectTypes();
   const [lists, setLists] = useState<ListDto[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -127,33 +128,42 @@ export function Lists() {
           </tr>
         </thead>
         <tbody>
-          {lists.map((l) => (
-            <Fragment key={l.id}>
-              <tr className="clickable-row" onClick={() => setExpandedId(expandedId === l.id ? null : l.id)}>
-                <td>{l.name}</td>
-                <td>{l.objectTypeLabel}</td>
-                <td>{l.type}</td>
-                <td>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      remove(l.id);
-                    }}
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
-              {expandedId === l.id && (
-                <tr>
-                  <td colSpan={4}>
-                    <ListDetail list={l} />
+          {lists.map((l) => {
+            const canPowerDial = getByName(l.objectTypeName)?.properties.some((p) => p.fieldType === "PHONE");
+            return (
+              <Fragment key={l.id}>
+                <tr className="clickable-row" onClick={() => setExpandedId(expandedId === l.id ? null : l.id)}>
+                  <td>{l.name}</td>
+                  <td>{l.objectTypeLabel}</td>
+                  <td>{l.type}</td>
+                  <td className="settings-table-actions">
+                    {canPowerDial && (
+                      <Link to={`/power-dialer?listId=${l.id}`} className="link-button" onClick={(e) => e.stopPropagation()}>
+                        Power dial
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-danger-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        remove(l.id);
+                      }}
+                    >
+                      Delete
+                    </button>
                   </td>
                 </tr>
-              )}
-            </Fragment>
-          ))}
+                {expandedId === l.id && (
+                  <tr>
+                    <td colSpan={4}>
+                      <ListDetail list={l} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
           {lists.length === 0 && (
             <tr>
               <td colSpan={4}>No lists yet.</td>

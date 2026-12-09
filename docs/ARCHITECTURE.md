@@ -602,6 +602,43 @@ through the actual browser UI. Fixed by only setting that header when a
 body is actually present; the Settings page now shows the real,
 intended 412 message end-to-end.
 
+## Power dialer (added 2026-12-09)
+
+HubSpot's power dialer steps a rep through a list, one contact after
+another. Built as `apps/web/src/PowerDialer.tsx`, reached via a new
+"Power dial" link next to any list whose object type has a phone-type
+property (`Lists.tsx`), or directly at `/power-dialer?listId=<id>`.
+
+Deliberately zero new backend code: the session is pure frontend state
+over four already-existing endpoints -
+`getListRecords`/`placeCall`/`setCallOutcome`/`listCallActivities`. The
+queue is the list's records filtered down to ones with a non-empty value
+in whichever property has `fieldType === "PHONE"` on that object type -
+looked up generically rather than hardcoded to `contact`'s `phone`
+property, so any object type with a phone field is dialable. Session
+state (queue, current index, dialed count) lives only in
+`DialerSession`'s component state, not persisted anywhere - refreshing or
+navigating away just ends the session, which is fine since nothing about
+dialing needs to survive a reload. After placing a call, a 2s-interval
+poll (capped at 60s) rereads `listCallActivities` for the one matching
+call ID to show its live status, rather than adding a new
+single-call-status endpoint.
+
+**Documented limitation, not a bug**: per the Calling mini-app section
+above, Twilio integration here is two-leg click-to-call with no browser
+Voice SDK - every "Call" click re-rings the rep's own phone first, then
+bridges to the contact once answered. HubSpot's power dialer instead
+connects seamlessly in-browser via WebRTC. Matching that would mean
+building Twilio Voice SDK support, a materially larger and separate piece
+of work, not attempted here.
+
+Live-verified (no real Twilio credentials in this dev tenant): the Lists
+page shows "Power dial" only for a phone-capable list; the entry page
+lists available lists; picking one shows the single-contact dialer card
+with correct progress ("Contact 1 of 1") and phone number; "Call" surfaces
+the expected "Twilio is not connected for this tenant..." error; "Skip"
+correctly advances to a "Dialed N of M" done screen.
+
 ## Import/export
 
 `apps/api/src/modules/importExport/` - CSV export (`GET /records/:type/export`)

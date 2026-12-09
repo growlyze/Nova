@@ -39,6 +39,7 @@ import { Dashboards } from "./Dashboards.js";
 import { CustomReports } from "./CustomReports.js";
 import { SocialPosts } from "./SocialPosts.js";
 import { Calling } from "./Calling.js";
+import { PowerDialer } from "./PowerDialer.js";
 import { SalesDocuments } from "./SalesDocuments.js";
 import { Videos } from "./Videos.js";
 import { Playbooks } from "./Playbooks.js";
@@ -94,6 +95,7 @@ export default function App() {
               <Route path="custom-reports" element={<CustomReports />} />
               <Route path="social-posts" element={<SocialPosts />} />
               <Route path="calling" element={<Calling />} />
+              <Route path="power-dialer" element={<PowerDialer />} />
               <Route path="sales-documents" element={<SalesDocuments />} />
               <Route path="videos" element={<Videos />} />
               <Route path="pages" element={<Pages />} />

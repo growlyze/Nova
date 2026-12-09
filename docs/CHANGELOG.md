@@ -2,6 +2,22 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Pre-built report/dashboard templates
+
+Building a custom report from scratch (object type + group-by property +
+aggregate + chart type) is powerful but asks a new tenant to already know
+which properties matter. Added `reportTemplates.ts`: a fixed, hand-picked
+list of 9 common report "recipes" across contacts, companies, deals,
+tickets and tasks (e.g. "Contacts by lifecycle stage", "Pipeline value by
+deal type"), each referencing only seeded default properties. New
+`GET /report-templates` lists them; `POST /report-templates/:key/create`
+creates a real `CustomReport` from one with a single click (optionally
+overriding its default name). `CustomReports.tsx` shows them above the
+existing manual builder as a "Start from a template" picker. Same
+code-constant pattern as the landing-page starter templates
+(`pageGoals.ts`) - these are a fixed recipe list, not tenant-customizable
+data, so no migration was needed.
+
 ## 2026-12-09 - Record-association type-ahead search
 
 The sidebar's per-card "+ Add" loaded every record of a type into one

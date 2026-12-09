@@ -402,6 +402,17 @@ export interface CustomReportDto {
   createdAt: string;
 }
 
+export interface ReportTemplateDto {
+  key: string;
+  label: string;
+  description: string;
+  objectTypeName: string;
+  groupByProperty: string;
+  aggregate: "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
+  valueProperty?: string;
+  chartType: ChartType;
+}
+
 export type DashboardTileResultDto =
   | (PropertyBreakdownDto & { type: "saved"; reportId: string; name: string; chartType: ChartType })
   | (CustomReportBreakdownDto & { type: "custom"; reportId: string; name: string });
@@ -1112,6 +1123,9 @@ export const api = {
   }) => request<CustomReportDto>("/custom-reports", { method: "POST", body: JSON.stringify(data) }),
   getCustomReportResult: (reportId: string) => request<CustomReportBreakdownDto>(`/custom-reports/${reportId}/result`),
   deleteCustomReport: (reportId: string) => request<void>(`/custom-reports/${reportId}`, { method: "DELETE" }),
+  listReportTemplates: () => request<ReportTemplateDto[]>("/report-templates"),
+  createReportFromTemplate: (key: string, name?: string) =>
+    request<CustomReportDto>(`/report-templates/${key}/create`, { method: "POST", body: JSON.stringify(name ? { name } : {}) }),
   getAttribution: (model: "first_touch" | "last_touch" | "linear") =>
     request<AttributionRowDto[]>(`/reports/attribution?model=${model}`),
   listEmailSuppressions: () => request<EmailSuppressionDto[]>("/email-suppressions"),

@@ -4,6 +4,8 @@ import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
 import { resolveRecordViewer } from "../../lib/recordViewer.js";
 import { createCustomReport, deleteCustomReport, getCustomReportResult, listCustomReports } from "./customReportsService.js";
+import { getReportTemplate, REPORT_TEMPLATES } from "./reportTemplates.js";
+import { ValidationError } from "../records/recordsService.js";
 
 const AggregateEnum = z.enum(["COUNT", "SUM", "AVG", "MIN", "MAX"]);
 const ChartTypeEnum = z.enum(["BAR", "LINE", "PIE", "NUMBER"]);
@@ -20,6 +22,36 @@ const CreateCustomReportBody = z.object({
 });
 
 export async function customReportsRoutes(app: FastifyInstance) {
+  // Static, tenant-independent list - see reportTemplates.ts's doc
+  // comment for why these are plain code constants, not DB rows.
+  app.get("/report-templates", async (req) => {
+    requireSession(req);
+    return REPORT_TEMPLATES;
+  });
+
+  app.post("/report-templates/:key/create", async (req, reply) => {
+    const session = requireSession(req);
+    const { key } = req.params as { key: string };
+    const { name } = z.object({ name: z.string().min(1).optional() }).parse(req.body ?? {});
+    const template = getReportTemplate(key);
+    if (!template) {
+      throw new ValidationError(`Unknown report template "${key}"`);
+    }
+    const created = await withTenant(session.tenantId, (db) =>
+      createCustomReport(db, {
+        tenantId: session.tenantId,
+        name: name ?? template.label,
+        objectTypeName: template.objectTypeName,
+        groupByProperty: template.groupByProperty,
+        aggregate: template.aggregate,
+        valueProperty: template.valueProperty,
+        chartType: template.chartType,
+        createdBy: session.userId,
+      }),
+    );
+    return reply.code(201).send(created);
+  });
+
   app.get("/custom-reports", async (req) => {
     const session = requireSession(req);
     return withTenant(session.tenantId, (db) => listCustomReports(db, session.tenantId));

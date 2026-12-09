@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type ChartType, type CustomReportBreakdownDto, type CustomReportDto } from "./api.js";
+import { api, type ChartType, type CustomReportBreakdownDto, type CustomReportDto, type ReportTemplateDto } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 import { BreakdownChart } from "./Charts.js";
 
@@ -10,6 +10,7 @@ export function CustomReports() {
   const { objectTypes } = useObjectTypes();
   const [reports, setReports] = useState<CustomReportDto[]>([]);
   const [results, setResults] = useState<Record<string, CustomReportBreakdownDto>>({});
+  const [templates, setTemplates] = useState<ReportTemplateDto[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -36,7 +37,17 @@ export function CustomReports() {
 
   useEffect(() => {
     refresh();
+    api.listReportTemplates().then(setTemplates).catch(() => {});
   }, []);
+
+  async function useTemplate(key: string) {
+    try {
+      await api.createReportFromTemplate(key);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create report from template");
+    }
+  }
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -77,6 +88,24 @@ export function CustomReports() {
       </p>
       {error && <p className="error">{error}</p>}
 
+      {templates.length > 0 && (
+        <div className="report-templates">
+          <h3>Start from a template</h3>
+          <div className="report-templates-grid">
+            {templates.map((t) => (
+              <div key={t.key} className="object-type-card report-template-card">
+                <strong>{t.label}</strong>
+                <p className="nova-hint">{t.description}</p>
+                <button type="button" onClick={() => useTemplate(t.key)}>
+                  Use this template
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <h3>Build your own</h3>
       <form onSubmit={create} className="inline-form" style={{ flexWrap: "wrap" }}>
         <input placeholder="Report name" value={name} onChange={(e) => setName(e.target.value)} required />
         <select value={objectTypeName} onChange={(e) => setObjectTypeName(e.target.value)} required>

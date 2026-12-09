@@ -3793,6 +3793,27 @@ debounces the query (300ms, same pattern as every other search box in
 this app) and shows a small results list to click from, rather than
 pre-loading anything.
 
+## Pre-built report/dashboard templates (added 2026-12-09)
+
+`CustomReports.tsx`'s manual builder (object type + group-by property +
+aggregate + chart type, `customReportsService.ts`) is flexible but asks a
+brand-new tenant to already know which of their properties are worth
+reporting on. New `reportTemplates.ts`: a fixed `REPORT_TEMPLATES` array
+of 9 hand-picked report recipes spanning contact/company/deal/ticket/task,
+each referencing only properties seeded by default
+(`objectTypes/seedDefaults.ts`) - e.g. "Contacts by lifecycle stage"
+(COUNT, PIE), "Pipeline value by deal type" (SUM of `amount`, BAR). Same
+code-constant-not-DB-row pattern already established for the landing-page
+starter templates (`pageGoals.ts`) - these are a fixed recipe list, not
+tenant-customizable, so they need no migration and no per-tenant storage.
+`GET /report-templates` lists them (`getReportTemplate` lookup helper);
+`POST /report-templates/:key/create` creates a real `CustomReport` by
+calling `createCustomReport` with the template's canned config and an
+optional name override, defaulting to the template's own label.
+`CustomReports.tsx` renders them as a "Start from a template" picker of
+cards above the existing manual builder, each a single "Use this
+template" button away from a working report.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

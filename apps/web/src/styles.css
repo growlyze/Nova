@@ -1659,6 +1659,22 @@ button.hub-nav-tab:hover {
   overflow-x: auto;
 }
 
+.report-templates {
+  margin-bottom: 1.25rem;
+}
+
+.report-templates-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.report-template-card {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
 /* Always-visible floating AI entry point, present on every authenticated
    screen (rendered once in Layout.tsx) - this is the actual fix for "where
    is the AI, I can't see it": one click from anywhere, not a buried nav

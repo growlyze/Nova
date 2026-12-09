@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
@@ -8,12 +8,26 @@ import { getRecordTimeline } from "../tracking/trackingService.js";
 import { listAssociationsForRecord } from "../associations/associationsService.js";
 import { logEngagement } from "./engagementsService.js";
 
+// Mocked so the meeting-sync tests below don't depend on a real connected
+// Google Calendar - same pattern as bookingPagesService.test.ts.
+// CalendarNotConnectedError is re-exported from the REAL module so
+// `instanceof` checks inside engagementsService.ts (which imports the same
+// class from the same mocked module) still work.
+vi.mock("../calendar/calendarService.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../calendar/calendarService.js")>();
+  return { ...actual, createEvent: vi.fn() };
+});
+
+const { createEvent, CalendarNotConnectedError } = await import("../calendar/calendarService.js");
+const createEventMock = vi.mocked(createEvent);
+
 const dbAvailable = await isDbAvailable();
 
 describe.skipIf(!dbAvailable)("manual engagement logging", () => {
   let tenantId: string;
 
   afterEach(async () => {
+    createEventMock.mockReset();
     if (tenantId) await cleanupTestTenant(tenantId);
   });
 
@@ -158,5 +172,132 @@ describe.skipIf(!dbAvailable)("manual engagement logging", () => {
     const meetingEntry = timeline.find((e) => e.kind === "meeting");
     expect(meetingEntry).toBeDefined();
     expect(meetingEntry!.summary).toContain("Intro call");
+  });
+
+  it("defaults a logged meeting's end_time to 30 minutes after start when no duration is given", async () => {
+    tenantId = await createTestTenant();
+    createEventMock.mockRejectedValue(new CalendarNotConnectedError("not connected"));
+    const meetingId = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      const meeting = await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "meeting", title: "Intro call", startTime: "2026-12-10T15:00:00.000Z" },
+      });
+      return meeting.id;
+    });
+
+    const stored = await withTenant(tenantId, (db) => db.crmRecord.findUniqueOrThrow({ where: { id: meetingId } }));
+    expect((stored.properties as Record<string, unknown>).end_time).toBe("2026-12-10T15:30:00.000Z");
+  });
+
+  it("honors an explicit durationMinutes for the logged meeting's end_time", async () => {
+    tenantId = await createTestTenant();
+    createEventMock.mockRejectedValue(new CalendarNotConnectedError("not connected"));
+    const meetingId = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      const meeting = await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "meeting", title: "Intro call", startTime: "2026-12-10T15:00:00.000Z", durationMinutes: 60 },
+      });
+      return meeting.id;
+    });
+
+    const stored = await withTenant(tenantId, (db) => db.crmRecord.findUniqueOrThrow({ where: { id: meetingId } }));
+    expect((stored.properties as Record<string, unknown>).end_time).toBe("2026-12-10T16:00:00.000Z");
+  });
+
+  it("syncs a logged meeting to the actor's Google Calendar and stores the event link, inviting the origin contact", async () => {
+    tenantId = await createTestTenant();
+    createEventMock.mockResolvedValue({
+      id: "evt1",
+      summary: "Intro call",
+      start: "2026-12-10T15:00:00.000Z",
+      end: "2026-12-10T15:30:00.000Z",
+      htmlLink: "https://calendar.example/event1",
+    });
+
+    const { meetingId } = await withTenant(tenantId, async (db) => {
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      const contact = await createRecord(db, {
+        tenantId,
+        objectTypeId: contactType.id,
+        properties: { first_name: "Jane", last_name: "Doe", email: "jane@example.com" },
+        primaryLabel: "Jane Doe",
+        actorType: "USER",
+        actorId: "u1",
+      });
+      const result = await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "host-user",
+        input: { type: "meeting", title: "Intro call", startTime: "2026-12-10T15:00:00.000Z" },
+      });
+      return { meetingId: (result as { id: string }).id, result };
+    });
+
+    expect(createEventMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ userId: "host-user", summary: "Intro call", attendeeEmails: ["jane@example.com"] }),
+    );
+
+    const stored = await withTenant(tenantId, (db) => db.crmRecord.findUniqueOrThrow({ where: { id: meetingId } }));
+    expect((stored.properties as Record<string, unknown>).location_url).toBe("https://calendar.example/event1");
+  });
+
+  it("doesn't fail the meeting when the actor's calendar isn't connected", async () => {
+    tenantId = await createTestTenant();
+    createEventMock.mockRejectedValue(new CalendarNotConnectedError("not connected"));
+
+    const result = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      return logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "meeting", title: "Intro call", startTime: "2026-12-10T15:00:00.000Z" },
+      });
+    });
+
+    expect((result as { calendarSync?: { synced: boolean; reason?: string } }).calendarSync).toEqual({
+      synced: false,
+      reason: "not_connected",
+    });
+    const stored = await withTenant(tenantId, (db) =>
+      db.crmRecord.findUniqueOrThrow({ where: { id: (result as { id: string }).id } }),
+    );
+    expect((stored.properties as Record<string, unknown>).location_url).toBeUndefined();
+  });
+
+  it("skips calendar sync entirely for a non-USER actor (e.g. the AI assistant)", async () => {
+    tenantId = await createTestTenant();
+    const result = await withTenant(tenantId, async (db) => {
+      const contact = await createContact(db);
+      return logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "AI",
+        actorId: "assistant",
+        input: { type: "meeting", title: "Intro call", startTime: "2026-12-10T15:00:00.000Z" },
+      });
+    });
+
+    expect(createEventMock).not.toHaveBeenCalled();
+    expect((result as { calendarSync?: { synced: boolean; reason?: string } }).calendarSync).toEqual({
+      synced: false,
+      reason: "not_applicable",
+    });
   });
 });

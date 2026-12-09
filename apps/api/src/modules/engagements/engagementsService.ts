@@ -4,12 +4,17 @@ import { recordAudit } from "../audit/auditService.js";
 import { createRecord } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createAssociation } from "../associations/associationsService.js";
+import { createEvent, CalendarNotConnectedError } from "../calendar/calendarService.js";
 
 export type EngagementInput =
   | { type: "note"; body: string }
   | { type: "call"; direction: "INBOUND" | "OUTBOUND"; durationSeconds?: number; notes?: string; outcome?: string }
   | { type: "task"; subject: string; dueDate?: string }
-  | { type: "meeting"; title: string; startTime: string };
+  | { type: "meeting"; title: string; startTime: string; durationMinutes?: number };
+
+export type CalendarSyncResult =
+  | { synced: true; eventUrl: string }
+  | { synced: false; reason: "not_connected" | "not_applicable" | "error" };
 
 /**
  * Manual engagement logging (added 2026-12-05, see docs/ARCHITECTURE.md ->
@@ -41,6 +46,16 @@ export type EngagementInput =
  * is that something extra - trackingService.ts's getRecordTimeline()
  * recognizes this specific action and renders it as its own "task"/"meeting"
  * timeline entry (see its doc comment) instead of a generic audit line.
+ *
+ * A quick-logged meeting also gets the same real-Google-Calendar sync the
+ * public booking page already does (added 2026-12-09, see
+ * docs/ARCHITECTURE.md -> "Manual meeting sync to Google Calendar") -
+ * best-effort: it's attempted only when the actor is a real USER (not the AI
+ * assistant or a system actor, neither of which has a personal calendar to
+ * sync to) and never blocks the record from being created - a user with no
+ * calendar connected, or a transient Google API failure, just means the
+ * meeting stays CRM-only, same as before this existed. The caller gets a
+ * `calendarSync` result back so the UI can say so.
  */
 export async function logEngagement(
   db: TenantDb,
@@ -88,10 +103,34 @@ export async function logEngagement(
   const objectType = await getObjectTypeByName(db, tenantId, objectTypeName);
   const originObjectType = await getObjectTypeByName(db, tenantId, params.objectType);
 
+  let endTimeISO: string | undefined;
+  let calendarSync: CalendarSyncResult | undefined;
+  if (input.type === "meeting") {
+    endTimeISO = new Date(
+      new Date(input.startTime).getTime() + (input.durationMinutes ?? 30) * 60_000,
+    ).toISOString();
+    calendarSync = await trySyncMeetingToCalendar(db, {
+      tenantId,
+      actorType,
+      actorId,
+      originObjectType: params.objectType,
+      originRecordId: recordId,
+      title: input.title,
+      startISO: input.startTime,
+      endISO: endTimeISO,
+    });
+  }
+
+  const eventUrl = calendarSync?.synced ? calendarSync.eventUrl : undefined;
   const properties: Record<string, unknown> =
     input.type === "task"
       ? { subject: input.subject, ...(input.dueDate ? { due_date: input.dueDate } : {}) }
-      : { title: input.title, start_time: input.startTime };
+      : {
+          title: input.title,
+          start_time: input.startTime,
+          end_time: endTimeISO,
+          ...(eventUrl ? { location_url: eventUrl } : {}),
+        };
   const primaryLabel = input.type === "task" ? input.subject : input.title;
 
   const created = await createRecord(db, {
@@ -125,5 +164,50 @@ export async function logEngagement(
     after: { kind: input.type, summary: `${label} logged: "${primaryLabel}"`, linkedRecordId: created.id },
   });
 
-  return created;
+  return calendarSync ? { ...created, calendarSync } : created;
+}
+
+/** Best-effort: never throws, never blocks the meeting record from being
+ * created. Skipped entirely for non-USER actors (AI/SYSTEM have no personal
+ * calendar to sync to). When the origin record is a contact, its email (if
+ * any) is invited as an attendee, same as the public booking page does for
+ * the visitor who booked. */
+async function trySyncMeetingToCalendar(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    actorType: ActorType;
+    actorId: string;
+    originObjectType: string;
+    originRecordId: string;
+    title: string;
+    startISO: string;
+    endISO: string;
+  },
+): Promise<CalendarSyncResult> {
+  if (params.actorType !== "USER") return { synced: false, reason: "not_applicable" };
+
+  let attendeeEmails: string[] | undefined;
+  if (params.originObjectType === "contact") {
+    const origin = await db.crmRecord.findFirst({ where: { id: params.originRecordId, tenantId: params.tenantId } });
+    const email = (origin?.properties as Record<string, unknown> | undefined)?.email;
+    if (typeof email === "string" && email) attendeeEmails = [email];
+  }
+
+  try {
+    const event = await createEvent(db, {
+      tenantId: params.tenantId,
+      userId: params.actorId,
+      summary: params.title,
+      startISO: params.startISO,
+      endISO: params.endISO,
+      attendeeEmails,
+      actorType: params.actorType,
+      actorId: params.actorId,
+    });
+    return { synced: true, eventUrl: event.htmlLink };
+  } catch (err) {
+    if (err instanceof CalendarNotConnectedError) return { synced: false, reason: "not_connected" };
+    return { synced: false, reason: "error" };
+  }
 }

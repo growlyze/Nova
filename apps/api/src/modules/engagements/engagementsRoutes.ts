@@ -19,7 +19,12 @@ const EngagementBody = z.discriminatedUnion("type", [
     outcome: z.enum(CALL_OUTCOMES).optional(),
   }),
   z.object({ type: z.literal("task"), subject: z.string().min(1), dueDate: z.string().optional() }),
-  z.object({ type: z.literal("meeting"), title: z.string().min(1), startTime: z.string().min(1) }),
+  z.object({
+    type: z.literal("meeting"),
+    title: z.string().min(1),
+    startTime: z.string().min(1),
+    durationMinutes: z.coerce.number().int().min(5).max(480).optional(),
+  }),
 ]);
 
 export async function engagementsRoutes(app: FastifyInstance) {

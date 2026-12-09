@@ -211,7 +211,13 @@ export type EngagementInput =
   | { type: "note"; body: string }
   | { type: "call"; direction: "INBOUND" | "OUTBOUND"; durationSeconds?: number; notes?: string; outcome?: CallOutcome }
   | { type: "task"; subject: string; dueDate?: string }
-  | { type: "meeting"; title: string; startTime: string };
+  | { type: "meeting"; title: string; startTime: string; durationMinutes?: number };
+
+// Only present on the response to a "meeting" engagement - see
+// engagementsService.ts's trySyncMeetingToCalendar.
+export type CalendarSyncResult =
+  | { synced: true; eventUrl: string }
+  | { synced: false; reason: "not_connected" | "not_applicable" | "error" };
 
 export interface AbTestDto {
   id: string;
@@ -1409,10 +1415,14 @@ export const api = {
   getLastActivityTimestamps: (recordIds: string[]) =>
     request<Record<string, string | null>>("/records/last-activity", { method: "POST", body: JSON.stringify({ recordIds }) }),
   // Response shape varies by input.type (a Note, a CallActivity, or a new
-  // CrmRecordDto for task/meeting) - callers only need to know it succeeded,
-  // then refresh the timeline/associations they already have loaded.
+  // CrmRecordDto for task/meeting) - callers mostly only need to know it
+  // succeeded, then refresh the timeline/associations they already have
+  // loaded. `calendarSync` is only ever present on a "meeting" response.
   logEngagement: (objectType: string, recordId: string, input: EngagementInput) =>
-    request<unknown>(`/records/${objectType}/${recordId}/engagements`, { method: "POST", body: JSON.stringify(input) }),
+    request<{ calendarSync?: CalendarSyncResult }>(`/records/${objectType}/${recordId}/engagements`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   listSms: (objectType: string, recordId: string) => request<SmsMessageDto[]>(`/records/${objectType}/${recordId}/sms`),
   sendSms: (objectType: string, recordId: string, input: { toNumber: string; body: string }) =>
     request<SmsMessageDto>(`/records/${objectType}/${recordId}/sms`, { method: "POST", body: JSON.stringify(input) }),

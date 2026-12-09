@@ -2,6 +2,27 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Manual meeting logs now sync to Google Calendar
+
+The public booking page already creates a real Google Calendar event when
+a visitor books a slot, but quick-logging a Meeting manually from a
+record's detail page (`EngagementComposer.tsx`) only ever created the CRM
+record - no calendar involvement at all. Closed that gap:
+`engagementsService.ts`'s `logEngagement` now attempts the same sync
+(`calendarService.createEvent`) for a logged meeting, best-effort - it's
+skipped for non-USER actors (the AI assistant logs meetings too, but has
+no personal calendar), and a user with no Google Calendar connected (or a
+transient API failure) still gets the CRM record, just without the sync;
+the response carries a `calendarSync` result so the composer can show a
+soft notice ("Meeting logged, but not synced..."), matching the existing
+"logged, soft-failed the side effect" pattern already used for invite
+emails. Added an optional duration selector (15/30/45/60 min, default 30)
+to the meeting quick-log form - needed to compute an end time, which
+Google Calendar events require. When it syncs, the Google event link is
+stored in the meeting record's existing `location_url` property (same
+field the real calendaring flow would use) and, when the origin record is
+a contact, their email is invited as an attendee.
+
 ## 2026-12-09 - Left icon-rail nav, replacing the top hub-tab row
 
 Nova's main nav was a horizontal row of hub tabs under the header

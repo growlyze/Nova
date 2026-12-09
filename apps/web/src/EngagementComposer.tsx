@@ -1,6 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { api, CALL_OUTCOMES, CALL_OUTCOME_LABELS, type CallOutcome, type EngagementInput } from "./api.js";
 
+const SYNC_SKIP_MESSAGE: Record<"not_connected" | "not_applicable" | "error", string | null> = {
+  // "Connect it from the Calendar section" - matches the wording used by
+  // calendarService.ts's CalendarNotConnectedError for the same situation
+  // elsewhere in the app (AI assistant tools, booking pages).
+  not_connected: "Meeting logged, but not synced to your Google Calendar - connect it from the Calendar section first.",
+  error: "Meeting logged, but syncing to your Google Calendar failed - try again later.",
+  not_applicable: null,
+};
+
 type EngagementType = EngagementInput["type"];
 
 const TYPE_LABEL: Record<EngagementType, string> = {
@@ -30,6 +39,7 @@ export function EngagementComposer({
   const [open, setOpen] = useState<EngagementType | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [noteBody, setNoteBody] = useState("");
   const [callDirection, setCallDirection] = useState<"OUTBOUND" | "INBOUND">("OUTBOUND");
@@ -40,10 +50,12 @@ export function EngagementComposer({
   const [taskDueDate, setTaskDueDate] = useState("");
   const [meetingTitle, setMeetingTitle] = useState("");
   const [meetingStart, setMeetingStart] = useState("");
+  const [meetingDuration, setMeetingDuration] = useState("30");
 
   function toggle(type: EngagementType) {
     setOpen((current) => (current === type ? null : type));
     setError(null);
+    setNotice(null);
   }
 
   function resetForms() {
@@ -56,14 +68,19 @@ export function EngagementComposer({
     setTaskDueDate("");
     setMeetingTitle("");
     setMeetingStart("");
+    setMeetingDuration("30");
   }
 
   async function submit(e: FormEvent, input: EngagementInput) {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
+    setNotice(null);
     try {
-      await api.logEngagement(objectType, recordId, input);
+      const result = await api.logEngagement(objectType, recordId, input);
+      if (result.calendarSync && !result.calendarSync.synced) {
+        setNotice(SYNC_SKIP_MESSAGE[result.calendarSync.reason]);
+      }
       resetForms();
       setOpen(null);
       onLogged();
@@ -91,6 +108,7 @@ export function EngagementComposer({
         ))}
       </div>
       {error && <p className="error">{error}</p>}
+      {notice && <p className="nova-hint">{notice}</p>}
 
       {open === "note" && (
         <form className="engagement-composer-form" onSubmit={(e) => submit(e, { type: "note", body: noteBody })}>
@@ -161,10 +179,23 @@ export function EngagementComposer({
       {open === "meeting" && (
         <form
           className="inline-form engagement-composer-form"
-          onSubmit={(e) => submit(e, { type: "meeting", title: meetingTitle, startTime: new Date(meetingStart).toISOString() })}
+          onSubmit={(e) =>
+            submit(e, {
+              type: "meeting",
+              title: meetingTitle,
+              startTime: new Date(meetingStart).toISOString(),
+              durationMinutes: Number(meetingDuration),
+            })
+          }
         >
           <input placeholder="Meeting title" value={meetingTitle} onChange={(e) => setMeetingTitle(e.target.value)} required />
           <input type="datetime-local" value={meetingStart} onChange={(e) => setMeetingStart(e.target.value)} required />
+          <select value={meetingDuration} onChange={(e) => setMeetingDuration(e.target.value)}>
+            <option value="15">15 min</option>
+            <option value="30">30 min</option>
+            <option value="45">45 min</option>
+            <option value="60">60 min</option>
+          </select>
           <button type="submit" disabled={submitting || !meetingTitle.trim() || !meetingStart}>
             Create meeting
           </button>

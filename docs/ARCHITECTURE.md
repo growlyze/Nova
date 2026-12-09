@@ -1829,6 +1829,40 @@ record's id with `action: "engagement.logged"` and a rich `after.summary`;
 with its own `"task"`/`"meeting"` kind and icon instead of the generic
 one-line audit entry every other action gets reduced to there.
 
+### Manual meeting sync to Google Calendar (added 2026-12-09)
+
+The public meeting-booking page (earlier in this doc) already creates a real Google
+Calendar event when a visitor books a slot; quick-logging a meeting the
+way above only ever created the CRM record, with no calendar involvement -
+a real asymmetry between the two ways a Meeting can come into existence.
+Closed it the same way the rest of this app closes a gap: reuse, not a
+parallel integration. `logEngagement`'s meeting branch now calls the same
+`calendarService.createEvent` the booking flow uses, through a small
+`trySyncMeetingToCalendar` helper that:
+
+- Is skipped entirely for non-`USER` actors (`reason: "not_applicable"`) -
+  the AI assistant can log a meeting too, but has no personal Google
+  Calendar to sync to (it has its own separate `create_calendar_event`
+  tool for when a *person* asks it to put something on calendar).
+- Never throws and never blocks the CRM record from being created - a user
+  with no calendar connected (`CalendarNotConnectedError`, same class the
+  booking flow and the AI assistant tools already surface) or a transient
+  Google API failure just means the meeting stays CRM-only, exactly as it
+  did before this existed.
+- When the origin record is a contact, invites their `email` property as
+  an attendee - same as the booking flow invites the visitor who booked.
+- On success, stores the Google event's `htmlLink` in the meeting record's
+  existing `location_url` property (already part of the `meeting` object
+  type's schema, unused by the quick-log path until now) so there's a way
+  back to the real event from the CRM record.
+
+The quick-log form gained a duration selector (15/30/45/60 min, default
+30) - needed to compute an `end_time`/event end, which a calendar event
+requires but the original quick-log form never asked for. The API returns
+a `calendarSync` result (`{ synced: true }` or `{ synced: false, reason }`)
+alongside the created record; `EngagementComposer.tsx` shows a one-line
+notice when it didn't sync, naming why, rather than silently dropping it.
+
 ## Two-way SMS (added 2026-12-05)
 
 HubSpot's own SMS is widely considered weak: it's bolted onto Conversations

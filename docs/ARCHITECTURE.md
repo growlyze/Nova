@@ -3775,6 +3775,24 @@ Two write paths, both reusing the exact same `CALL_OUTCOMES` list:
   inline-editable "Outcome" column backing this directly, so a rep can
   set it right from the list without opening each call individually.
 
+## Record-association type-ahead search (added 2026-12-09)
+
+`RecordSidebar.tsx`'s per-card "+ Add" (see "Record detail sidebar"
+above) loaded every record of a type via a plain `api.listRecords(type)`
+call into one `<select>` - fine with a handful of records, unusable once
+a tenant has hundreds. `listRecords` (`recordsService.ts`) gained an
+optional `search` param: a DB-level, case-insensitive `primaryLabel`
+match (`{ contains: search, mode: "insensitive" }`). Deliberately
+`primaryLabel`, not the existing `filter`/`FilterConfig` mechanism
+lists/scoring already use - `filter` needs an explicit property name per
+condition, which varies per object type (`name` for Company, `first_name`
+for Contact, ...), while `primaryLabel` is a real column every `CrmRecord`
+has regardless of type, so this is the one thing a GENERIC type-ahead can
+search on without per-object-type branching. The sidebar's picker now
+debounces the query (300ms, same pattern as every other search box in
+this app) and shows a small results list to click from, rather than
+pre-loading anything.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

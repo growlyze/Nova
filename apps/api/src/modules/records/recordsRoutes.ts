@@ -13,6 +13,7 @@ const ListQuery = z.object({
   filter: z.string().optional(),
   take: z.coerce.number().int().min(1).max(500).optional(),
   skip: z.coerce.number().int().min(0).optional(),
+  search: z.string().min(1).optional(),
 });
 
 const RecordBody = z.object({
@@ -55,6 +56,7 @@ export async function recordsRoutes(app: FastifyInstance) {
         filter,
         take: query.take,
         skip: query.skip,
+        search: query.search,
       });
       const rules = await getViewFieldRules(db, {
         userId: session.userId,

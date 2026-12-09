@@ -1031,11 +1031,12 @@ export const api = {
   login: (data: { email: string; password: string }) =>
     request<{ token: string }>("/auth/login", { method: "POST", body: JSON.stringify(data) }),
   listObjectTypes: () => request<ObjectTypeDto[]>("/object-types"),
-  listRecords: (objectType: string, opts?: { filter?: ListFilterConfig; take?: number; skip?: number }) => {
+  listRecords: (objectType: string, opts?: { filter?: ListFilterConfig; take?: number; skip?: number; search?: string }) => {
     const params = new URLSearchParams();
     if (opts?.filter) params.set("filter", JSON.stringify(opts.filter));
     if (opts?.take) params.set("take", String(opts.take));
     if (opts?.skip) params.set("skip", String(opts.skip));
+    if (opts?.search) params.set("search", opts.search);
     const qs = params.toString();
     return request<CrmRecordDto[]>(`/records/${objectType}${qs ? `?${qs}` : ""}`);
   },

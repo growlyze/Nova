@@ -104,19 +104,50 @@ function SidebarCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState("");
   const [options, setOptions] = useState<CrmRecordDto[]>([]);
+  const [searching, setSearching] = useState(false);
   const [pickedId, setPickedId] = useState("");
   const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  async function openAdd() {
+  function openAdd() {
     setAdding(true);
     setError(null);
-    try {
-      setOptions(await api.listRecords(objectType.name));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load records to associate");
+  }
+
+  // Record-association type-ahead search (added 2026-12-09, see
+  // docs/ARCHITECTURE.md -> "Record-association type-ahead search") -
+  // replaces loading every record of a type into one giant <select>
+  // (unusable once a tenant has more than a handful) with a debounced
+  // server-side primaryLabel search, same "wait for the user to pause
+  // typing" pattern as every other search box in this app.
+  useEffect(() => {
+    if (!adding || pickedId) return;
+    if (!query.trim()) {
+      setOptions([]);
+      return;
     }
+    setSearching(true);
+    const handle = setTimeout(() => {
+      api
+        .listRecords(objectType.name, { search: query.trim(), take: 10 })
+        .then(setOptions)
+        .catch(() => setOptions([]))
+        .finally(() => setSearching(false));
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [adding, query, pickedId, objectType.name]);
+
+  function pickOption(record: CrmRecordDto) {
+    setPickedId(record.id);
+    setQuery(record.primaryLabel ?? record.id);
+    setOptions([]);
+  }
+
+  function changeQuery(value: string) {
+    setQuery(value);
+    if (pickedId) setPickedId("");
   }
 
   async function submitAdd(e: FormEvent) {
@@ -133,6 +164,7 @@ function SidebarCard({
         label,
       });
       setPickedId("");
+      setQuery("");
       setLabel("");
       setAdding(false);
       setError(null);
@@ -175,14 +207,28 @@ function SidebarCard({
 
       {adding && (
         <form className="sidebar-card-add-form" onSubmit={submitAdd}>
-          <select value={pickedId} onChange={(e) => setPickedId(e.target.value)}>
-            <option value="">Select record...</option>
-            {options.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.primaryLabel ?? r.id}
-              </option>
-            ))}
-          </select>
+          <div className="sidebar-card-typeahead">
+            <input
+              placeholder={`Search ${objectType.pluralLabel.toLowerCase()}...`}
+              value={query}
+              onChange={(e) => changeQuery(e.target.value)}
+              autoComplete="off"
+            />
+            {!pickedId && query.trim() && (
+              <ul className="sidebar-card-typeahead-results">
+                {searching && <li className="nova-hint">Searching...</li>}
+                {!searching && options.length === 0 && <li className="nova-hint">No matches.</li>}
+                {!searching &&
+                  options.map((r) => (
+                    <li key={r.id}>
+                      <button type="button" onClick={() => pickOption(r)}>
+                        {r.primaryLabel ?? r.id}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </div>
           <input placeholder="label (e.g. employer)" value={label} onChange={(e) => setLabel(e.target.value)} />
           <button type="submit" disabled={!pickedId || !label}>
             Associate

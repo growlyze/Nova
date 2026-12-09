@@ -2,6 +2,17 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Record-association type-ahead search
+
+The sidebar's per-card "+ Add" loaded every record of a type into one
+`<select>` - unusable once a tenant has more than a handful. Added
+`search` to `listRecords` (a DB-level, case-insensitive `primaryLabel`
+match - generic across every object type, unlike the existing ad-hoc
+`filter`, which needs a property name that varies per type) and replaced
+the giant dropdown with a debounced type-ahead search box + results
+list, same "wait for the user to pause typing" pattern as every other
+search box in this app.
+
 ## 2026-12-09 - Canned-reply snippets in the SMS composer
 
 `EmailComposer.tsx` already prefilled from the generic `canned_reply`

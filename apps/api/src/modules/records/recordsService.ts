@@ -243,12 +243,29 @@ export async function updateRecord(
 
 export async function listRecords(
   db: TenantDb,
-  params: { tenantId: string; objectTypeId: string; viewer: RecordViewer; take?: number; skip?: number; filter?: FilterConfig },
+  params: {
+    tenantId: string;
+    objectTypeId: string;
+    viewer: RecordViewer;
+    take?: number;
+    skip?: number;
+    filter?: FilterConfig;
+    /** Record-association type-ahead search (added 2026-12-09, see
+     * docs/ARCHITECTURE.md -> "Record-association type-ahead search") - a
+     * DB-level, case-insensitive `primaryLabel` match. Generic across
+     * every object type (unlike `filter`, which needs a property name
+     * that varies per type) since every CrmRecord has this column
+     * regardless of type - this is what the sidebar's "+ Add" picker
+     * searches on instead of loading every record of a type into one
+     * giant <select>. */
+    search?: string;
+  },
 ) {
   const where = {
     tenantId: params.tenantId,
     objectTypeId: params.objectTypeId,
     ...(params.viewer.isAdminOrOwner ? {} : { OR: [{ visibleTeamId: null }, { visibleTeamId: { in: params.viewer.teamIds } }] }),
+    ...(params.search ? { primaryLabel: { contains: params.search, mode: "insensitive" as const } } : {}),
   };
 
   // An ad-hoc filter (the object workspace's filter bar) can't be expressed

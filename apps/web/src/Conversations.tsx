@@ -70,7 +70,14 @@ function ThreadView({ conversation, onChanged }: { conversation: ConversationDto
   return (
     <div className="conversation-thread">
       <div className="conversation-thread-header">
-        <strong>{conversation.visitorName ?? conversation.visitorEmail ?? "Visitor"}</strong>
+        <strong>
+          {conversation.channel === "EMAIL"
+            ? (conversation.subject ?? "(no subject)")
+            : (conversation.visitorName ?? conversation.visitorEmail ?? "Visitor")}
+        </strong>
+        {conversation.channel === "EMAIL" && conversation.visitorEmail && (
+          <span className="nova-hint">{conversation.visitorEmail}</span>
+        )}
         <select value={conversation.status} onChange={(e) => setStatus(e.target.value as "OPEN" | "CLOSED")}>
           <option value="OPEN">Open</option>
           <option value="CLOSED">Closed</option>
@@ -108,6 +115,15 @@ export function Conversations() {
   const [conversations, setConversations] = useState<ConversationDto[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [emailAddress, setEmailAddress] = useState<string | null>(null);
+  const [emailPanelOpen, setEmailPanelOpen] = useState(false);
+
+  function toggleEmailPanel() {
+    setEmailPanelOpen((open) => !open);
+    if (!emailAddress) {
+      api.getInboundEmailAddress().then((r) => setEmailAddress(r.url)).catch(() => {});
+    }
+  }
 
   async function refresh() {
     try {
@@ -147,6 +163,32 @@ export function Conversations() {
         />
       </label>
 
+      <button type="button" className="link-button" onClick={toggleEmailPanel}>
+        {emailPanelOpen ? "Hide" : "Connect an inbox"} to bring email replies in here too
+      </button>
+      {emailPanelOpen && (
+        <div className="settings-section">
+          <h3>Inbound email address</h3>
+          <p className="nova-hint">
+            Point an inbound-email provider (e.g. SendGrid's Inbound Parse, Postmark's inbound webhook, Mailgun
+            Routes) at this URL, configured to POST each received email as JSON ({"{"}from, subject, text{"}"}). A
+            reply you send from a thread here goes out as a real email, and the recipient's reply comes back into
+            the same thread.
+          </p>
+          {emailAddress ? (
+            <textarea
+              readOnly
+              rows={2}
+              className="embed-snippet"
+              value={emailAddress}
+              onClick={(e) => (e.target as HTMLTextAreaElement).select()}
+            />
+          ) : (
+            <p>Loading...</p>
+          )}
+        </div>
+      )}
+
       {error && <p className="error">{error}</p>}
       <div className="conversations-layout">
         <ul className="conversation-list">
@@ -156,8 +198,9 @@ export function Conversations() {
               className={c.id === selectedId ? "conversation-list-item active" : "conversation-list-item"}
               onClick={() => setSelectedId(c.id)}
             >
-              <strong>{c.visitorName ?? c.visitorEmail ?? "Visitor"}</strong>
-              <span className={`role-badge`}>{c.status}</span>
+              <strong>{c.channel === "EMAIL" ? (c.subject ?? "(no subject)") : (c.visitorName ?? c.visitorEmail ?? "Visitor")}</strong>
+              <span className="role-badge">{c.channel === "EMAIL" ? "Email" : "Chat"}</span>
+              <span className="role-badge">{c.status}</span>
               <p>{c.lastMessage?.body ?? "(no messages yet)"}</p>
             </li>
           ))}

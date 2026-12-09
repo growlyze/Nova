@@ -84,6 +84,13 @@ model Tenant {
   name      String
   slug      String   @unique
   createdAt DateTime @default(now())
+  // Lazily generated (ensureInboundEmailToken) the first time a tenant asks
+  // for their inbound email address under Conversations - the unguessable
+  // token in `/inbound/email/:token` IS the identity, same pattern as
+  // IncomingWebhookEndpoint.token. Looked up directly via the plain prisma
+  // client (no SECURITY DEFINER function needed): Tenant has no RLS at all,
+  // same as resolvePublicTenant's slug lookup above.
+  inboundEmailToken String? @unique
 
   users               User[]
   objectTypes         ObjectTypeDefinition[]
@@ -1767,6 +1774,11 @@ enum ConversationStatus {
   CLOSED
 }
 
+enum ConversationChannel {
+  CHAT_WIDGET
+  EMAIL
+}
+
 /// A live-chat conversation, embeddable the same way as a lead form/
 /// booking page (/public/chat/:tenantSlug/widget, an <iframe>) - the one
 /// public-facing feature in this app that genuinely needs client-side
@@ -1784,6 +1796,19 @@ model Conversation {
   visitorName     String?
   visitorEmail    String?
   status          ConversationStatus @default(OPEN)
+  // Which channel this thread came in on - CHAT_WIDGET (the original,
+  // default) or EMAIL (added 2026-12-10, see conversationsService.ts's
+  // receiveInboundEmail/findOrCreateEmailConversation). Reuses the same two
+  // models rather than a parallel EmailThread/Message pair - threading,
+  // polling, assignment and the inbox UI are identical regardless of
+  // channel; only how a message gets in (widget POST vs inbound email
+  // webhook) and how an agent reply goes out (just a row vs a real SMTP
+  // send) differ.
+  channel         ConversationChannel @default(CHAT_WIDGET)
+  // EMAIL channel only - the thread's subject line, normalized (leading
+  // "Re:"/"Fwd:" stripped) so later replies group into the same thread even
+  // without a correlating Message-ID.
+  subject         String?
   assignedToUserId String?
   lastMessageAt   DateTime @default(now())
   createdAt       DateTime @default(now())
@@ -1803,9 +1828,16 @@ model ConversationMessage {
   senderType     ConversationSenderType
   senderId       String?  // userId when senderType is AGENT, null for VISITOR
   body           String
+  // EMAIL channel only: this message's own Message-ID (inbound - captured
+  // from the provider; outbound - generated before sending so a later
+  // reply's In-Reply-To can be matched back to it) and the In-Reply-To
+  // header it arrived/was sent with. Null for CHAT_WIDGET messages.
+  messageId      String?
+  inReplyTo      String?
   createdAt      DateTime @default(now())
 
   @@index([tenantId, conversationId, createdAt])
+  @@index([tenantId, messageId])
 }
 
 /// Lead scoring: a point-based rule ("property X matches condition Y" ->

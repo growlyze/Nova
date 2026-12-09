@@ -27,11 +27,22 @@ export async function resolveEmailSendLogTenant(logId: string): Promise<string |
   return rows[0]?.tenant_id ?? null;
 }
 
+/**
+ * Was a plain `Error` until this was caught live-testing Conversations'
+ * email channel (2026-12-10): every other "external provider isn't set up"
+ * case in this app (Calendar, Twilio, Slack, billing) throws a typed class
+ * server.ts maps to a clean 412, but this one fell through to a bare 500
+ * "internal_server_error" - invisible in every prior caller (sequences, the
+ * one-off composer, blasts) because none of them had been exercised
+ * end-to-end against an unconfigured SMTP host until now.
+ */
+export class SmtpNotConfiguredError extends Error {}
+
 let transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
 
 function getTransporter() {
   if (!env.smtp.host) {
-    throw new Error("Email is not configured - set SMTP_HOST/SMTP_USER/SMTP_PASS/SMTP_FROM (see .env.example)");
+    throw new SmtpNotConfiguredError("Email is not configured - set SMTP_HOST/SMTP_USER/SMTP_PASS/SMTP_FROM (see .env.example)");
   }
   if (!transporter) {
     transporter = nodemailer.createTransport({
@@ -138,6 +149,15 @@ export async function sendEmail(
      * workflow send_email action never pass these). */
     blastId?: string;
     variant?: "A" | "B";
+    /** Conversations' email channel (added 2026-12-10): a pre-generated
+     * Message-ID to send with (rather than leaving it to nodemailer's own
+     * default), and the Message-ID this send is in reply to, so the
+     * recipient's mail client threads it correctly and a later reply's own
+     * In-Reply-To can be matched back to a specific prior message. Unused
+     * by every other caller (sequences, the one-off composer, blasts, the
+     * workflow send_email action). */
+    messageId?: string;
+    inReplyTo?: string;
   },
 ): Promise<void> {
   const category = params.category ?? "marketing";
@@ -180,6 +200,8 @@ export async function sendEmail(
       subject: params.subject,
       text: body,
       html,
+      ...(params.messageId ? { messageId: params.messageId } : {}),
+      ...(params.inReplyTo ? { inReplyTo: params.inReplyTo, references: params.inReplyTo } : {}),
     });
     await db.emailSendLog.create({
       data: {

@@ -1,5 +1,8 @@
+import { randomBytes, randomUUID } from "node:crypto";
 import type { TenantDb } from "@nova/db";
 import { prisma, withTenant } from "@nova/db";
+import { brand } from "@nova/config";
+import { sendEmail } from "../email/emailSender.js";
 
 export class VisitorTokenMismatchError extends Error {}
 
@@ -58,23 +61,72 @@ export async function addVisitorMessage(
   return addMessage(db, { tenantId: params.tenantId, conversationId: params.conversationId, senderType: "VISITOR", body: params.body });
 }
 
+/** A unique `Message-ID` for an outbound (agent) email - generated here
+ * rather than left to nodemailer's own default so the exact value can also
+ * be stored on the ConversationMessage row, letting a later inbound reply's
+ * In-Reply-To header be matched back to this conversation. */
+function buildMessageId(): string {
+  return `<${randomUUID()}@${new URL(brand.url).hostname}>`;
+}
+
+/**
+ * Agent reply. For an EMAIL-channel conversation this also sends a real
+ * email (category "transactional" - this is a 1:1 support reply, not a bulk
+ * marketing send, so it skips the suppression check and gets no unsubscribe
+ * footer, same reasoning as a team invite). A CHAT_WIDGET reply is
+ * unchanged - just a row, picked up by the widget's own poll.
+ */
 export async function addAgentMessage(
   db: TenantDb,
   params: { tenantId: string; conversationId: string; senderId: string; body: string },
 ) {
-  await requireConversation(db, params.tenantId, params.conversationId);
+  const conversation = await requireConversation(db, params.tenantId, params.conversationId);
+
+  let messageId: string | undefined;
+  let inReplyTo: string | undefined;
+  if (conversation.channel === "EMAIL") {
+    if (!conversation.visitorEmail) {
+      throw new Error("This email conversation has no reply address on file");
+    }
+    const lastInbound = await db.conversationMessage.findFirst({
+      where: { tenantId: params.tenantId, conversationId: params.conversationId, senderType: "VISITOR" },
+      orderBy: { createdAt: "desc" },
+    });
+    messageId = buildMessageId();
+    inReplyTo = lastInbound?.messageId ?? undefined;
+    await sendEmail(db, {
+      tenantId: params.tenantId,
+      toAddress: conversation.visitorEmail,
+      subject: conversation.subject ? `Re: ${conversation.subject}` : "Re: your message",
+      body: params.body,
+      category: "transactional",
+      messageId,
+      inReplyTo,
+    });
+  }
+
   return addMessage(db, {
     tenantId: params.tenantId,
     conversationId: params.conversationId,
     senderType: "AGENT",
     senderId: params.senderId,
     body: params.body,
+    messageId,
+    inReplyTo,
   });
 }
 
 async function addMessage(
   db: TenantDb,
-  params: { tenantId: string; conversationId: string; senderType: "VISITOR" | "AGENT"; senderId?: string; body: string },
+  params: {
+    tenantId: string;
+    conversationId: string;
+    senderType: "VISITOR" | "AGENT";
+    senderId?: string;
+    body: string;
+    messageId?: string;
+    inReplyTo?: string;
+  },
 ) {
   const message = await db.conversationMessage.create({
     data: {
@@ -83,6 +135,8 @@ async function addMessage(
       senderType: params.senderType,
       senderId: params.senderId,
       body: params.body,
+      messageId: params.messageId,
+      inReplyTo: params.inReplyTo,
     },
   });
 
@@ -162,4 +216,103 @@ export async function withPublicTenant<T>(tenantSlug: string, fn: (db: TenantDb,
   const tenant = await resolvePublicTenant(tenantSlug);
   if (!tenant) return null;
   return withTenant(tenant.id, (db) => fn(db, tenant.id));
+}
+
+/** Strips a leading "Re:"/"Fwd:"/"Fw:" (any casing, possibly repeated by a
+ * client that doesn't dedupe them) so "Re: Re: Pricing question" and
+ * "Pricing question" group into the same thread when there's no
+ * correlating Message-ID to go on. */
+function normalizeSubject(subject: string): string {
+  let s = subject.trim();
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const stripped = s.replace(/^(re|fwd?)\s*:\s*/i, "");
+    if (stripped === s) break;
+    s = stripped.trim();
+  }
+  return s || "(no subject)";
+}
+
+/**
+ * Finds the conversation an inbound email belongs to, or starts a new one.
+ * Threading is tried in order of reliability: an In-Reply-To header that
+ * matches a Message-ID this app itself generated (either side of a prior
+ * exchange) wins outright; otherwise, same sender + same normalized subject
+ * groups into the most recently active match; otherwise it's a new thread.
+ * `visitorToken` has no real meaning for this channel (there's no widget
+ * session to persist) - a fresh random value satisfies the column's
+ * NOT NULL/unique constraint without being used for anything.
+ */
+async function findOrCreateEmailConversation(
+  db: TenantDb,
+  params: { tenantId: string; from: string; fromName?: string; subject: string; inReplyTo?: string },
+) {
+  if (params.inReplyTo) {
+    const threaded = await db.conversationMessage.findFirst({
+      where: { tenantId: params.tenantId, messageId: params.inReplyTo },
+    });
+    if (threaded) {
+      return db.conversation.findUniqueOrThrow({ where: { id: threaded.conversationId } });
+    }
+  }
+
+  const subject = normalizeSubject(params.subject);
+  // Case-insensitive: a reply's subject commonly differs from the original
+  // only in casing (mail clients don't guarantee it's preserved verbatim),
+  // and that shouldn't be enough to start a whole new thread.
+  const existing = await db.conversation.findFirst({
+    where: { tenantId: params.tenantId, channel: "EMAIL", visitorEmail: params.from, subject: { equals: subject, mode: "insensitive" } },
+    orderBy: { lastMessageAt: "desc" },
+  });
+  if (existing) return existing;
+
+  return db.conversation.create({
+    data: {
+      tenantId: params.tenantId,
+      channel: "EMAIL",
+      visitorToken: randomUUID(),
+      visitorEmail: params.from,
+      visitorName: params.fromName,
+      subject,
+    },
+  });
+}
+
+/** Entry point for the inbound email webhook (inboundEmailRoutes.ts). */
+export async function receiveInboundEmail(
+  db: TenantDb,
+  params: { tenantId: string; from: string; fromName?: string; subject: string; text: string; messageId?: string; inReplyTo?: string },
+) {
+  const conversation = await findOrCreateEmailConversation(db, params);
+  return addMessage(db, {
+    tenantId: params.tenantId,
+    conversationId: conversation.id,
+    senderType: "VISITOR",
+    body: params.text,
+    messageId: params.messageId,
+    inReplyTo: params.inReplyTo,
+  });
+}
+
+/**
+ * The unguessable token in `/inbound/email/:token` IS the tenant's
+ * identity for this channel - same "URL token as bearer credential"
+ * pattern as IncomingWebhookEndpoint, but stored directly on Tenant (one
+ * inbox address per tenant, not per-object-type) and looked up via the
+ * plain, no-RLS `prisma` client, same as resolvePublicTenant's slug
+ * lookup - Tenant has no RLS to bypass in the first place.
+ */
+export async function resolveTenantByInboundEmailToken(token: string) {
+  return prisma.tenant.findUnique({ where: { inboundEmailToken: token } });
+}
+
+/** Lazily creates the tenant's inbound email token the first time they ask
+ * for it (Conversations.tsx's "Connect email" panel), rather than at
+ * signup - most tenants will only ever use the chat widget channel. */
+export async function ensureInboundEmailToken(tenantId: string): Promise<string> {
+  const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+  if (tenant.inboundEmailToken) return tenant.inboundEmailToken;
+  const token = randomBytes(24).toString("base64url");
+  await prisma.tenant.update({ where: { id: tenantId }, data: { inboundEmailToken: token } });
+  return token;
 }

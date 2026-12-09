@@ -2,6 +2,28 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Inbound email threading in Conversations
+
+Conversations (the live-chat inbox) now also handles email: a new
+`channel` field (`CHAT_WIDGET`/`EMAIL`) on the same `Conversation`/
+`ConversationMessage` models, rather than a parallel inbox. A tenant
+gets a per-tenant inbound email URL (`GET
+/conversations/inbound-email-address`, surfaced behind a "Connect an
+inbox" toggle in `Conversations.tsx`) to hand to an inbound-email
+provider (SendGrid Inbound Parse, Postmark, Mailgun Routes); each
+received email lands as a new or threaded conversation
+(`inboundEmailRoutes.ts`'s `POST /inbound/email/:token`, same
+unguessable-token-as-identity pattern as the existing generic inbound
+webhook). Threading tries, in order: a matching `Message-ID`/
+`In-Reply-To`, then same sender + same normalized subject
+(case-insensitive, "Re:"/"Fwd:" stripped), then a new thread. An agent's
+reply on an email-channel conversation now sends a real email
+(`sendEmail()`, reused as-is) in addition to the usual conversation
+row, correctly threaded via `In-Reply-To`/`References`. Wiring a real
+inbound-email provider needs the tenant's own account/DNS setup and
+wasn't exercised live here - same caveat as outbound SMTP and every
+other scaffolded integration in this app.
+
 ## 2026-12-09 - Power dialer
 
 Added a power dialer (`PowerDialer.tsx`, linked from a new "Power dial"

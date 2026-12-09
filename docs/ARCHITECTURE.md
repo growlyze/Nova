@@ -3301,6 +3301,84 @@ that record's `getRecordTimeline()` output with `kind: "email"` -
 verifying explicitly, not just by assumption, that one-off and
 sequence-driven sends share the same timeline path.
 
+## Inbound email threading (added 2026-12-10)
+
+The item flagged above as "a separate, larger, deliberately out-of-scope
+item" - now built. HubSpot's Conversations inbox handles both live chat
+and email in one threaded view; Nova's `Conversation`/`ConversationMessage`
+models (built for the chat widget - see "Live chat / Conversations inbox"
+earlier in this doc) already had exactly the right shape for that -
+threading, polling, assignment, status, an inbox UI - just wired to one
+channel. Rather than a parallel `EmailThread`/`Message` pair, both models
+grew a `channel` column (`CHAT_WIDGET` default | `EMAIL`) plus, email-only,
+`Conversation.subject` and `ConversationMessage.messageId`/`inReplyTo`.
+
+**Inbound side** (`inboundEmailRoutes.ts`, `POST /inbound/email/:token`):
+same unauthenticated, token-as-identity pattern as the generic
+`/inbound/:token` webhook (`inboundWebhookRoutes.ts`) - the unguessable
+per-tenant token IS the identity, looked up via
+`resolveTenantByInboundEmailToken` directly against the plain `prisma`
+client (no SECURITY DEFINER lookup function needed here, unlike
+`lookup_api_token`/`lookup_incoming_webhook`: `Tenant` carries no RLS at
+all - `resolvePublicTenant`'s slug lookup already relies on the same
+fact). This app doesn't run its own mail server, so there's no live
+SMTP/IMAP ingestion - a tenant points their inbound-email provider's
+webhook (SendGrid Inbound Parse, Postmark, Mailgun Routes, ...) at this
+URL, configured to POST `{from, subject, text, messageId?, inReplyTo?}`;
+wiring a specific real provider is on the tenant and wasn't exercised
+live here, same credential-blocked caveat as outbound SMTP, Twilio, and
+every other scaffolded integration in this app.
+
+`conversationsService.ts`'s `findOrCreateEmailConversation` threads a
+message in order of reliability: an `inReplyTo` that matches a
+`messageId` this app itself generated or received wins outright;
+otherwise same sender + same normalized subject (`normalizeSubject`
+strips a leading "Re:"/"Fwd:", case- and repeat-insensitive, and the
+subject match itself is case-insensitive too - a reply's subject casing
+isn't guaranteed to survive a mail client's round-trip) groups into the
+most recently active match; otherwise it starts a new thread.
+`visitorToken` (the widget channel's own correlation id) has no email
+equivalent - a fresh random value satisfies the column's constraints
+without being used for anything on this channel.
+
+**Outbound side**: `addAgentMessage` (the same function both channels'
+replies go through) branches on `conversation.channel`. For `EMAIL` it
+calls the existing `sendEmail()` - category `"transactional"`, since a
+support reply isn't a bulk marketing send: no suppression check, no
+unsubscribe footer, same reasoning as a team invite - with a freshly
+generated `Message-ID` and, when the thread has a prior inbound message,
+its `messageId` as `In-Reply-To`/`References`, so the recipient's mail
+client threads it and *their* next reply can be matched straight back.
+`emailSender.ts`'s `sendEmail()` gained optional `messageId`/`inReplyTo`
+params purely to pass through to nodemailer's `sendMail()` - unused by
+every other existing caller (sequences, the one-off composer, blasts,
+the workflow action).
+
+Reused almost everywhere else: `conversationsRoutes.ts`'s existing
+list/get/messages/reply/status/assign routes and `Conversations.tsx`'s
+list-plus-thread UI work unchanged for both channels; the list view now
+shows a channel badge and, for `EMAIL`, the subject instead of a visitor
+name. One new authenticated route,
+`GET /conversations/inbound-email-address` (gated on `manage_integrations`,
+same capability as the generic incoming-webhooks settings), lazily
+creates the tenant's token (`ensureInboundEmailToken`) and returns the
+full `/api/inbound/email/:token` URL - surfaced behind a "Connect an
+inbox" toggle next to the existing chat-widget embed snippet in
+`Conversations.tsx`, rather than a separate Settings page.
+
+New integration tests (`conversationsService.integration.test.ts`):
+first inbound email creates a new `EMAIL` conversation with the right
+subject/sender; a second inbound email whose `inReplyTo` matches the
+first's `messageId` lands in the same conversation; a reply with no
+threading header at all still lands in the same conversation via the
+normalized-subject-plus-sender fallback (including a same-subject,
+different-casing reply, the case that first caught a real bug in that
+fallback's match - it was doing an exact-string compare); an agent
+reply on an `EMAIL` conversation calls the (mocked) `sendEmail` with the
+right `toAddress`/subject/`inReplyTo` and stores its own generated
+`messageId`; an agent reply on a `CHAT_WIDGET` conversation never calls
+`sendEmail` at all; `ensureInboundEmailToken` is idempotent.
+
 ## Ticket SLA countdown (added 2026-12-07)
 
 The biggest functional gap found in a HubSpot core-CRM-objects audit this

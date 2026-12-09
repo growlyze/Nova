@@ -34,6 +34,7 @@ import { bookingPagesRoutes } from "./modules/meetings/bookingPagesRoutes.js";
 import { publicBookingPageRoutes } from "./modules/meetings/publicBookingPageRoutes.js";
 import { conversationsRoutes } from "./modules/conversations/conversationsRoutes.js";
 import { publicConversationsRoutes } from "./modules/conversations/publicConversationsRoutes.js";
+import { inboundEmailRoutes } from "./modules/conversations/inboundEmailRoutes.js";
 import { VisitorTokenMismatchError } from "./modules/conversations/conversationsService.js";
 import { quotesRoutes } from "./modules/quotes/quotesRoutes.js";
 import { publicQuoteRoutes } from "./modules/quotes/publicQuoteRoutes.js";
@@ -93,6 +94,7 @@ import { socialRoutes } from "./modules/social/socialRoutes.js";
 import { publicSocialCallbackRoutes } from "./modules/social/publicSocialCallbackRoutes.js";
 import { callingRoutes, publicCallingWebhookRoutes } from "./modules/calling/callingRoutes.js";
 import { TwilioNotConnectedError, TwilioNotConfiguredError } from "./modules/calling/callingService.js";
+import { SmtpNotConfiguredError } from "./modules/email/emailSender.js";
 import { smsRoutes, publicSmsWebhookRoutes } from "./modules/sms/smsRoutes.js";
 import { SmsOptedOutError } from "./modules/sms/smsService.js";
 import { slackRoutes } from "./modules/slack/slackRoutes.js";
@@ -188,7 +190,8 @@ export async function buildServer() {
       error instanceof TwilioNotConfiguredError ||
       error instanceof ExternalProviderNotConfiguredError ||
       error instanceof ObjectStorageNotConfiguredError ||
-      error instanceof SlackNotConnectedError
+      error instanceof SlackNotConnectedError ||
+      error instanceof SmtpNotConfiguredError
     ) {
       return reply.code(412).send({ error: error.message });
     }
@@ -369,6 +372,7 @@ export async function buildServer() {
   await app.register(webhookSubscriptionsRoutes);
   await app.register(incomingWebhooksRoutes);
   await app.register(inboundWebhookRoutes);
+  await app.register(inboundEmailRoutes);
   await app.register(assistantRoutes);
   });
 

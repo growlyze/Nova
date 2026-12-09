@@ -562,6 +562,8 @@ export interface ConversationMessageDto {
   senderType: "VISITOR" | "AGENT";
   senderId: string | null;
   body: string;
+  messageId: string | null;
+  inReplyTo: string | null;
   createdAt: string;
 }
 
@@ -570,6 +572,8 @@ export interface ConversationDto {
   visitorName: string | null;
   visitorEmail: string | null;
   status: "OPEN" | "CLOSED";
+  channel: "CHAT_WIDGET" | "EMAIL";
+  subject: string | null;
   assignedToUserId: string | null;
   lastMessageAt: string;
   createdAt: string;
@@ -1184,6 +1188,7 @@ export const api = {
     request<void>(`/booking-pages/${pageId}/timezone`, { method: "PATCH", body: JSON.stringify({ hostTimezone }) }),
   deleteBookingPage: (pageId: string) => request<void>(`/booking-pages/${pageId}`, { method: "DELETE" }),
   listConversations: () => request<ConversationDto[]>("/conversations"),
+  getInboundEmailAddress: () => request<{ url: string }>("/conversations/inbound-email-address"),
   listConversationMessages: (conversationId: string, after?: string) =>
     request<ConversationMessageDto[]>(`/conversations/${conversationId}/messages${after ? `?after=${encodeURIComponent(after)}` : ""}`),
   sendConversationMessage: (conversationId: string, body: string) =>

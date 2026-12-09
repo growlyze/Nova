@@ -1,8 +1,17 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { brand } from "@nova/config";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { addAgentMessage, getConversation, listConversations, listMessages, updateConversation } from "./conversationsService.js";
+import { requireCapability } from "../../lib/roles.js";
+import {
+  addAgentMessage,
+  ensureInboundEmailToken,
+  getConversation,
+  listConversations,
+  listMessages,
+  updateConversation,
+} from "./conversationsService.js";
 
 const MessageBody = z.object({ body: z.string().min(1) });
 const UpdateBody = z.object({
@@ -12,6 +21,17 @@ const UpdateBody = z.object({
 const MessagesQuery = z.object({ after: z.string().datetime().optional() });
 
 export async function conversationsRoutes(app: FastifyInstance) {
+  // "/api" prefix for the same reason as incomingWebhooksRoutes.ts's own
+  // created-webhook URL - both the dev Vite proxy and prod nginx forward
+  // "/api/*" here with the prefix stripped; the bare "/inbound/email/:token"
+  // path is otherwise unreachable from outside the container/dev server.
+  app.get("/conversations/inbound-email-address", async (req) => {
+    const session = requireSession(req);
+    await requireCapability(req, "manage_integrations");
+    const token = await ensureInboundEmailToken(session.tenantId);
+    return { url: `${brand.url}/api/inbound/email/${token}` };
+  });
+
   app.get("/conversations", async (req) => {
     const session = requireSession(req);
     return withTenant(session.tenantId, (db) => listConversations(db, session.tenantId));

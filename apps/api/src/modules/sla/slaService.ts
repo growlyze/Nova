@@ -1,6 +1,7 @@
 import { prisma, withTenant, type TenantDb } from "@nova/db";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { updateRecord } from "../records/recordsService.js";
+import { createNotification } from "../notifications/notificationsService.js";
 import { matchesCondition, type ConditionOperator } from "../../lib/conditionMatching.js";
 
 export async function listSlaRules(db: TenantDb, tenantId: string, objectTypeName: string) {
@@ -129,6 +130,14 @@ export async function processSlaRules(): Promise<void> {
         const candidates = await db.crmRecord.findMany({
           where: { tenantId: tenant.id, objectTypeId: rule.objectTypeId, createdAt: { lt: cutoff } },
         });
+        // Notification center (added 2026-12-10): whoever owns the breaching
+        // record gets told - "owner" here is just the first FieldType.USER
+        // property on this object type, same generic-across-every-type
+        // reasoning the condition/action fields above already use. Looked
+        // up once per rule, not per record, since it never varies within a
+        // rule's own fixed objectTypeId.
+        const ownerPropertyDef = await db.propertyDefinition.findFirst({ where: { objectTypeId: rule.objectTypeId, fieldType: "USER" } });
+        const ruleObjectType = await db.objectTypeDefinition.findUniqueOrThrow({ where: { id: rule.objectTypeId } });
 
         for (const record of candidates) {
           const props = record.properties as Record<string, unknown>;
@@ -149,6 +158,17 @@ export async function processSlaRules(): Promise<void> {
             actorType: "SYSTEM",
             actorId: `sla_rule:${rule.id}`,
           });
+
+          const ownerId = ownerPropertyDef ? (props[ownerPropertyDef.name] as string | undefined) : undefined;
+          if (ownerId) {
+            await createNotification(db, {
+              tenantId: tenant.id,
+              userId: ownerId,
+              type: "sla_breach",
+              message: `SLA breached: "${rule.name}" on ${record.primaryLabel ?? "a record"}`,
+              linkUrl: `/objects/${ruleObjectType.name}/${record.id}`,
+            }).catch(() => {});
+          }
         }
       }
     });

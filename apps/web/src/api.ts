@@ -1002,6 +1002,20 @@ export interface WorkflowDto {
   actions: WorkflowActionDto[];
 }
 
+/** In-app notification center (added 2026-12-10) - see docs/ARCHITECTURE.md
+ * -> "Notification center". `type` is a plain string, same convention as
+ * every other "kind" field in this app (AuditLog.action etc.) - the UI
+ * doesn't branch on it today (every type renders identically), but it's
+ * there for a future per-type icon/filter. */
+export interface NotificationDto {
+  id: string;
+  type: string;
+  message: string;
+  linkUrl: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
 export type WorkflowRunStatus = "SUCCESS" | "PARTIAL_FAILURE" | "SKIPPED" | "FAILED" | "WAITING" | "GOAL_MET";
 export type WorkflowRunStepStatus = "RAN" | "SKIPPED" | "FAILED";
 
@@ -1521,6 +1535,16 @@ export const api = {
     return request<{ runs: WorkflowRunSummaryDto[]; total: number }>(`/workflows/${workflowId}/runs${qs ? `?${qs}` : ""}`);
   },
   getWorkflowRun: (workflowId: string, runId: string) => request<WorkflowRunDetailDto>(`/workflows/${workflowId}/runs/${runId}`),
+  listNotifications: (params?: { unreadOnly?: boolean; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.unreadOnly) query.set("unreadOnly", "true");
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    const qs = query.toString();
+    return request<NotificationDto[]>(`/notifications${qs ? `?${qs}` : ""}`);
+  },
+  getUnreadNotificationCount: () => request<{ count: number }>("/notifications/unread-count"),
+  markNotificationRead: (notificationId: string) => request<void>(`/notifications/${notificationId}/read`, { method: "PATCH" }),
+  markAllNotificationsRead: () => request<void>("/notifications/read-all", { method: "PATCH" }),
   listSequences: () => request<EmailSequenceDto[]>("/sequences"),
   createSequence: (data: { name: string; objectType: string }) =>
     request<EmailSequenceDto>("/sequences", { method: "POST", body: JSON.stringify(data) }),

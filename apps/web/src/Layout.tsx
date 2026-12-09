@@ -3,6 +3,7 @@ import { useSession } from "./session.js";
 import { SideNav } from "./SideNav.js";
 import { AdminMenu } from "./AdminMenu.js";
 import { AccountMenu } from "./AccountMenu.js";
+import { NotificationBell } from "./NotificationBell.js";
 import { AssistantWidget } from "./AssistantWidget.js";
 
 export function Layout() {
@@ -21,6 +22,7 @@ export function Layout() {
               {me.tenantName}
             </Link>
             <div className="app-header-user">
+              <NotificationBell />
               {canSeeAdmin && <AdminMenu />}
               <AccountMenu />
             </div>

@@ -67,7 +67,7 @@ export async function conversationsRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const body = UpdateBody.parse(req.body);
     return withTenant(session.tenantId, (db) =>
-      updateConversation(db, { tenantId: session.tenantId, conversationId: id, ...body }),
+      updateConversation(db, { tenantId: session.tenantId, conversationId: id, ...body, actorId: session.userId }),
     );
   });
 }

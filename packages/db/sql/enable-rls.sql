@@ -30,7 +30,7 @@ BEGIN
       'CustomTable', 'CustomTableRow',
       'TrackingVisitor', 'TrackingEvent', 'LeadFormView',
       'DocumentShare', 'VideoShare', 'SlackIntegration', 'ObjectListPreference',
-      'QuickBooksConnection', 'RecordSidebarPreference'
+      'QuickBooksConnection', 'RecordSidebarPreference', 'Notification'
     ])
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

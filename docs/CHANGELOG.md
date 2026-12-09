@@ -2,6 +2,29 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - In-app notification center (header bell)
+
+No notification layer existed anywhere in the app - record assignments,
+SLA breaches, and conversation assignments all happened silently unless
+someone went looking. Added a new `Notification` model (per-tenant,
+per-user inbox row: type, message, linkUrl, read) and a header bell
+(`NotificationBell.tsx`, next to the account avatar) with an unread-count
+badge polled every 20s, a dropdown of recent notifications, and
+mark-read/mark-all-read. Deliberately generic, not per-object-type:
+`notifyUserPropertyAssignments` (called from both `createRecord` and
+`updateRecord` in `recordsService.ts`) fires for ANY property of
+`FieldType.USER` on ANY object type whose value changes to a new,
+non-self user - so a task assignee, a deal owner, or a ticket owner all
+notify for free, no per-type branching. Also wired into `slaService.ts`'s
+breach poller (notifies the record's owner - its first `USER`-typed
+property) and `conversationsService.ts`'s `updateConversation` (notifies
+the newly-assigned agent). Every notification write is best-effort
+(`.catch(() => {})`) - it can never fail the record/conversation write
+it's riding along with. New table required adding to
+`packages/db/sql/enable-rls.sql`'s RLS policy list (not automatic from
+the migration alone) and regenerating the Prisma client. Does not yet
+cover @mentions inside notes - noted as a follow-up, not built.
+
 ## 2026-12-10 - Workflow branching (multi-path IF/THEN/ELSE)
 
 Workflows could previously only run one straight-line list of actions -

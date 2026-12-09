@@ -3,6 +3,7 @@ import type { TenantDb } from "@nova/db";
 import { prisma, withTenant } from "@nova/db";
 import { brand } from "@nova/config";
 import { sendEmail } from "../email/emailSender.js";
+import { createNotification } from "../notifications/notificationsService.js";
 
 export class VisitorTokenMismatchError extends Error {}
 
@@ -197,16 +198,47 @@ export async function getConversation(db: TenantDb, tenantId: string, conversati
 
 export async function updateConversation(
   db: TenantDb,
-  params: { tenantId: string; conversationId: string; status?: "OPEN" | "CLOSED"; assignedToUserId?: string | null },
+  params: {
+    tenantId: string;
+    conversationId: string;
+    status?: "OPEN" | "CLOSED";
+    assignedToUserId?: string | null;
+    actorId?: string;
+  },
 ) {
-  await requireConversation(db, params.tenantId, params.conversationId);
-  return db.conversation.update({
+  const existing = await requireConversation(db, params.tenantId, params.conversationId);
+  const updated = await db.conversation.update({
     where: { id: params.conversationId },
     data: {
       ...(params.status ? { status: params.status } : {}),
       ...(params.assignedToUserId !== undefined ? { assignedToUserId: params.assignedToUserId } : {}),
     },
   });
+
+  // Notification center (added 2026-12-10): mirrors recordsService.ts's
+  // notifyUserPropertyAssignments, but Conversation isn't a generic
+  // CrmRecord - assignedToUserId is a real column, not a FieldType.USER
+  // property - so this one trigger point gets its own one-line hook
+  // instead of going through that generic helper.
+  if (
+    params.assignedToUserId &&
+    params.assignedToUserId !== existing.assignedToUserId &&
+    params.assignedToUserId !== params.actorId
+  ) {
+    await createNotification(db, {
+      tenantId: params.tenantId,
+      userId: params.assignedToUserId,
+      type: "conversation_assigned",
+      message: `You were assigned a conversation${existing.subject ? `: "${existing.subject}"` : ""}`,
+      // No per-conversation route exists (Conversations.tsx is a single
+      // list+thread view, not deep-linkable by id) - links to the inbox,
+      // same as every other notification type links to where the thing
+      // lives, not a sub-page that doesn't exist.
+      linkUrl: "/conversations",
+    }).catch(() => {});
+  }
+
+  return updated;
 }
 
 /** Called from the public widget's own routes, which have no tenant

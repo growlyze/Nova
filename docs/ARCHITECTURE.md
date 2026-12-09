@@ -4225,6 +4225,80 @@ future enhancements, not required for this to close the actual gap
 (a single level of if/then/else is what HubSpot's own builder is used
 for in the overwhelming majority of real workflows).
 
+## Notification center (added 2026-12-10)
+
+HubSpot's header bell had no equivalent anywhere in this app before this -
+record assignments, SLA breaches, and conversation assignments all
+happened silently. Closed with a new `Notification` model: `tenantId`,
+`userId` (the recipient, real FK to `User` with `onDelete: Cascade`),
+`type` (plain string - same no-enum convention as `AuditLog.action`/
+`WorkflowAction.actionType`, so a future source needs no migration),
+`message`, `linkUrl`, `read`. Purely an inbox row - NOT an email/push
+channel, just what the bell itself shows; nothing here sends anything
+externally.
+
+**Generic trigger, not per-object-type**: `notificationsService.ts`'s
+`notifyUserPropertyAssignments` is the main trigger, called from both
+`createRecord` and `updateRecord` (recordsService.ts) right after the
+write. It scans the object type's `PropertyDefinition[]` for any
+`fieldType === "USER"` whose value in the merged properties differs from
+before AND isn't the acting user themselves (no self-assignment spam),
+and notifies that user - `before: {}` on create, so a USER property set
+at creation time notifies exactly like a later re-assignment would. This
+is deliberately the same "zero per-object-type branching" discipline
+every other generic-property feature in this app already follows (SLA
+rule conditions, lead scoring, rollups): a tenant's task `assigned_to_
+user_id`, a deal's `owner_id`, a custom object's own USER property - all
+notify through this one code path, no special-casing anywhere.
+
+**Two narrower trigger points, each wired at its own source** (not
+through the generic helper, since neither is a `FieldType.USER` property
+on a `CrmRecord`):
+- `slaService.ts`'s `processSlaRules` notifies the breaching record's
+  owner (its object type's first `USER`-typed `PropertyDefinition`,
+  looked up once per rule) when it applies the rule's escalation action.
+- `conversationsService.ts`'s `updateConversation` notifies the newly
+  `assignedToUserId` (a real column on `Conversation`, not a JSON
+  property) when it changes to someone other than the actor making the
+  change.
+
+**Best-effort, never blocking**: every call site wraps its
+`createNotification`/`notifyUserPropertyAssignments` call in
+`.catch(() => {})` - same posture as playbook usage tracking and Slack
+notifications elsewhere. A notification is a side effect of the thing
+that actually matters (the record write, the SLA escalation, the
+conversation assignment); it must never be able to fail that primary
+action.
+
+**Frontend**: `NotificationBell.tsx`, next to `AccountMenu` in
+`Layout.tsx`'s header. No websocket/SSE layer exists in this app (see
+docs/ROADMAP.md), so the unread badge polls `GET
+/notifications/unread-count` every 20s - the same poll-not-push
+mechanism every other "live-ish" feature here uses (Conversations.tsx's
+5s message poll, SlaCountdown's 30s recompute). Opening the dropdown
+lazily fetches the last 25 notifications (`GET /notifications`);
+clicking one marks it read and navigates to its `linkUrl` (always an
+existing route - `/objects/:objectTypeName/:id` for record-backed
+notifications, `/conversations` for conversation ones, since
+Conversations.tsx has no deep-linkable per-thread route today).
+
+**Operational note - new tenant-scoped tables need an extra manual
+step**: `packages/db/sql/enable-rls.sql` is a hand-maintained table list,
+re-run manually after each schema change that adds a tenant-scoped
+table - a Prisma migration alone does NOT enable row-level security on a
+new table. `Notification` was added to that list and the script re-run
+(`npx prisma db execute --file packages/db/sql/enable-rls.sql --url
+$DATABASE_URL`) as part of shipping this feature; skipping that step
+would have left the table readable/writable across tenants by the `nova_
+app` role (grants cover new tables automatically via `ALTER DEFAULT
+PRIVILEGES` in `create-app-role.sql`, but RLS policies do not auto-apply
+to new tables - they're two separate, independently-maintained scripts).
+
+**Scope, deliberately not covered**: @mentions inside note text (would
+need parsing `@Name` out of free text, not just watching a typed
+property) - a reasonable future enhancement, not required to close the
+"silent assignment" gap this change targets.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

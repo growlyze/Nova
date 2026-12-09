@@ -164,6 +164,7 @@ model Tenant {
   trackingVisitors       TrackingVisitor[]
   trackingEvents         TrackingEvent[]
   leadFormViews          LeadFormView[]
+  notifications          Notification[]
 }
 
 /// A tenant-defined, named checklist of capabilities - the customizable
@@ -283,6 +284,7 @@ model User {
   /// callingService.ts's placeCall). Self-service, not an admin-only
   /// field - every rep sets their own, not gated behind manage_team.
   callForwardingNumber String?
+  notifications Notification[]
 
   @@unique([tenantId, email])
 }
@@ -645,6 +647,31 @@ model AuditLog {
 
   @@index([tenantId, createdAt])
   @@index([tenantId, recordId])
+}
+
+/// In-app notification center (added 2026-12-10, see docs/ARCHITECTURE.md ->
+/// "Notification center"). A per-user, per-tenant inbox entry - NOT an
+/// email/push channel, just the header bell's own feed, same "computed
+/// read-only, stored" split other features use (SlaRule's countdown is
+/// derived, but a notification is itself the thing being delivered, so it
+/// has to be a real row to survive the recipient not being online to see
+/// the triggering event happen). `type` is a plain string (same convention
+/// as AuditLog.action/WorkflowAction.actionType - no enum, so a future
+/// notification source needs no migration), `linkUrl` is wherever "view
+/// this" should navigate to (almost always a record page).
+model Notification {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String   // assigned | sla_breach | conversation_assigned
+  message   String
+  linkUrl   String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, userId, read, createdAt])
 }
 
 /// Email sequences - the first "mini-app": usable standalone (any record can

@@ -83,6 +83,7 @@ import { SequenceEnrollmentError } from "./modules/email/sequencesService.js";
 import { dashboardsRoutes } from "./modules/dashboards/dashboardsRoutes.js";
 import { customReportsRoutes } from "./modules/reports/customReportsRoutes.js";
 import { playbooksRoutes } from "./modules/playbooks/playbooksRoutes.js";
+import { notificationsRoutes } from "./modules/notifications/notificationsRoutes.js";
 import { blogRoutes } from "./modules/blog/blogRoutes.js";
 import { publicBlogRoutes } from "./modules/blog/publicBlogRoutes.js";
 import { BlogSlugConflictError, InvalidScheduleError } from "./modules/blog/blogService.js";
@@ -332,6 +333,7 @@ export async function buildServer() {
   await app.register(dashboardsRoutes);
   await app.register(customReportsRoutes);
   await app.register(playbooksRoutes);
+  await app.register(notificationsRoutes);
   await app.register(blogRoutes);
   await app.register(publicBlogRoutes);
   await app.register(pagesRoutes);

@@ -3,6 +3,7 @@ import type { ActorType, PropertyDefinition } from "@prisma/client";
 import { hashPropertyValue } from "../properties/propertiesService.js";
 import { recordAudit } from "../audit/auditService.js";
 import { evaluateTriggers } from "../workflows/workflowEngine.js";
+import { notifyUserPropertyAssignments } from "../notifications/notificationsService.js";
 import { matchesFilter, type FilterConfig } from "../../lib/conditionMatching.js";
 
 export class ValidationError extends Error {}
@@ -160,6 +161,17 @@ export async function createRecord(
     params.triggerChainDepth ?? 0,
   );
 
+  await notifyUserPropertyAssignments(db, {
+    tenantId: params.tenantId,
+    objectTypeId: params.objectTypeId,
+    recordId: record.id,
+    recordLabel: params.primaryLabel ?? null,
+    propertyDefs: defs,
+    before: {},
+    after: params.properties,
+    actorId: params.actorId,
+  }).catch(() => {});
+
   // Re-fetch rather than returning `record`: a triggered workflow with
   // scopeConfig {target: "self"} may have just updated this same row (e.g.
   // update_property), and the in-memory `record` captured above predates
@@ -235,6 +247,17 @@ export async function updateRecord(
     },
     params.triggerChainDepth ?? 0,
   );
+
+  await notifyUserPropertyAssignments(db, {
+    tenantId: params.tenantId,
+    objectTypeId: existing.objectTypeId,
+    recordId: existing.id,
+    recordLabel: existing.primaryLabel,
+    propertyDefs: defs,
+    before: existing.properties as Record<string, unknown>,
+    after: merged,
+    actorId: params.actorId,
+  }).catch(() => {});
 
   // Same reasoning as createRecord: a triggered workflow may have updated
   // this row again after `updated` was captured.

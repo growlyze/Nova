@@ -2208,6 +2208,70 @@ Live-verified: created one scoped to `deal` and one unscoped, confirmed
 `GET /playbooks?objectTypeName=deal` returned exactly the scoped one, and
 that update/delete worked as a normal CRUD round trip.
 
+### Playbooks embedded on records (added 2026-12-10)
+
+The shape above turned out closer to a tagged scripts library than
+HubSpot's actual Playbooks - reachable only from a standalone nav
+destination, reference-only (no fillable fields), no usage tracking.
+Closed each of those, reusing existing machinery rather than building a
+parallel system:
+
+- **Record-embedding**: `PlaybookPanel.tsx`, rendered inside
+  `ObjectWorkspace.tsx`'s `RecordDetail` right after the properties
+  form. Calls the *existing* `GET /playbooks?objectTypeName=<type>`
+  unchanged on the frontend - the behavior change is server-side:
+  `listPlaybooks` now matches a general playbook (`objectTypeName: null`)
+  OR the record's own type, instead of a strict equality filter, so a
+  record sees both its type-specific and general playbooks together, the
+  same mix HubSpot shows. Each playbook is a collapsed `<details>` - no
+  extra JS state needed for expand/collapse, same convention as
+  `RecordDetail`'s own "All properties" disclosure.
+- **Fillable fields that write to the record**: `Playbook.fields` (new
+  `Json`, default `[]`) is an ordered `string[]` of the target object
+  type's property names - not a parallel field-value store. Set via a
+  checkbox list of that type's properties in `Playbooks.tsx`'s create
+  form (only shown once an object type is picked - a general playbook has
+  no implied schema to draw fields from). `PlaybookPanel.tsx` renders
+  those fields as a small form, pre-filled from the open record's current
+  property values, and "Save to record" calls the exact same
+  `PATCH /records/:objectTypeName/:id` every other save in this app uses
+  (`coerceProperties` to get the right JS types) - no new write path.
+- **Usage tracking**: `recordPlaybookUsage` writes a `playbook.used`
+  `AuditLog` entry (`objectType`, `recordId`, `after.playbookId`) the
+  first time a rep expands a given playbook on a given record view
+  (`PlaybookPanel.tsx` guards this with its own `opened` state, so
+  re-rendering the same expanded panel doesn't re-log). This feeds two
+  things for free: the record's own timeline shows a plain "playbook
+  used" line like any other unspecialized audit action (no new
+  `TimelineEntry` kind needed), and `listPlaybooks`'s new `usageCount` per
+  playbook (one `count()` per id scoped by `after: {path: ["playbookId"],
+  equals: id}` - Prisma can't `groupBy` inside a Json column, and a
+  tenant's playbook list is small enough that N cheap counts beats raw
+  SQL) shown on `Playbooks.tsx`'s own list ("used N times").
+- **Shared with no other dependency**: `PropertyInput`/`coerceProperties`/
+  `useUsersIfNeeded` moved out of `ObjectWorkspace.tsx` into a new
+  `propertyFields.tsx` (both files now import from there) rather than
+  having `PlaybookPanel.tsx` and `ObjectWorkspace.tsx` import each other,
+  which would've been a circular import between the two components.
+
+Not attempted: a rich-text editor for `body` (still plain text - a
+script read during a call doesn't need headers/bold/etc. the way a public
+page does) and pipeline-stage-level targeting beyond the existing
+object-type scope (no evidence yet that a tenant needs finer targeting
+than "every deal" vs "every ticket").
+
+Live-verified end-to-end: a deal-scoped playbook with an `amount` field
+and a general playbook both appear on a deal record; expanding the
+deal-scoped one shows its body and a pre-filled Amount input; typing a
+new value and clicking "Save to record" updates the deal's own Amount
+property (visible immediately in the Key properties panel above) and
+adds a "playbook used" line to the record's timeline; the standalone
+Playbooks page shows a "used 1 time" count that increments by exactly one
+per real toggle-open (confirmed by clicking the actual `<summary>`
+element - an earlier check that both set `.open` *and* dispatched a
+synthetic "toggle" event double-counted, which turned out to be the test
+script's own double-firing, not an app bug).
+
 ## Sales documents (tracked sharing)
 
 HubSpot Sales Hub "Documents" (added 2026-12-01) - share a deck/PDF via a

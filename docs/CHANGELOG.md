@@ -2,6 +2,24 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Playbooks embedded on records, with fillable fields and usage tracking
+
+Playbooks (shipped 2026-11-30) was reachable only from a standalone nav
+page and was reference-only text - closer to a tagged scripts library
+than HubSpot's actual in-record guided tool. Now: a new "Playbooks" panel
+on every record detail page (`PlaybookPanel.tsx`) shows every playbook
+relevant to that record (its own object type's playbooks, plus general
+ones); a playbook can define fillable fields (a checkbox-picked subset of
+its target type's properties) that render as a small pre-filled form and
+save straight to the open record through the existing record-update
+endpoint; and every time a rep expands a playbook on a record, it's
+logged (`playbook.used` audit entry) - feeding both that record's own
+timeline and a "used N times" count on the standalone Playbooks page.
+No parallel subsystem: reuses the existing record-update endpoint for
+field saves, the existing audit-log pattern for usage, and a newly
+extracted `propertyFields.tsx` (previously private helpers inside
+`ObjectWorkspace.tsx`) for rendering fields by type.
+
 ## 2026-12-10 - Inbound email threading in Conversations
 
 Conversations (the live-chat inbox) now also handles email: a new

@@ -2,12 +2,20 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { createPlaybook, deletePlaybook, getPlaybook, listPlaybooks, updatePlaybook } from "./playbooksService.js";
+import {
+  createPlaybook,
+  deletePlaybook,
+  getPlaybook,
+  listPlaybooks,
+  recordPlaybookUsage,
+  updatePlaybook,
+} from "./playbooksService.js";
 
 const CreatePlaybookBody = z.object({
   title: z.string().min(1),
   objectTypeName: z.string().optional(),
   body: z.string().min(1),
+  fields: z.array(z.string().min(1)).optional(),
 });
 
 export async function playbooksRoutes(app: FastifyInstance) {
@@ -36,7 +44,12 @@ export async function playbooksRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { playbookId } = req.params as { playbookId: string };
     const body = z
-      .object({ title: z.string().min(1).optional(), objectTypeName: z.string().nullable().optional(), body: z.string().min(1).optional() })
+      .object({
+        title: z.string().min(1).optional(),
+        objectTypeName: z.string().nullable().optional(),
+        body: z.string().min(1).optional(),
+        fields: z.array(z.string().min(1)).optional(),
+      })
       .parse(req.body);
     return withTenant(session.tenantId, (db) => updatePlaybook(db, { tenantId: session.tenantId, playbookId, ...body }));
   });
@@ -46,5 +59,17 @@ export async function playbooksRoutes(app: FastifyInstance) {
     const { playbookId } = req.params as { playbookId: string };
     await withTenant(session.tenantId, (db) => deletePlaybook(db, session.tenantId, playbookId));
     return reply.code(204).send();
+  });
+
+  // Fired once per playbook-expanded-on-a-record (PlaybookPanel.tsx) - see
+  // recordPlaybookUsage's doc comment for what this usage feeds.
+  app.post("/playbooks/:playbookId/use", async (req, reply) => {
+    const session = requireSession(req);
+    const { playbookId } = req.params as { playbookId: string };
+    const { objectType, recordId } = z.object({ objectType: z.string().min(1), recordId: z.string().min(1) }).parse(req.body);
+    await withTenant(session.tenantId, (db) =>
+      recordPlaybookUsage(db, { tenantId: session.tenantId, playbookId, objectType, recordId, actorId: session.userId }),
+    );
+    return reply.code(201).send({ ok: true });
   });
 }

@@ -482,6 +482,8 @@ export interface PlaybookDto {
   title: string;
   objectTypeName: string | null;
   body: string;
+  fields: string[];
+  usageCount: number;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -1143,11 +1145,13 @@ export const api = {
   deleteDashboard: (dashboardId: string) => request<void>(`/dashboards/${dashboardId}`, { method: "DELETE" }),
   listPlaybooks: (objectTypeName?: string) =>
     request<PlaybookDto[]>(`/playbooks${objectTypeName ? `?objectTypeName=${encodeURIComponent(objectTypeName)}` : ""}`),
-  createPlaybook: (data: { title: string; objectTypeName?: string; body: string }) =>
+  createPlaybook: (data: { title: string; objectTypeName?: string; body: string; fields?: string[] }) =>
     request<PlaybookDto>("/playbooks", { method: "POST", body: JSON.stringify(data) }),
-  updatePlaybook: (playbookId: string, data: { title?: string; objectTypeName?: string | null; body?: string }) =>
+  updatePlaybook: (playbookId: string, data: { title?: string; objectTypeName?: string | null; body?: string; fields?: string[] }) =>
     request<PlaybookDto>(`/playbooks/${playbookId}`, { method: "PATCH", body: JSON.stringify(data) }),
   deletePlaybook: (playbookId: string) => request<void>(`/playbooks/${playbookId}`, { method: "DELETE" }),
+  usePlaybook: (playbookId: string, objectType: string, recordId: string) =>
+    request<void>(`/playbooks/${playbookId}/use`, { method: "POST", body: JSON.stringify({ objectType, recordId }) }),
   listSalesDocuments: () => request<SalesDocumentDto[]>("/sales-documents"),
   createSalesDocument: (data: { title: string; fileUrl: string }) =>
     request<SalesDocumentDto>("/sales-documents", { method: "POST", body: JSON.stringify(data) }),

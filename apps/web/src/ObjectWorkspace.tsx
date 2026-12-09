@@ -24,111 +24,10 @@ import { SlaCountdown } from "./SlaCountdown.js";
 import { CampaignAssets } from "./CampaignAssets.js";
 import { CompanyHierarchy } from "./CompanyHierarchy.js";
 import { RecordSidebar } from "./RecordSidebar.js";
+import { PlaybookPanel } from "./PlaybookPanel.js";
+import { coerceProperties, PropertyInput, useUsersIfNeeded } from "./propertyFields.js";
 
 const PAGE_SIZE = 50;
-
-function inputTypeFor(fieldType: string): string {
-  switch (fieldType) {
-    case "NUMBER":
-      return "number";
-    case "DATE":
-      return "date";
-    case "DATETIME":
-      return "datetime-local";
-    case "EMAIL":
-      return "email";
-    case "PHONE":
-      return "tel";
-    case "URL":
-      return "url";
-    default:
-      return "text";
-  }
-}
-
-/** Raw string form values -> the JS types the rest of the app expects (reports/rollups do arithmetic on NUMBER properties, so they can't stay strings). */
-function coerceProperties(properties: PropertyDefinitionDto[], values: Record<string, string>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const p of properties) {
-    const raw = values[p.name];
-    if (raw === undefined || raw === "") continue;
-    if (p.fieldType === "NUMBER") out[p.name] = Number(raw);
-    else if (p.fieldType === "BOOLEAN") out[p.name] = raw === "true";
-    else out[p.name] = raw;
-  }
-  return out;
-}
-
-function PropertyInput({
-  property,
-  value,
-  onChange,
-  users,
-}: {
-  property: PropertyDefinitionDto;
-  value: string;
-  onChange: (value: string) => void;
-  users: UserDto[];
-}) {
-  if (property.fieldType === "ENUM") {
-    const choices = property.options?.choices ?? [];
-    return (
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{property.label}</option>
-        {choices.map((choice) => (
-          <option key={choice} value={choice}>
-            {choice}
-          </option>
-        ))}
-      </select>
-    );
-  }
-  if (property.fieldType === "USER") {
-    return (
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{property.label}</option>
-        {users.map((u) => (
-          <option key={u.id} value={u.id}>
-            {u.name}
-          </option>
-        ))}
-      </select>
-    );
-  }
-  if (property.fieldType === "BOOLEAN") {
-    return (
-      <label className="checkbox-field">
-        <input type="checkbox" checked={value === "true"} onChange={(e) => onChange(e.target.checked ? "true" : "false")} />
-        {property.label}
-      </label>
-    );
-  }
-  return (
-    <input
-      type={inputTypeFor(property.fieldType)}
-      placeholder={property.label}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  );
-}
-
-/** Only fetched when an object type actually has a USER-typed property -
- * every other page shouldn't pay for a /users round trip it'll never use. */
-function useUsersIfNeeded(objectType: ObjectTypeDto): UserDto[] {
-  const [users, setUsers] = useState<UserDto[]>([]);
-  const needsUsers = objectType.properties.some((p) => p.fieldType === "USER");
-
-  useEffect(() => {
-    if (!needsUsers) {
-      setUsers([]);
-      return;
-    }
-    api.listUsers().then(setUsers).catch(() => setUsers([]));
-  }, [needsUsers]);
-
-  return users;
-}
 
 /** Teams are tenant-wide and cheap - fetched once per workspace view
  * regardless of object type, since any object can be team-restricted. The
@@ -971,6 +870,15 @@ function RecordDetail({
               Delete
             </button>
           </form>
+
+          <PlaybookPanel
+            objectType={objectType}
+            record={record}
+            onFieldsSaved={() => {
+              load();
+              setTimelineRefreshKey((k) => k + 1);
+            }}
+          />
 
           <SmsThread
             objectType={objectType.name}

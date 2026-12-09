@@ -1650,6 +1650,14 @@ model Playbook {
   title          String
   objectTypeName String?  // optional: which object type this playbook targets (e.g. "deal"); null = general
   body           String
+  // Fillable fields (added 2026-12-10, see "Playbooks embedded on records"
+  // in docs/ARCHITECTURE.md): ordered string[] of `objectTypeName`'s
+  // property names a rep fills in while working the playbook on a record,
+  // written straight to that record through the existing generic
+  // record-update endpoint - not a separate field-value store. Meaningless
+  // (left empty) when objectTypeName is null - a general playbook has no
+  // implied property schema to draw fields from.
+  fields         Json     @default("[]")
   createdBy      String
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt

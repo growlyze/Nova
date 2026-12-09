@@ -1943,6 +1943,52 @@ button.btn-danger-link:hover:not(:disabled) {
   margin: 0.5rem 0 0;
 }
 
+.playbook-fields-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0.5rem;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+}
+
+.playbook-panel {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+}
+
+.playbook-panel-item {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.playbook-panel-item:first-of-type {
+  border-top: none;
+}
+
+.playbook-panel-item summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.playbook-panel-body {
+  white-space: pre-wrap;
+  font-family: inherit;
+  margin: 0.5rem 0;
+}
+
+.playbook-panel-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--color-border);
+}
+
 .dashboard-tiles {
   display: flex;
   flex-wrap: wrap;

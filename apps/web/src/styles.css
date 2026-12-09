@@ -546,8 +546,15 @@ button:disabled {
 
 .app-shell {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   min-height: 100vh;
+}
+
+.app-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .app-header {
@@ -579,71 +586,78 @@ button:disabled {
   color: var(--color-primary);
 }
 
-/* HubSpot-style top hub-tab nav, replacing the old endless left sidebar -
-   one row of hubs, each opening a dropdown of its own links on click,
-   instead of every feature permanently expanded at once down the page. */
-.hub-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0 1rem;
+/* HubSpot-style left icon rail (SideNav.tsx), replacing the old top
+   hub-tab row - a narrow column of hub icons, each opening a flyout panel
+   of its links to the right on click, instead of a horizontal tab strip
+   with dropdowns opening downward. */
+.side-nav {
+  width: 64px;
+  flex-shrink: 0;
   background: var(--sidebar-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.75rem 0;
 }
 
-.hub-nav-item {
+.side-nav-item {
   position: relative;
 }
 
-.hub-nav-tab {
+.side-nav-icon-link,
+button.side-nav-icon-button {
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: center;
   background: none;
   border: none;
-  border-radius: 0;
-  color: var(--sidebar-text);
-  padding: 0.7rem 0.9rem;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-/* Qualified with the element type (`button.hub-nav-tab:hover`, not just
-   `.hub-nav-tab:hover`) to actually beat the generic `button:hover:not(:disabled)`
-   rule above - `:not()`'s specificity counts its own argument, so that
-   rule is (0,2,1), one higher than a bare class+pseudo selector (0,2,0).
-   Without this, every hub tab solid-oranged on hover instead of the
-   intended dark navy - found live screenshotting the real dropdown open,
-   not in review. */
-button.hub-nav-tab:hover {
-  background: var(--sidebar-hover);
-  border-color: transparent;
-}
-
-.hub-nav-tab.active {
-  color: #fff;
-  font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--color-primary);
-}
-
-.hub-nav-caret {
-  font-size: 0.6rem;
+  border-radius: var(--radius-sm);
   color: var(--sidebar-text-muted);
+  text-decoration: none;
+  cursor: pointer;
+  padding: 0;
 }
 
-.hub-nav-dropdown {
+.side-nav-icon-link:hover,
+button.side-nav-icon-button:hover {
+  background: var(--sidebar-hover);
+  color: var(--sidebar-text);
+}
+
+.side-nav-icon-link.active,
+button.side-nav-icon-button.active {
+  background: var(--sidebar-hover);
+  color: #fff;
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+
+.side-nav-flyout {
   position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 20;
-  min-width: 200px;
+  left: 100%;
+  top: 0;
+  margin-left: 0.4rem;
+  z-index: 30;
+  min-width: 210px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.15));
-  padding: 0.4rem;
+  padding: 0.5rem;
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
+}
+
+.side-nav-flyout-title {
+  font-weight: 600;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-muted);
+  padding: 0.3rem 0.6rem 0.5rem;
 }
 
 .hub-nav-dropdown-link {

@@ -3908,6 +3908,34 @@ and a change-password form (current/new/confirm, client-side confirm-
 match check plus the server's `min(8)` length requirement mirrored in the
 input's `minLength`).
 
+## Left icon-rail nav (added 2026-12-09)
+
+Replaced the top hub-tab row (`HubNav.tsx`, deleted) with a HubSpot-style
+left icon rail (`SideNav.tsx`): a narrow vertical column of hub icons
+(Home, CRM, Marketing, Sales, Service, Automation, Reporting, Tools, and
+Custom objects when any custom object types exist), each opening a flyout
+panel of that hub's links to the right on click. Same data source
+(`navGroups.ts`'s `BASE_GROUPS` - untouched) and the same open/close
+interaction model as the old `HubNav` (one panel open at a time; outside
+click, Escape, or picking a link closes it) - only the layout changed, not
+the nav's data or behavior contract. Icons are small inline SVGs defined
+directly in `SideNav.tsx` (house, person, megaphone, $-in-circle,
+headset, bolt, bar chart, 2x2 grid, cube) rather than an icon library
+dependency - simple enough to hand-write and keeps the bundle free of a
+new package.
+
+`.app-shell` changed from a column (header, then content) to a row: the
+rail on the left, a new `.app-main` column (the existing `.app-header` +
+`.app-content`) on the right. The gear (`AdminMenu` - Settings/Billing)
+and avatar (`AccountMenu` - profile/billing/sign out) dropdowns stay in
+`.app-header`'s top-right, unchanged - the rail is navigation-only,
+matching HubSpot's own split between the left rail and the top-right
+account-level menus. The flyout panel reuses the existing
+`.hub-nav-dropdown-link` link style (kept in `styles.css` under its old
+name since both the rail and `AdminMenu`/`AccountMenu` still reference
+it), just anchored to the right of an icon (`left: 100%`) instead of
+below a tab (`top: 100%`).
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

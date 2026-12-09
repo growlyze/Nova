@@ -2,6 +2,24 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Left icon-rail nav, replacing the top hub-tab row
+
+Nova's main nav was a horizontal row of hub tabs under the header
+(`HubNav.tsx`), each opening a dropdown below it. HubSpot's current nav is
+a narrow left-hand icon rail instead - clicking a hub's icon opens a
+flyout panel of its links to the right. Replaced `HubNav.tsx` with
+`SideNav.tsx`: same hub data (`navGroups.ts`'s `BASE_GROUPS`, unchanged)
+and the same interaction model (one open panel at a time, closes on
+outside click/Escape/navigation), just re-rendered as a vertical icon
+column instead of a horizontal tab strip. Added a small inline SVG icon
+per hub (Home, CRM, Marketing, Sales, Service, Automation, Reporting,
+Tools, Custom objects) rather than pulling in an icon library - no new
+dependency. `.app-shell` is now a row (rail + a `.app-main` column holding
+the existing header/content), not a column with the nav as a second header
+row. The gear (Settings/Billing) and avatar (account) menus stay in the
+top bar, unchanged - the rail is navigation-only, matching HubSpot's own
+split between the rail and the top-right menus.
+
 ## 2026-12-09 - Rich account dropdown + self-service profile/password
 
 HubSpot's header has two distinct menus: a gear icon for Settings/Billing

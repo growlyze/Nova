@@ -1,6 +1,6 @@
 import { Link, Outlet } from "react-router-dom";
 import { useSession } from "./session.js";
-import { HubNav } from "./HubNav.js";
+import { SideNav } from "./SideNav.js";
 import { AdminMenu } from "./AdminMenu.js";
 import { AccountMenu } from "./AccountMenu.js";
 import { AssistantWidget } from "./AssistantWidget.js";
@@ -13,21 +13,23 @@ export function Layout() {
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <div className="app-header-top">
-          <Link to="/" className="app-header-brand">
-            {me.tenantName}
-          </Link>
-          <div className="app-header-user">
-            {canSeeAdmin && <AdminMenu />}
-            <AccountMenu />
+      <SideNav />
+      <div className="app-main">
+        <header className="app-header">
+          <div className="app-header-top">
+            <Link to="/" className="app-header-brand">
+              {me.tenantName}
+            </Link>
+            <div className="app-header-user">
+              {canSeeAdmin && <AdminMenu />}
+              <AccountMenu />
+            </div>
           </div>
-        </div>
-        <HubNav />
-      </header>
-      <main className="app-content">
-        <Outlet />
-      </main>
+        </header>
+        <main className="app-content">
+          <Outlet />
+        </main>
+      </div>
       <AssistantWidget />
     </div>
   );

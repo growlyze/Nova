@@ -3861,6 +3861,15 @@ inline property editing all still work. `IntegrationsSettings.tsx` and
 treatment, as a part 2, so this ships as one coherent, testable unit
 rather than one giant diff across three files.
 
+## Settings visual overhaul, part 2 (added 2026-12-09)
+
+Finishes the pass started above: `IntegrationsSettings.tsx`'s three
+panels (API tokens, outgoing webhooks, incoming webhooks) and
+`ConnectedApps.tsx` now use the same `.settings-section` card +
+`SlideOver` + button-variant primitives as the rest of Settings. No
+backend change; verified via Puppeteer that token create/revoke still
+works end to end (secret-reveal banner, table row, revoke).
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

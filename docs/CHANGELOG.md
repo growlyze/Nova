@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-09 - Settings visual overhaul, part 2 (API & Webhooks, Connected apps)
+
+Same primitives from part 1 (`.settings-section` card, `SlideOver`,
+`.btn-danger-link`/`.btn-secondary`), applied to the two remaining
+Settings destinations. `IntegrationsSettings.tsx`'s three panels
+(private app tokens, outgoing webhooks, incoming webhooks) each became
+a card with "+ Create ..." opening a slide-over instead of an
+always-open inline form; "Revoke"/"Delete" became red text links.
+`ConnectedApps.tsx` (already close to the target look, using an
+existing `.status-pill` system) just got wrapped in the same card and
+"Disconnect" restyled as a danger-link. Completes the Settings visual
+pass - every destination now shares one consistent card/button/
+slide-over language.
+
 ## 2026-12-09 - Settings visual overhaul, part 1 (Users & Teams, Objects & properties)
 
 Settings looked like a working prototype, not HubSpot: every button

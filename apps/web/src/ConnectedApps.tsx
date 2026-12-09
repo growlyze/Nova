@@ -53,13 +53,17 @@ function AppRow({
         <StatusPill status={status} />
         {detail && <span className="nova-hint"> {detail}</span>}
       </td>
-      <td>
+      <td className="settings-table-actions">
         {status === "connected" && onDisconnect && (
-          <button type="button" onClick={onDisconnect} disabled={busy}>
+          <button type="button" className="btn-danger-link" onClick={onDisconnect} disabled={busy}>
             Disconnect
           </button>
         )}
-        {status === "not_connected" && <Link to="/marketplace">Connect</Link>}
+        {status === "not_connected" && (
+          <Link to="/marketplace" className="link-button">
+            Connect
+          </Link>
+        )}
       </td>
     </tr>
   );
@@ -296,9 +300,9 @@ export function ConnectedApps() {
   const { rows: socialRows } = useSocialRows();
 
   return (
-    <div>
+    <div className="settings-section">
       <h3>Connected apps</h3>
-      <p>Everything connected across Nova in one place. To connect something new, visit the <Link to="/marketplace">Marketplace</Link>.</p>
+      <p className="nova-hint">Everything connected across Nova in one place. To connect something new, visit the <Link to="/marketplace">Marketplace</Link>.</p>
       <table>
         <thead>
           <tr>

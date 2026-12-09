@@ -14,14 +14,13 @@ import {
   type WebhookSubscriptionDto,
 } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
+import { SlideOver } from "./SlideOver.js";
 
 export function IntegrationsSettings() {
   return (
     <div>
       <ApiTokensPanel />
-      <hr />
       <OutgoingWebhooksPanel />
-      <hr />
       <IncomingWebhooksPanel />
     </div>
   );
@@ -33,6 +32,7 @@ function ApiTokensPanel() {
   const [scopes, setScopes] = useState<Set<ApiScope>>(new Set());
   const [justCreated, setJustCreated] = useState<CreatedApiTokenDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
 
   async function refresh() {
     try {
@@ -64,6 +64,7 @@ function ApiTokensPanel() {
       setJustCreated(created);
       setName("");
       setScopes(new Set());
+      setShowCreate(false);
       refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create token");
@@ -80,21 +81,14 @@ function ApiTokensPanel() {
   }
 
   return (
-    <div>
-      <h3>Private app tokens</h3>
-      <p>Scoped tokens for connecting Zapier, Make, or a custom script to this account's data.</p>
-      <form className="inline-form" onSubmit={create}>
-        <input placeholder="Token name" value={name} onChange={(e) => setName(e.target.value)} required />
-        {API_SCOPES.map((scope) => (
-          <label key={scope} className="checkbox-field">
-            <input type="checkbox" checked={scopes.has(scope)} onChange={() => toggleScope(scope)} />
-            {scope}
-          </label>
-        ))}
-        <button type="submit" disabled={scopes.size === 0}>
-          Create token
+    <div className="settings-section">
+      <div className="settings-section-header">
+        <h3>Private app tokens</h3>
+        <button type="button" onClick={() => setShowCreate(true)}>
+          + Create token
         </button>
-      </form>
+      </div>
+      <p className="nova-hint">Scoped tokens for connecting Zapier, Make, or a custom script to this account's data.</p>
       {error && <p className="error">{error}</p>}
       {justCreated && (
         <div className="secret-reveal">
@@ -123,9 +117,9 @@ function ApiTokensPanel() {
               <td>{t.scopes.join(", ")}</td>
               <td>{t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : "never"}</td>
               <td>{t.revokedAt ? "revoked" : "active"}</td>
-              <td>
+              <td className="settings-table-actions">
                 {!t.revokedAt && (
-                  <button type="button" onClick={() => revoke(t.id)}>
+                  <button type="button" className="btn-danger-link" onClick={() => revoke(t.id)}>
                     Revoke
                   </button>
                 )}
@@ -139,6 +133,23 @@ function ApiTokensPanel() {
           )}
         </tbody>
       </table>
+
+      {showCreate && (
+        <SlideOver title="New private app token" onClose={() => setShowCreate(false)}>
+          <form className="inline-form" onSubmit={create}>
+            <input placeholder="Token name" value={name} onChange={(e) => setName(e.target.value)} required />
+            {API_SCOPES.map((scope) => (
+              <label key={scope} className="checkbox-field">
+                <input type="checkbox" checked={scopes.has(scope)} onChange={() => toggleScope(scope)} />
+                {scope}
+              </label>
+            ))}
+            <button type="submit" disabled={scopes.size === 0}>
+              Create token
+            </button>
+          </form>
+        </SlideOver>
+      )}
     </div>
   );
 }
@@ -151,6 +162,7 @@ function OutgoingWebhooksPanel() {
   const [error, setError] = useState<string | null>(null);
   const [deliveriesFor, setDeliveriesFor] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<WebhookDeliveryDto[]>([]);
+  const [showCreate, setShowCreate] = useState(false);
 
   async function refresh() {
     try {
@@ -182,6 +194,7 @@ function OutgoingWebhooksPanel() {
       setJustCreated(created);
       setUrl("");
       setEventTypes(new Set());
+      setShowCreate(false);
       refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create webhook subscription");
@@ -205,21 +218,14 @@ function OutgoingWebhooksPanel() {
   }
 
   return (
-    <div>
-      <h3>Outgoing webhooks</h3>
-      <p>Nova POSTs a signed event to your URL when something happens.</p>
-      <form className="inline-form" onSubmit={create}>
-        <input placeholder="https://your-app.example.com/webhook" type="url" value={url} onChange={(e) => setUrl(e.target.value)} required />
-        {WEBHOOK_EVENT_TYPES.map((eventType) => (
-          <label key={eventType} className="checkbox-field">
-            <input type="checkbox" checked={eventTypes.has(eventType)} onChange={() => toggleEvent(eventType)} />
-            {eventType}
-          </label>
-        ))}
-        <button type="submit" disabled={eventTypes.size === 0}>
-          Create subscription
+    <div className="settings-section">
+      <div className="settings-section-header">
+        <h3>Outgoing webhooks</h3>
+        <button type="button" onClick={() => setShowCreate(true)}>
+          + Create subscription
         </button>
-      </form>
+      </div>
+      <p className="nova-hint">Nova POSTs a signed event to your URL when something happens.</p>
       {error && <p className="error">{error}</p>}
       {justCreated && (
         <div className="secret-reveal">
@@ -242,14 +248,14 @@ function OutgoingWebhooksPanel() {
               <td>{s.url}</td>
               <td>{s.eventTypes.join(", ")}</td>
               <td>{s.isActive ? "active" : "paused"}</td>
-              <td>
-                <button type="button" onClick={() => toggleActive(s.id, !s.isActive)}>
+              <td className="settings-table-actions">
+                <button type="button" className="btn-secondary" onClick={() => toggleActive(s.id, !s.isActive)}>
                   {s.isActive ? "Pause" : "Resume"}
                 </button>
-                <button type="button" onClick={() => viewDeliveries(s.id)}>
+                <button type="button" className="btn-secondary" onClick={() => viewDeliveries(s.id)}>
                   Deliveries
                 </button>
-                <button type="button" onClick={() => remove(s.id)}>
+                <button type="button" className="btn-danger-link" onClick={() => remove(s.id)}>
                   Delete
                 </button>
               </td>
@@ -294,6 +300,23 @@ function OutgoingWebhooksPanel() {
           </table>
         </div>
       )}
+
+      {showCreate && (
+        <SlideOver title="New outgoing webhook" onClose={() => setShowCreate(false)}>
+          <form className="inline-form" onSubmit={create}>
+            <input placeholder="https://your-app.example.com/webhook" type="url" value={url} onChange={(e) => setUrl(e.target.value)} required />
+            {WEBHOOK_EVENT_TYPES.map((eventType) => (
+              <label key={eventType} className="checkbox-field">
+                <input type="checkbox" checked={eventTypes.has(eventType)} onChange={() => toggleEvent(eventType)} />
+                {eventType}
+              </label>
+            ))}
+            <button type="submit" disabled={eventTypes.size === 0}>
+              Create subscription
+            </button>
+          </form>
+        </SlideOver>
+      )}
     </div>
   );
 }
@@ -305,6 +328,7 @@ function IncomingWebhooksPanel() {
   const [label, setLabel] = useState("");
   const [justCreated, setJustCreated] = useState<CreatedIncomingWebhookDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
 
   async function refresh() {
     try {
@@ -327,6 +351,7 @@ function IncomingWebhooksPanel() {
       setJustCreated(created);
       setLabel("");
       setObjectTypeName("");
+      setShowCreate(false);
       refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create incoming webhook");
@@ -339,23 +364,14 @@ function IncomingWebhooksPanel() {
   }
 
   return (
-    <div>
-      <h3>Incoming webhooks</h3>
-      <p>A unique URL that creates a record when posted to - no auth header needed, for tools that can only POST to a plain URL.</p>
-      <form className="inline-form" onSubmit={create}>
-        <select value={objectTypeName} onChange={(e) => setObjectTypeName(e.target.value)} required>
-          <option value="">Object type...</option>
-          {objectTypes.map((t) => (
-            <option key={t.id} value={t.name}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-        <input placeholder="Label (e.g. Typeform leads)" value={label} onChange={(e) => setLabel(e.target.value)} required />
-        <button type="submit" disabled={!objectTypeName}>
-          Create endpoint
+    <div className="settings-section">
+      <div className="settings-section-header">
+        <h3>Incoming webhooks</h3>
+        <button type="button" onClick={() => setShowCreate(true)}>
+          + Create endpoint
         </button>
-      </form>
+      </div>
+      <p className="nova-hint">A unique URL that creates a record when posted to - no auth header needed, for tools that can only POST to a plain URL.</p>
       {error && <p className="error">{error}</p>}
       {justCreated && (
         <div className="secret-reveal">
@@ -378,8 +394,8 @@ function IncomingWebhooksPanel() {
               <td>{e.label}</td>
               <td>{e.objectType.label}</td>
               <td>{e.isActive ? "active" : "disabled"}</td>
-              <td>
-                <button type="button" onClick={() => remove(e.id)}>
+              <td className="settings-table-actions">
+                <button type="button" className="btn-danger-link" onClick={() => remove(e.id)}>
                   Delete
                 </button>
               </td>
@@ -392,6 +408,25 @@ function IncomingWebhooksPanel() {
           )}
         </tbody>
       </table>
+
+      {showCreate && (
+        <SlideOver title="New incoming webhook" onClose={() => setShowCreate(false)}>
+          <form className="inline-form" onSubmit={create}>
+            <select value={objectTypeName} onChange={(e) => setObjectTypeName(e.target.value)} required>
+              <option value="">Object type...</option>
+              {objectTypes.map((t) => (
+                <option key={t.id} value={t.name}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            <input placeholder="Label (e.g. Typeform leads)" value={label} onChange={(e) => setLabel(e.target.value)} required />
+            <button type="submit" disabled={!objectTypeName}>
+              Create endpoint
+            </button>
+          </form>
+        </SlideOver>
+      )}
     </div>
   );
 }

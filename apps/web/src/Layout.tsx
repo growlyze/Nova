@@ -4,6 +4,7 @@ import { SideNav } from "./SideNav.js";
 import { AdminMenu } from "./AdminMenu.js";
 import { AccountMenu } from "./AccountMenu.js";
 import { NotificationBell } from "./NotificationBell.js";
+import { GlobalSearch } from "./GlobalSearch.js";
 import { AssistantWidget } from "./AssistantWidget.js";
 
 export function Layout() {
@@ -21,6 +22,7 @@ export function Layout() {
             <Link to="/" className="app-header-brand">
               {me.tenantName}
             </Link>
+            <GlobalSearch />
             <div className="app-header-user">
               <NotificationBell />
               {canSeeAdmin && <AdminMenu />}

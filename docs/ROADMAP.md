@@ -501,6 +501,21 @@ part of that explicit list.
   deliberately wrong client-sent price being silently overridden by the
   resolved price book price. See `docs/ARCHITECTURE.md` -> "Price books"
   and `docs/CHANGELOG.md` 2026-12-10.
+- **Global header search bar** (2026-12-10) - third item off the same
+  HubSpot-parity audit pass. A `/search?q=` endpoint fans one query out
+  across every core object type at once, grouped by type - not built on
+  the existing per-object-type `search` param, which matches
+  `CrmRecord.primaryLabel`, a column the UI never actually populates (so
+  in practice it matched almost nothing). Searches each type's real
+  display property inside `properties` instead, bounded to each type's
+  200 most recent records rather than an unbounded scan - a real
+  full-text/trigram index is the natural follow-up if a tenant's
+  per-type record count ever grows past where that bound stops being
+  representative, not yet needed at this app's current scale. 7 new
+  integration tests
+  (including team-based visibility still being respected), live-verified
+  via curl and a Puppeteer UI pass. See `docs/ARCHITECTURE.md` -> "Global
+  search" and `docs/CHANGELOG.md` 2026-12-10.
 
 ## Next (in rough priority order)
 

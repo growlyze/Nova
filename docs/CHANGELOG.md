@@ -2,6 +2,26 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Global header search bar
+
+Third item off the HubSpot-parity audit pass. A header search box
+(next to the tenant name, HubSpot's own top-nav search) that fans one
+query out across every core object type - contacts, companies, deals,
+tickets, meetings, campaigns, tasks, products, price books, quotes -
+grouped by type in a dropdown, click a result to jump straight to its
+record. New `/search?q=` endpoint, debounced 300ms client-side (same as
+the existing record-association picker's own type-ahead). Deliberately
+NOT built on the existing per-object-type `search` param (that one
+matches `CrmRecord.primaryLabel`, which the UI never actually sets, so
+in practice it matches almost nothing) - this searches each type's real
+display property/properties inside `properties` instead, bounded to
+each type's 200 most recent records rather than an unbounded table
+scan. Excludes line-item/child object types the same way HubSpot's own
+global search does. 7 new integration tests, including one confirming
+team-based record visibility is still respected (a restricted record
+never surfaces to a viewer outside its team). Live-verified via curl
+and a Puppeteer UI pass.
+
 ## 2026-12-10 - Price books for Quotes/CPQ
 
 Second item off a fresh HubSpot-parity audit pass - the first,

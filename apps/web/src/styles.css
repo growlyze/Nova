@@ -586,6 +586,69 @@ button:disabled {
   color: var(--color-primary);
 }
 
+.global-search {
+  position: relative;
+  flex: 1;
+  max-width: 480px;
+  margin: 0 1.5rem;
+}
+
+.global-search-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.global-search-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 0.3rem;
+  z-index: 20;
+  max-height: 420px;
+  overflow-y: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.15));
+  padding: 0.4rem;
+}
+
+.global-search-group {
+  padding: 0.3rem 0.1rem;
+}
+
+.global-search-group-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  padding: 0.2rem 0.5rem;
+}
+
+.global-search-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.global-search-item {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+}
+
+.global-search-item:hover {
+  background: var(--color-surface-muted);
+}
+
 /* HubSpot-style left icon rail (SideNav.tsx), replacing the old top
    hub-tab row - a narrow column of hub icons, each opening a flyout panel
    of its links to the right on click, instead of a horizontal tab strip

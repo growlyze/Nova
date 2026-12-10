@@ -958,6 +958,37 @@ manual, non-catalog line item (no `productId`) still uses the typed-in
 `unitPrice` exactly as before - this only applies once a real catalog
 product is behind the line item.
 
+## Global search (added 2026-12-10)
+
+`modules/search/` - the header search bar (HubSpot's top-nav search),
+fanning one query out across every core object type at once, grouped by
+type. Deliberately NOT built on `recordsService.ts`'s `listRecords`
+`search` param (a DB-level `CrmRecord.primaryLabel` contains-match added
+2026-12-09 for the record-association type-ahead picker): `primaryLabel`
+is effectively always null in practice - every create path in the app
+(`ObjectWorkspace.tsx`'s generic create form, Quotes, Price books, ...)
+omits it, relying instead on a type-specific property inside `properties`
+(`name`, `subject`, `first_name`/`last_name`, ...) for display. A global
+search needs its own per-object-type map of which `properties` keys to
+search/display (`DISPLAY_PROPERTIES` in `searchService.ts`) rather than
+trusting a column the UI never actually populates.
+
+Deliberately excludes "child"/join object types a user wouldn't search
+for directly by name - `quote_line_item`, `price_book_entry`,
+`ticket_reply`, `canned_reply`, `page_theme` - the same object types
+HubSpot's own global search omits.
+
+**Bounded, not exhaustive.** Each object type's candidate pool is its
+most recent 200 records, filtered in application code - the same
+fetch-then-filter convention `listRecords`' ad hoc filter path already
+uses for anything inside the `properties` JSON blob, rather than a
+separate DB-level JSON-path query per (type, property) combination. A
+match older than that recency window won't surface. Accepted tradeoff
+for this app's scale; flagged in `docs/ROADMAP.md` as a deeper indexing
+problem (e.g. a trigram or full-text index over a materialized search
+column) if a tenant's per-type record count ever grows past where this
+stops being representative.
+
 ## Deal forecasting
 
 `getForecastReport` (`pipelinesService.ts`, next to `getPipelineReport`) -

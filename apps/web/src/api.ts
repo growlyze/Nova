@@ -1234,6 +1234,10 @@ export const api = {
   removePriceBookEntry: (priceBookId: string, entryId: string) =>
     request<void>(`/price-books/${priceBookId}/entries/${entryId}`, { method: "DELETE" }),
   setDefaultPriceBook: (priceBookId: string) => request<void>(`/price-books/${priceBookId}/set-default`, { method: "POST" }),
+  globalSearch: (q: string) =>
+    request<{ objectType: string; objectLabel: string; records: { id: string; label: string }[] }[]>(
+      `/search?q=${encodeURIComponent(q)}`,
+    ),
   listScoringRules: (objectType: string) => request<ScoringRuleDto[]>(`/object-types/${objectType}/scoring-rules`),
   createScoringRule: (objectType: string, data: { propertyName: string; operator: ListOperator; value?: string; points: number }) =>
     request<ScoringRuleDto>(`/object-types/${objectType}/scoring-rules`, { method: "POST", body: JSON.stringify(data) }),

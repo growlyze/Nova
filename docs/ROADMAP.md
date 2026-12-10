@@ -545,6 +545,16 @@ part of that explicit list.
   deal-ownership/reassignment concept (a separate, bigger feature). 4 new
   integration tests, live-verified via curl and a Puppeteer UI pass. See
   `docs/ARCHITECTURE.md` -> "Goals" and `docs/CHANGELOG.md` 2026-12-10.
+- **List-page layout, saved views, workflow creation page** (2026-12-10) -
+  direct production feedback (a real screenshot, not the audit pass):
+  table/kanban pages now use the available screen width instead of a
+  narrow centered column with a big empty gutter; saved views gained an
+  explicit "+ New view" creation panel instead of requiring a filter
+  first plus a native `window.prompt()`; workflow creation moved to its
+  own page (`/automation/workflows/new`) instead of an inline wizard
+  above the list table. Verified via a Puppeteer UI pass. See
+  `docs/ARCHITECTURE.md` -> "List-page layout, saved views, workflow
+  creation" and `docs/CHANGELOG.md` 2026-12-10.
 
 ## Next (in rough priority order)
 

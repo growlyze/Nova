@@ -200,27 +200,25 @@ function ColumnEditor({
   );
 }
 
-function FilterBar({
+/** The property/operator/value rows shared by FilterBar (ad hoc "All <type>"
+ * filtering) and ViewEditor (building a saved view's filter) - pulled out
+ * once ViewEditor became a second real caller, same "extract on the second
+ * use" convention as lib/conditionMatching.ts's matchesCondition. */
+function ConditionRows({
   properties,
   conditions,
   onChange,
-  onSaveView,
-  onClear,
 }: {
   properties: PropertyDefinitionDto[];
   conditions: ListFilterCondition[];
   onChange: (next: ListFilterCondition[]) => void;
-  onSaveView: () => void;
-  onClear: () => void;
 }) {
   function update(index: number, patch: Partial<ListFilterCondition>) {
     onChange(conditions.map((c, i) => (i === index ? { ...c, ...patch } : c)));
   }
 
-  const hasActiveCondition = conditions.some((c) => c.property);
-
   return (
-    <div className="filter-bar">
+    <>
       {conditions.map((c, i) => (
         <span key={i} className="kv-row">
           <select value={c.property} onChange={(e) => update(i, { property: e.target.value })}>
@@ -251,6 +249,28 @@ function FilterBar({
       <button type="button" onClick={() => onChange([...conditions, { property: "", operator: "equals", value: "" }])}>
         + Filter
       </button>
+    </>
+  );
+}
+
+function FilterBar({
+  properties,
+  conditions,
+  onChange,
+  onSaveView,
+  onClear,
+}: {
+  properties: PropertyDefinitionDto[];
+  conditions: ListFilterCondition[];
+  onChange: (next: ListFilterCondition[]) => void;
+  onSaveView: () => void;
+  onClear: () => void;
+}) {
+  const hasActiveCondition = conditions.some((c) => c.property);
+
+  return (
+    <div className="filter-bar">
+      <ConditionRows properties={properties} conditions={conditions} onChange={onChange} />
       {hasActiveCondition && (
         <>
           <button type="button" onClick={onSaveView}>
@@ -261,6 +281,71 @@ function FilterBar({
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+/** Explicit, dedicated "create a saved view" panel (added 2026-12-10,
+ * production feedback) - replaces the old flow where the only way to save
+ * a view was to first build an ad hoc filter, then answer a native
+ * window.prompt() for its name. This lets a user name a view and pick its
+ * columns up front, with an optional filter (an empty condition list means
+ * "every record" - matchesFilter's own vacuous-true case, so a view can be
+ * just a different column set with zero filtering, which the old flow
+ * couldn't express at all without at least one fake-harmless condition). */
+function ViewEditor({
+  properties,
+  name,
+  onNameChange,
+  columns,
+  onColumnsChange,
+  conditions,
+  onConditionsChange,
+  onCreate,
+  onClose,
+}: {
+  properties: PropertyDefinitionDto[];
+  name: string;
+  onNameChange: (value: string) => void;
+  columns: string[];
+  onColumnsChange: (next: string[]) => void;
+  conditions: ListFilterCondition[];
+  onConditionsChange: (next: ListFilterCondition[]) => void;
+  onCreate: () => void;
+  onClose: () => void;
+}) {
+  function toggleColumn(propertyName: string, checked: boolean) {
+    if (checked) onColumnsChange([...columns, propertyName]);
+    else onColumnsChange(columns.filter((c) => c !== propertyName));
+  }
+
+  return (
+    <div className="view-editor">
+      <strong>New view</strong>
+      <input autoFocus placeholder='View name (e.g. "Unqualified leads")' value={name} onChange={(e) => onNameChange(e.target.value)} />
+      <p className="view-editor-section-label">Columns</p>
+      <ul className="column-editor-list">
+        {properties.map((p) => (
+          <li key={p.id} className="column-editor-row">
+            <label>
+              <input type="checkbox" checked={columns.includes(p.name)} onChange={(e) => toggleColumn(p.name, e.target.checked)} />
+              {p.label}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <p className="view-editor-section-label">Filter (optional - leave blank to include every record)</p>
+      <div className="filter-bar">
+        <ConditionRows properties={properties} conditions={conditions} onChange={onConditionsChange} />
+      </div>
+      <div className="column-editor-actions">
+        <button type="button" disabled={!name.trim()} onClick={onCreate}>
+          Create view
+        </button>
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }
@@ -282,6 +367,12 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
   const [importing, setImporting] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState<string[]>(objectType.properties.map((p) => p.name));
   const [columnEditorOpen, setColumnEditorOpen] = useState(false);
+  const [viewEditorOpen, setViewEditorOpen] = useState(false);
+  const [viewEditorName, setViewEditorName] = useState("");
+  const [viewEditorColumns, setViewEditorColumns] = useState<string[]>([]);
+  const [viewEditorConditions, setViewEditorConditions] = useState<ListFilterCondition[]>([
+    { property: "", operator: "equals", value: "" },
+  ]);
 
   async function refreshViews() {
     try {
@@ -384,21 +475,30 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
     persistColumns(null);
   }
 
-  async function saveView() {
-    const filter = activeFilterConfig(conditions);
-    if (!filter) return;
-    const name = window.prompt("Name this view (e.g. \"Unqualified leads\")");
-    if (!name) return;
+/** Opens the dedicated ViewEditor panel instead of an ad hoc window.prompt()
+   - blank for "+ New view", pre-filled with the current ad hoc filter/
+   columns when opened via FilterBar's "Save as view" shortcut. */
+  function openViewEditor(prefill?: { conditions: ListFilterCondition[]; columns: string[] }) {
+    setViewEditorName("");
+    setViewEditorColumns(prefill?.columns ?? objectType.properties.map((p) => p.name));
+    setViewEditorConditions(prefill?.conditions ?? [{ property: "", operator: "equals", value: "" }]);
+    setViewEditorOpen(true);
+  }
+
+  async function createViewFromEditor() {
+    if (!viewEditorName.trim()) return;
+    const filter = activeFilterConfig(viewEditorConditions) ?? { match: "all" as const, conditions: [] };
     try {
       const created = await api.createList({
         objectTypeName: objectType.name,
-        name,
+        name: viewEditorName.trim(),
         type: "DYNAMIC",
         filterConfig: filter,
-        columns: visibleColumns,
+        columns: viewEditorColumns,
       });
       await refreshViews();
       setActiveViewId(created.id);
+      setViewEditorOpen(false);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save view");
@@ -507,6 +607,9 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
             </button>
           </span>
         ))}
+        <button type="button" className="edit-columns-button" onClick={() => openViewEditor()}>
+          + New view
+        </button>
         <button type="button" className="edit-columns-button" onClick={() => setColumnEditorOpen((prev) => !prev)}>
           Edit columns
         </button>
@@ -521,12 +624,25 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
           onClose={() => setColumnEditorOpen(false)}
         />
       )}
+      {viewEditorOpen && (
+        <ViewEditor
+          properties={objectType.properties}
+          name={viewEditorName}
+          onNameChange={setViewEditorName}
+          columns={viewEditorColumns}
+          onColumnsChange={setViewEditorColumns}
+          conditions={viewEditorConditions}
+          onConditionsChange={setViewEditorConditions}
+          onCreate={createViewFromEditor}
+          onClose={() => setViewEditorOpen(false)}
+        />
+      )}
       {activeViewId === null && (
         <FilterBar
           properties={objectType.properties}
           conditions={conditions}
           onChange={(next) => setConditions(next)}
-          onSaveView={saveView}
+          onSaveView={() => openViewEditor({ conditions, columns: visibleColumns })}
           onClear={clearFilter}
         />
       )}

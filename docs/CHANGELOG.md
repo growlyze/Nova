@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - List-page layout, saved views, workflow creation page
+
+Direct production feedback, not from the audit pass. Three fixes: (1)
+table/kanban pages (Contacts, Deals, Quotes, ...) now use the available
+screen width instead of sitting in a narrow centered column with a big
+empty gutter on wide screens; (2) saved views on object list pages gained
+an explicit "+ New view" creation panel (name + column picker + optional
+filter) replacing the old flow that required building a filter first and
+then answering a native browser prompt to name it; (3) creating a workflow
+moved off the list page into its own dedicated page
+(`/automation/workflows/new`), matching how editing a workflow's steps
+already has its own full page. Verified via a Puppeteer UI pass (measured
+widths, full view-creation + workflow-creation flows, zero console errors).
+
 ## 2026-12-10 - Goals (KPI/quota tracking)
 
 Next item off the HubSpot-parity audit pass, picked by an explicit

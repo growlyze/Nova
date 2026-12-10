@@ -1,0 +1,188 @@
+import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "./api.js";
+import { useObjectTypes } from "./objectTypesContext.js";
+
+const TRIGGER_EVENTS = ["record_created", "property_changed", "association_created"] as const;
+type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
+
+const TRIGGER_EVENT_LABELS: Record<TriggerEvent, string> = {
+  record_created: "Record is created",
+  property_changed: "Property changes",
+  association_created: "Association is created",
+};
+
+const TRIGGER_EVENT_META: Record<TriggerEvent, { icon: string; description: string }> = {
+  record_created: { icon: "\u{2795}", description: "Fires once, right when a new record of this type is created." },
+  property_changed: {
+    icon: "\u{270F}\u{FE0F}",
+    description: "Fires whenever a property on this record type is updated - optionally only one specific property.",
+  },
+  association_created: { icon: "\u{1F517}", description: "Fires when this record type gets linked to another record." },
+};
+
+/**
+ * Creating a NEW workflow - its own 3-step wizard (name, then trigger, then
+ * a review/create step). Moved to its own full page/route
+ * (automation/workflows/new, added 2026-12-10, production feedback) rather
+ * than rendered inline above the workflow list table (the earlier shape) -
+ * the same reasoning that already moved the step-by-step builder itself
+ * (WorkflowBuilder.tsx) to its own page: a multi-step flow needs more room
+ * than squeezing it above a list, and feels more like a deliberate "new
+ * thing" action instead of an expanding accordion on the list page.
+ */
+export function NewWorkflow() {
+  const { objectTypes } = useObjectTypes();
+  const navigate = useNavigate();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [name, setName] = useState("");
+  const [triggerEvent, setTriggerEvent] = useState<TriggerEvent | null>(null);
+  const [objectType, setObjectType] = useState("");
+  const [propertyName, setPropertyName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const objectTypeDef = objectTypes.find((t) => t.name === objectType);
+
+  async function createWorkflow(e: FormEvent) {
+    e.preventDefault();
+    if (!triggerEvent) return;
+    setError(null);
+    setCreating(true);
+    try {
+      const triggerConfig = triggerEvent === "property_changed" && propertyName ? { propertyName } : undefined;
+      const created = await api.createWorkflow({
+        name: name.trim(),
+        triggerObjectType: objectType,
+        triggerEvent,
+        triggerConfig,
+      });
+      navigate(`/automation/workflows/${created.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create workflow");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return (
+    <section>
+      <h2>Create workflow</h2>
+
+      {step === 1 && (
+        <div className="workflow-node workflow-editor-panel">
+          <span className="workflow-wizard-step">Step 1 of 3: Name</span>
+          <strong>Name this workflow</strong>
+          <input
+            autoFocus
+            placeholder="e.g. Welcome new leads"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && name.trim() && setStep(2)}
+          />
+          <div className="inline-form">
+            <button type="button" disabled={!name.trim()} onClick={() => setStep(2)}>
+              Next
+            </button>
+            <button type="button" onClick={() => navigate("/automation/workflows")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="workflow-node workflow-editor-panel">
+          <span className="workflow-wizard-step">Step 2 of 3: Trigger</span>
+          <strong>When should &quot;{name}&quot; run?</strong>
+          <div className="workflow-action-picker">
+            {TRIGGER_EVENTS.map((ev) => (
+              <button
+                type="button"
+                key={ev}
+                className={`workflow-action-tile${triggerEvent === ev ? " workflow-action-tile-selected" : ""}`}
+                onClick={() => setTriggerEvent(ev)}
+              >
+                <span className="workflow-node-icon" aria-hidden="true">
+                  {TRIGGER_EVENT_META[ev].icon}
+                </span>
+                <strong>{TRIGGER_EVENT_LABELS[ev]}</strong>
+                <span>{TRIGGER_EVENT_META[ev].description}</span>
+              </button>
+            ))}
+          </div>
+
+          {triggerEvent && (
+            <>
+              <select
+                value={objectType}
+                onChange={(e) => {
+                  setObjectType(e.target.value);
+                  setPropertyName("");
+                }}
+              >
+                <option value="">Trigger object...</option>
+                {objectTypes.map((t) => (
+                  <option key={t.id} value={t.name}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+
+              {triggerEvent === "property_changed" && objectTypeDef && (
+                <select value={propertyName} onChange={(e) => setPropertyName(e.target.value)}>
+                  <option value="">Any property</option>
+                  {objectTypeDef.properties.map((p) => (
+                    <option key={p.id} value={p.name}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </>
+          )}
+
+          <div className="inline-form">
+            <button type="button" onClick={() => setStep(1)}>
+              Back
+            </button>
+            <button type="button" disabled={!triggerEvent || !objectType} onClick={() => setStep(3)}>
+              Next
+            </button>
+            <button type="button" onClick={() => navigate("/automation/workflows")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 3 && triggerEvent && (
+        <form className="workflow-node workflow-editor-panel" onSubmit={createWorkflow}>
+          <span className="workflow-wizard-step">Step 3 of 3: Review</span>
+          <strong>Ready to create</strong>
+          <p>
+            New workflow &quot;{name}&quot; - triggers when {TRIGGER_EVENT_LABELS[triggerEvent].toLowerCase()} on a{" "}
+            {objectTypeDef?.label ?? objectType}
+            {triggerEvent === "property_changed" && propertyName
+              ? ` (specifically "${objectTypeDef?.properties.find((p) => p.name === propertyName)?.label ?? propertyName}")`
+              : ""}
+            . You&apos;ll add its steps next.
+          </p>
+          <div className="inline-form">
+            <button type="button" onClick={() => setStep(2)}>
+              Back
+            </button>
+            <button type="submit" disabled={creating}>
+              {creating ? "Creating..." : "Create workflow"}
+            </button>
+            <button type="button" onClick={() => navigate("/automation/workflows")}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {error && <p className="error">{error}</p>}
+    </section>
+  );
+}

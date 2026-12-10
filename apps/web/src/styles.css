@@ -1004,6 +1004,23 @@ button.side-nav-icon-button.active {
   max-width: 1500px;
 }
 
+/* List/table pages (Contacts, Deals, Quotes, Goals, ...) should use the
+   available width like HubSpot's own list views do, instead of sitting in
+   a narrow centered column with a large empty gutter beside it on wide
+   screens - feedback from a production screenshot (2026-12-10). The
+   narrower 1100px default stays for everything else (reports, settings
+   forms, prose-heavy pages), where a wide single column would hurt
+   readability rather than help it. */
+.app-content:has(table) {
+  max-width: 1700px;
+}
+
+/* Kanban-style pipeline board has the exact same "narrow column, wasted
+   gutter" problem as a table, and the same fix applies. */
+.app-content:has(.pipeline-board) {
+  max-width: 1700px;
+}
+
 .app-content section {
   background: var(--color-surface);
   border-radius: var(--radius-md);
@@ -1747,6 +1764,24 @@ button.side-nav-icon-button.active {
   display: flex;
   gap: 0.5rem;
   margin-top: 0.4rem;
+}
+
+.view-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+  background: var(--color-surface);
+  max-width: 480px;
+}
+
+.view-editor-section-label {
+  margin: 0.4rem 0 0;
+  font-weight: 600;
+  color: var(--color-text-muted);
 }
 
 .sortable-header {

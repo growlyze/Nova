@@ -1096,6 +1096,44 @@ Documented here as a deliberate scope boundary: a reassigned deal's
 quota credit still reflects who originally created it, not whoever
 currently "owns" it.
 
+## List-page layout, saved views, workflow creation (production feedback, 2026-12-10)
+
+Three UX fixes made directly from a production screenshot review, not the
+HubSpot-parity audit list:
+
+- **List/kanban pages now use the available screen width.** `.app-content`
+  defaulted to a 1100px max-width everywhere (reports, settings, record
+  detail, list pages alike), which left a large empty gutter on a wide
+  screen for any page that's mostly a table or a kanban board - a
+  production screenshot of the Contacts list showed this plainly. Added
+  `.app-content:has(table)` and `.app-content:has(.pipeline-board)`
+  overrides (1700px), same `:has()` targeting convention the record-detail
+  page's own width override already used. Deliberately scoped to
+  table/kanban pages only - prose-heavy pages (reports, settings forms)
+  keep the narrower, more readable 1100px default.
+- **Saved views gained an explicit creation panel.** Object list pages
+  (`ObjectWorkspace.tsx`) already had saved "views" (named, filtered,
+  column-customized lists, backed by the existing generic `List` model) -
+  but the only way to create one was to build an ad hoc filter first,
+  then answer a native `window.prompt()` for its name. A new
+  `ViewEditor` panel (name input, a column checklist, and an optional
+  filter section with explanatory "leave blank to include every record"
+  text) replaces that: a "+ New view" button opens it blank, and
+  FilterBar's "Save as view" opens the same panel pre-filled with the
+  current ad hoc filter/columns instead of the old prompt. An empty
+  filter (`{match:"all", conditions:[]}`) is a real, valid view - the
+  existing `matchesFilter`'s own vacuous-true case for zero conditions -
+  so a view can be "just these columns, every record", which the old
+  flow couldn't express without a throwaway always-true condition.
+- **Workflow creation moved to its own page.** The 3-step creation wizard
+  (name -> trigger -> review) used to render inline above the workflow
+  list table, the same place the step-by-step builder itself used to live
+  before it got its own page. New `NewWorkflow.tsx` at
+  `/automation/workflows/new` now owns that wizard exclusively;
+  `Workflows.tsx` is back to just a "+ Create workflow" button (now a
+  plain navigation) plus the list table - matching how the step-editor
+  already has its own full page rather than being squeezed into the list.
+
 ## Deal forecasting
 
 `getForecastReport` (`pipelinesService.ts`, next to `getPipelineReport`) -

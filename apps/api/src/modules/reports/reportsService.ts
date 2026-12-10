@@ -215,6 +215,63 @@ export async function getMultiTouchAttribution(
     .sort((a, b) => b.totalValue - a.totalValue);
 }
 
+/**
+ * Deal splits (dealSplitsService.ts) credited by rep - sums each
+ * `deal_split.amount` grouped by its `rep_user_id`, converted through the
+ * owning deal's own `currency` property (a split has no currency of its
+ * own - it's always already denominated in its deal's currency, see
+ * dealSplitsService.ts). Same live-computed, grouped-in-JS posture as
+ * getCampaignAttribution/getMultiTouchAttribution above.
+ */
+export async function getDealSplitAttribution(db: TenantDb, tenantId: string, viewer: RecordViewer) {
+  const [dealType, splitType] = await Promise.all([
+    getObjectTypeByName(db, tenantId, "deal"),
+    getObjectTypeByName(db, tenantId, "deal_split"),
+  ]);
+  const visibilityWhere = visibilityWhereFor(viewer);
+  const currencies = await listCurrencies(db, tenantId);
+
+  const associations = await db.association.findMany({
+    where: {
+      tenantId,
+      label: "split_of",
+      OR: [
+        { fromRecord: { objectTypeId: splitType.id }, toRecord: { objectTypeId: dealType.id, ...visibilityWhere } },
+        { toRecord: { objectTypeId: splitType.id }, fromRecord: { objectTypeId: dealType.id, ...visibilityWhere } },
+      ],
+    },
+    include: { fromRecord: true, toRecord: true },
+  });
+
+  const credit = new Map<string, { totalValue: number; dealCount: number }>();
+  for (const assoc of associations) {
+    const isFromSplit = assoc.fromRecord.objectTypeId === splitType.id;
+    const split = isFromSplit ? assoc.fromRecord : assoc.toRecord;
+    const deal = isFromSplit ? assoc.toRecord : assoc.fromRecord;
+    const splitProps = split.properties as Record<string, unknown>;
+    const dealProps = deal.properties as Record<string, unknown>;
+
+    const repUserId = splitProps.rep_user_id;
+    if (typeof repUserId !== "string" || !repUserId) continue;
+    const amount = Number(splitProps.amount);
+    if (!Number.isFinite(amount)) continue;
+
+    const converted = convertToBase(currencies, amount, dealProps.currency as string | undefined);
+    const bucket = credit.get(repUserId) ?? { totalValue: 0, dealCount: 0 };
+    bucket.totalValue += converted;
+    bucket.dealCount += 1;
+    credit.set(repUserId, bucket);
+  }
+
+  const repIds = Array.from(credit.keys());
+  const users = repIds.length > 0 ? await db.user.findMany({ where: { id: { in: repIds } }, select: { id: true, name: true } }) : [];
+  const nameById = new Map(users.map((u) => [u.id, u.name]));
+
+  return Array.from(credit.entries())
+    .map(([repUserId, stats]) => ({ repUserId, repName: nameById.get(repUserId) ?? repUserId, ...stats }))
+    .sort((a, b) => b.totalValue - a.totalValue);
+}
+
 const WEEK_MS = 7 * 24 * 3600_000;
 const TWELVE_WEEKS_MS = 12 * WEEK_MS;
 

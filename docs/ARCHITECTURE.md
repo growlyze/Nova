@@ -1178,6 +1178,49 @@ the only migration is the `FieldType` enum addition.
   time (`propertiesService.ts`'s `createProperty` forces both off) and
   its form input is always a disabled/read-only display.
 
+## Deal splits (added 2026-12-10)
+
+Credits one deal's amount across multiple reps - a frequently-requested
+HubSpot feature, and a documented limitation of HubSpot's own
+implementation (splits aren't well supported in its custom report
+builder). Built entirely on the generic object model, no new schema:
+
+- `deal_split` is an ordinary seeded object type (`seedDefaults.ts`), not a
+  list-valued field on `deal` - the generic model has no list-valued
+  property, only associations to other records, same reasoning as
+  `quote_line_item` (see "Quotes/CPQ" below). Associated to its deal via
+  label `"split_of"`. Properties: `rep_user_id` (`USER`), `percent`
+  (`NUMBER`, what a rep actually sets), `amount` (`NUMBER`, server-computed).
+- `modules/deals/dealSplitsService.ts` is the whole feature: `addSplit`/
+  `updateSplitPercent`/`removeSplit`/`listSplits`/`recalculateSplitAmounts`.
+  `amount` is always computed server-side as `percent/100 * deal.amount` -
+  never trusted from the client, same "the server resolves a derived money
+  value" posture as `priceBooksService.ts`'s `resolveEffectiveUnitPrice`.
+  Adding/editing a split is rejected (`ValidationError`, mapped to a 400)
+  if the total allocated percent across a deal's splits would exceed 100%.
+- **Known limitation, accepted rather than engineered around**: `amount`
+  is a snapshot, recalculated whenever a split itself is added/edited/
+  removed. There is no live/calculated-property concept that can reach
+  across records (`CALCULATION` properties, added earlier the same day,
+  only read their own record - see "Multi-select and calculation
+  properties" above), so if a deal's own `amount` is later edited directly
+  through the generic property form without anyone touching a split
+  afterward, every split's stored `amount` goes stale until the next split
+  edit, or until `POST /deals/:dealId/splits/recalculate` is called - the
+  frontend's "Recalculate" button (`DealSplits.tsx`) exists for exactly
+  that case.
+- Because a split is an ordinary `CrmRecord`, it's automatically
+  queryable/filterable through the generic record list/saved-views system
+  for free, and a tenant can already build a per-deal "total split amount"
+  rollup through the existing generic `RollupDefinition` mechanism with no
+  new code. The one thing the generic model can't do - "total credited
+  value per rep across every deal" - is a bespoke report:
+  `getDealSplitAttribution` (`reportsService.ts`, `GET
+  /reports/split-attribution`), same grouped-in-JS,
+  converted-through-`convertToBase` shape as `getCampaignAttribution`/
+  `getMultiTouchAttribution`, surfaced on the Reports page as "Revenue by
+  rep (deal splits)".
+
 ## Deal forecasting
 
 `getForecastReport` (`pipelinesService.ts`, next to `getPipelineReport`) -

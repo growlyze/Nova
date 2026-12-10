@@ -158,6 +158,27 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     ],
   },
   {
+    // Deal splits (added 2026-12-10, see modules/deals/dealSplitsService.ts)
+    // - its own object type rather than a list-valued field on Deal, same
+    // "a list needs an association, not a property" reasoning as
+    // quote_line_item above. Associated to its deal via label "split_of".
+    // `percent` is what a rep actually sets; `amount` is a server-computed
+    // snapshot (percent/100 * deal.amount) kept in sync by dealSplitsService
+    // whenever a split is added/edited/removed, or on demand via its
+    // "Recalculate" action - there's no live/calculated-property concept
+    // that can reach across records (CALCULATION properties only read their
+    // own record, see calculatedProperties.ts), so `amount` can go stale if
+    // a deal's own `amount` is later edited directly without that action.
+    name: "deal_split",
+    label: "Deal split",
+    pluralLabel: "Deal splits",
+    properties: [
+      { name: "rep_user_id", label: "Rep", fieldType: "USER", isRequired: true, group: "Split", isPinned: true },
+      { name: "percent", label: "Percent", fieldType: "NUMBER", isRequired: true, group: "Split", isPinned: true },
+      { name: "amount", label: "Amount", fieldType: "NUMBER", group: "Split", isPinned: true },
+    ],
+  },
+  {
     name: "meeting",
     label: "Meeting",
     pluralLabel: "Meetings",

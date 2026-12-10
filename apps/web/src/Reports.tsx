@@ -4,6 +4,7 @@ import {
   type AttributionRowDto,
   type CampaignAttributionDto,
   type CommunicationsAnalyticsDto,
+  type DealSplitAttributionRowDto,
   type ForecastReportDto,
   type ObjectTypeDto,
   type PipelineDto,
@@ -191,6 +192,49 @@ function MultiTouchAttributionSection() {
                 <td colSpan={3}>No deals with campaign touches yet.</td>
               </tr>
             )}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+function RepSplitAttributionSection() {
+  const [rows, setRows] = useState<DealSplitAttributionRowDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const baseCurrency = useBaseCurrency();
+
+  useEffect(() => {
+    api
+      .getDealSplitAttribution()
+      .then(setRows)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load split attribution"));
+  }, []);
+
+  if (rows !== null && rows.length === 0) return null;
+
+  return (
+    <>
+      <h3>Revenue by rep (deal splits)</h3>
+      <p className="nova-hint">Each rep's credited share of deal amounts, from deal splits.</p>
+      {error && <p className="error">{error}</p>}
+      {rows && (
+        <table>
+          <thead>
+            <tr>
+              <th>Rep</th>
+              <th>Splits</th>
+              <th>Credited value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.repUserId}>
+                <td>{r.repName}</td>
+                <td>{r.dealCount}</td>
+                <td>{formatMoney(r.totalValue, baseCurrency)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       )}
@@ -422,6 +466,7 @@ export function Reports() {
       )}
 
       <MultiTouchAttributionSection />
+      <RepSplitAttributionSection />
 
       <ForecastSection />
 

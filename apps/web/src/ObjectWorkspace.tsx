@@ -23,6 +23,7 @@ import { SmsThread } from "./SmsThread.js";
 import { SlaCountdown } from "./SlaCountdown.js";
 import { CampaignAssets } from "./CampaignAssets.js";
 import { CompanyHierarchy } from "./CompanyHierarchy.js";
+import { DealSplits } from "./DealSplits.js";
 import { RecordSidebar } from "./RecordSidebar.js";
 import { PlaybookPanel } from "./PlaybookPanel.js";
 import { coerceProperties, PropertyInput, useUsersIfNeeded } from "./propertyFields.js";
@@ -1037,6 +1038,12 @@ function RecordDetail({
           />
           <CampaignAssets objectType={objectType.name} recordId={recordId} />
           <CompanyHierarchy objectType={objectType.name} recordId={recordId} />
+          <DealSplits
+            objectType={objectType.name}
+            recordId={recordId}
+            dealAmount={Number(record.properties.amount) || 0}
+            dealCurrency={typeof record.properties.currency === "string" ? record.properties.currency : null}
+          />
           <RecordTimeline objectType={objectType.name} recordId={recordId} refreshKey={timelineRefreshKey} />
         </div>
 

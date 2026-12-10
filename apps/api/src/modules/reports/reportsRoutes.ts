@@ -6,6 +6,7 @@ import { resolveRecordViewer } from "../../lib/recordViewer.js";
 import {
   getCampaignAttribution,
   getCommunicationsAnalytics,
+  getDealSplitAttribution,
   getMultiTouchAttribution,
   getOverview,
   getPropertyBreakdown,
@@ -50,6 +51,14 @@ export async function reportsRoutes(app: FastifyInstance) {
     return withTenant(session.tenantId, async (db) => {
       const viewer = await resolveRecordViewer(db, session);
       return getMultiTouchAttribution(db, { tenantId: session.tenantId, viewer, model });
+    });
+  });
+
+  app.get("/reports/split-attribution", async (req) => {
+    const session = requireSession(req);
+    return withTenant(session.tenantId, async (db) => {
+      const viewer = await resolveRecordViewer(db, session);
+      return getDealSplitAttribution(db, session.tenantId, viewer);
     });
   });
 

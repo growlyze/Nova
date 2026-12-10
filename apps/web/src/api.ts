@@ -455,6 +455,13 @@ export interface AttributionRowDto {
   dealCount: number;
 }
 
+export interface DealSplitAttributionRowDto {
+  repUserId: string;
+  repName: string;
+  totalValue: number;
+  dealCount: number;
+}
+
 export interface CommunicationsAnalyticsDto {
   email: {
     attempted: number;
@@ -1239,6 +1246,16 @@ export const api = {
     request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
   removeQuoteLineItem: (quoteId: string, lineItemId: string) =>
     request<void>(`/quotes/${quoteId}/line-items/${lineItemId}`, { method: "DELETE" }),
+  listDealSplits: (dealId: string) => request<CrmRecordDto[]>(`/deals/${dealId}/splits`),
+  addDealSplit: (dealId: string, data: { repUserId: string; percent: number }) =>
+    request<CrmRecordDto>(`/deals/${dealId}/splits`, { method: "POST", body: JSON.stringify(data) }),
+  updateDealSplit: (dealId: string, splitId: string, data: { percent: number }) =>
+    request<CrmRecordDto>(`/deals/${dealId}/splits/${splitId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  removeDealSplit: (dealId: string, splitId: string) =>
+    request<void>(`/deals/${dealId}/splits/${splitId}`, { method: "DELETE" }),
+  recalculateDealSplits: (dealId: string) =>
+    request<CrmRecordDto[]>(`/deals/${dealId}/splits/recalculate`, { method: "POST" }),
+  getDealSplitAttribution: () => request<DealSplitAttributionRowDto[]>("/reports/split-attribution"),
   listPriceBookEntries: (priceBookId: string) =>
     request<(CrmRecordDto & { productName: string })[]>(`/price-books/${priceBookId}/entries`),
   upsertPriceBookEntry: (priceBookId: string, data: { productId: string; unitPrice: number }) =>

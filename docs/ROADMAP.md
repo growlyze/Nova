@@ -569,6 +569,16 @@ part of that explicit list.
   parser, calculate/strip helpers, and multi-select empty-value handling.
   See `docs/ARCHITECTURE.md` -> "Multi-select and calculation properties"
   and `docs/CHANGELOG.md` 2026-12-10.
+- **Deal splits** (2026-12-10) - credits one deal's amount across multiple
+  reps, each as its own `deal_split` record (percent + server-computed
+  amount) associated to the deal, no new schema. Rejects over-100%
+  allocation with a clear error; a deal's splits are queryable/filterable
+  for free via the generic record list, and a new "Revenue by rep (deal
+  splits)" report groups credited amount by rep across every deal. New
+  integration tests covering add/update/remove/over-allocation/
+  recalculate; verified live via curl and a Puppeteer UI pass. See
+  `docs/ARCHITECTURE.md` -> "Deal splits" and `docs/CHANGELOG.md`
+  2026-12-10.
 
 ## Next (in rough priority order)
 

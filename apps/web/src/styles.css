@@ -2882,6 +2882,25 @@ button.workflow-action-tile-selected {
   gap: 0.3rem;
 }
 
+/* Deal splits (added 2026-12-10) - same card chrome as .company-hierarchy
+   above, self-hidden for every object type except "deal". See
+   docs/ARCHITECTURE.md -> "Deal splits". */
+.deal-splits {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.deal-splits-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.deal-splits-header h3 {
+  margin: 0;
+}
+
 .company-hierarchy-clear {
   margin-left: 0.5rem;
   font-size: 0.8rem;

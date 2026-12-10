@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Deal splits
+
+Credits one deal's amount across multiple reps (percent-based, each split
+is its own `deal_split` record associated to the deal), a frequently
+requested feature HubSpot users run into limits with in its own custom
+report builder. `amount` is server-computed from `percent * deal.amount`
+and recalculated whenever a split is added/edited/removed, or on demand
+via a "Recalculate" button - deliberately not re-derived live on every
+read, since no property can reach across records. Over-100%-allocated
+splits are rejected with a clear error. New "Revenue by rep (deal
+splits)" report groups credited amount by rep across every deal,
+currency-converted the same way campaign/multi-touch attribution already
+are.
+
 ## 2026-12-10 - Multi-select and calculation property types
 
 Prompted by a side-by-side look at HubSpot's own property-creation UI,

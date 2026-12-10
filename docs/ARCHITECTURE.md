@@ -920,6 +920,44 @@ shareable secret, same trust model as a shared document link. Response
 actions (Accept/Decline) are plain no-JS `<form>` POSTs, consistent with
 lead forms/booking pages.
 
+## Price books (added 2026-12-10)
+
+`modules/priceBooks/` - reusable price lists over the product catalog
+(HubSpot's term for the same concept): a different customer segment or
+channel can see a different price for the same product without
+duplicating the catalog. Same no-new-tables approach as Quotes/CPQ above:
+`price_book` and `price_book_entry` are ordinary seeded object types.
+
+An entry's `price_book_id`/`product_id` are plain string properties
+holding another record's id, not Associations - the same pattern
+`FieldType.USER` already uses for a `User.id` reference, and the right
+one here since there's no list-valued relationship to justify an
+Association (see "Core data model" above): one entry always belongs to
+exactly one book and prices exactly one product. `priceBooksService.ts`
+fetches-and-filters these in application code rather than a JSON-path DB
+query, the same convention `recordsService.ts`'s `listRecords` uses for
+any `properties`-JSON lookup.
+
+A quote's own `price_book_id` property (unset by default) picks which
+book its catalog line items price against; `resolveEffectivePriceBookId`
+falls back to the tenant's one `price_book` with `is_default: true`, and
+`setDefaultPriceBook` is the only way to flip that flag - it unsets every
+other book's default in the same call, an invariant the generic
+object-property model can't express on its own and so is enforced here
+instead of left to two separate client PATCHes.
+
+**The server, never the client, resolves the price a catalog line item is
+actually charged.** `quotesService.ts`'s `addLineItem` accepts an optional
+`productId` alongside the free-text `unitPrice`; when `productId` is set,
+the real price comes from `resolveEffectiveUnitPrice` (the effective
+book's override entry, else the product's own base `unit_price`) and the
+client-supplied `unitPrice` is discarded. This closes a latent soft spot
+where a client could otherwise submit any price it wanted for a cataloged
+pick - found while building this feature, not a user-reported bug. A
+manual, non-catalog line item (no `productId`) still uses the typed-in
+`unitPrice` exactly as before - this only applies once a real catalog
+product is behind the line item.
+
 ## Deal forecasting
 
 `getForecastReport` (`pipelinesService.ts`, next to `getPipelineReport`) -

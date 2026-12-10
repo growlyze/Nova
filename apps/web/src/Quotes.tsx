@@ -8,6 +8,8 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
   const { me } = useSession();
   const [data, setData] = useState<QuoteWithLineItemsDto | null>(null);
   const [products, setProducts] = useState<CrmRecordDto[]>([]);
+  const [priceBooks, setPriceBooks] = useState<CrmRecordDto[]>([]);
+  const [bookPrices, setBookPrices] = useState<Record<string, number>>({});
   const [selectedProductId, setSelectedProductId] = useState("");
   const [productName, setProductName] = useState("");
   const [quantity, setQuantity] = useState(1);
@@ -26,28 +28,66 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
   useEffect(() => {
     load();
     api.listRecords("product").then(setProducts).catch(() => setProducts([]));
+    api.listRecords("price_book").then(setPriceBooks).catch(() => setPriceBooks([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteId]);
+
+  // The book a line item actually prices against: the quote's own choice,
+  // else the tenant's one default book - same fallback priceBooksService.ts
+  // applies server-side for the price the server actually charges. This is
+  // only a client-side preview; the add-line-item request re-resolves it
+  // for real, so a stale/missing preview here is never a pricing bug.
+  const effectivePriceBookId =
+    String(data?.quote.properties.price_book_id ?? "") || priceBooks.find((b) => b.properties.is_default)?.id || "";
+
+  useEffect(() => {
+    if (!effectivePriceBookId) {
+      setBookPrices({});
+      return;
+    }
+    api
+      .listPriceBookEntries(effectivePriceBookId)
+      .then((entries) => {
+        const map: Record<string, number> = {};
+        for (const entry of entries) {
+          const productId = String(entry.properties.product_id ?? "");
+          if (productId) map[productId] = Number(entry.properties.unit_price ?? 0);
+        }
+        setBookPrices(map);
+      })
+      .catch(() => setBookPrices({}));
+  }, [effectivePriceBookId]);
+
+  async function setPriceBook(priceBookId: string) {
+    try {
+      await api.updateRecord("quote", quoteId, { price_book_id: priceBookId || null });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set price book");
+    }
+  }
 
   // Picking a catalog product pre-fills the free-text name/price inputs
   // below rather than replacing them - a line item is still just
   // name+qty+price at add time (addLineItem denormalizes/snapshots it,
   // same as every other "copy the value in, don't live-join" pattern in
   // this app), so an ad hoc one-off item with no catalog entry keeps
-  // working exactly as before.
+  // working exactly as before. The price shown here prefers this quote's
+  // effective price book's override, falling back to the product's base
+  // price - purely a preview, the server resolves the real charged price.
   function pickProduct(productId: string) {
     setSelectedProductId(productId);
     const product = products.find((p) => p.id === productId);
     if (product) {
       setProductName(String(product.properties.name ?? product.primaryLabel ?? ""));
-      setUnitPrice(Number(product.properties.unit_price ?? 0));
+      setUnitPrice(bookPrices[productId] ?? Number(product.properties.unit_price ?? 0));
     }
   }
 
   async function addItem(e: FormEvent) {
     e.preventDefault();
     try {
-      await api.addQuoteLineItem(quoteId, { productName, quantity, unitPrice });
+      await api.addQuoteLineItem(quoteId, { productName, quantity, unitPrice, productId: selectedProductId || undefined });
       setSelectedProductId("");
       setProductName("");
       setQuantity(1);
@@ -90,6 +130,14 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
               {s}
+            </option>
+          ))}
+        </select>
+        <select value={String(data.quote.properties.price_book_id ?? "")} onChange={(e) => setPriceBook(e.target.value)}>
+          <option value="">Price book: default</option>
+          {priceBooks.map((b) => (
+            <option key={b.id} value={b.id}>
+              Price book: {b.primaryLabel ?? String(b.properties.name ?? "")}
             </option>
           ))}
         </select>

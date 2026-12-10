@@ -2,6 +2,27 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Price books for Quotes/CPQ
+
+Second item off a fresh HubSpot-parity audit pass - the first,
+a product catalog for Quotes, turned out to already be built and wired
+in (confirmed by grepping before writing anything). What HubSpot calls
+"price books" was genuinely missing: reusable price lists over that
+catalog so different customer segments/channels can see a different
+price for the same product. Added `price_book`/`price_book_entry` as
+ordinary seeded object types (no new tables, no migration, same approach
+Quotes/CPQ itself already used) plus a `price_book_id` property on
+`quote`. A quote's line-item price now resolves server-side - the
+quote's own price book, else the tenant's one default book, else the
+product's base price - and ignores whatever `unitPrice` the client sent
+for a catalog pick, closing a latent soft spot where a client could
+otherwise submit any price it wanted for a cataloged product. New
+"Price books" nav entry/page (list books, manage one book's per-product
+overrides, set the default) and a price-book picker on the quote
+builder whose catalog-price preview reflects the selected book. 11 new
+integration tests; live-verified the full path via curl, including a
+deliberately wrong client-sent price being silently overridden.
+
 ## 2026-12-10 - Fixed: `/auth/login` rejected every correct password
 
 Found live-testing the notification center (logging in through the actual

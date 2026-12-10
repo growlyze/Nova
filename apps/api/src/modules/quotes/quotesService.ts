@@ -3,6 +3,7 @@ import type { ActorType } from "@prisma/client";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, deleteRecord, updateRecord, ValidationError } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
+import { resolveEffectivePriceBookId, resolveEffectiveUnitPrice } from "../priceBooks/priceBooksService.js";
 
 const LINE_ITEM_LABEL = "line_item_of";
 
@@ -16,7 +17,10 @@ const LINE_ITEM_LABEL = "line_item_of";
  * directly - there's no "computed property" concept in the generic model,
  * so keeping it in sync is this service's job, same way SavedReport's
  * result or Conversation.lastMessageAt are kept current by their own
- * services rather than the generic write path.
+ * services rather than the generic write path. A catalog pick's price
+ * resolves through priceBooksService.ts (the quote's own price_book_id, or
+ * the tenant's default book, or the product's base price) - see
+ * addLineItem below.
  */
 
 async function getLineItems(db: TenantDb, tenantId: string, quoteId: string) {
@@ -58,6 +62,12 @@ export async function addLineItem(
     productName: string;
     quantity: number;
     unitPrice: number;
+    /** When set, the price actually charged is resolved server-side from
+     * the quote's effective price book (never the client-supplied
+     * unitPrice above) - a catalog pick can't be used to sneak in an
+     * arbitrary price. A manual, non-catalog line item (no productId) still
+     * uses unitPrice exactly as typed, unchanged behavior. */
+    productId?: string;
     actorId: string;
   },
 ) {
@@ -65,7 +75,17 @@ export async function addLineItem(
     getObjectTypeByName(db, params.tenantId, "quote"),
     getObjectTypeByName(db, params.tenantId, "quote_line_item"),
   ]);
-  await db.crmRecord.findFirstOrThrow({ where: { id: params.quoteId, tenantId: params.tenantId, objectTypeId: quoteType.id } });
+  const quote = await db.crmRecord.findFirstOrThrow({ where: { id: params.quoteId, tenantId: params.tenantId, objectTypeId: quoteType.id } });
+
+  let unitPrice = params.unitPrice;
+  if (params.productId) {
+    const priceBookId = await resolveEffectivePriceBookId(
+      db,
+      params.tenantId,
+      (quote.properties as Record<string, unknown>).price_book_id as string | null | undefined,
+    );
+    unitPrice = await resolveEffectiveUnitPrice(db, params.tenantId, { productId: params.productId, priceBookId });
+  }
 
   const lineItem = await createRecord(db, {
     tenantId: params.tenantId,
@@ -73,8 +93,8 @@ export async function addLineItem(
     properties: {
       product_name: params.productName,
       quantity: params.quantity,
-      unit_price: params.unitPrice,
-      line_total: params.quantity * params.unitPrice,
+      unit_price: unitPrice,
+      line_total: params.quantity * unitPrice,
     },
     actorType: "USER",
     actorId: params.actorId,

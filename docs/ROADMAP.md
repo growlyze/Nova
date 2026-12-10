@@ -485,6 +485,22 @@ part of that explicit list.
   parity)", "Custom report builder (with charting)" (cross-object join),
   "Sales documents (tracked sharing)", "Video (embed + view tracking)",
   and `docs/CHANGELOG.md` 2026-12-01.
+- **Price books for Quotes/CPQ** (2026-12-10) - second item off a fresh
+  HubSpot-parity audit pass (the product catalog itself, item one, was
+  already built and wired in - confirmed by grepping for it before writing
+  anything). Reusable price lists over the product catalog, same
+  no-new-tables approach as Quotes/CPQ itself: `price_book`/
+  `price_book_entry` are ordinary seeded object types, an entry's
+  `price_book_id`/`product_id` are plain string properties (not
+  Associations - no list-valued relationship to justify one). A quote's
+  line-item price resolves server-side (its own price book, else the
+  tenant's one default book, else the product's base price) and ignores
+  whatever unitPrice the client sent for a catalog pick - closes a latent
+  soft spot where a client could otherwise submit any price it wanted for
+  a cataloged product. Live-verified the full path via curl, including a
+  deliberately wrong client-sent price being silently overridden by the
+  resolved price book price. See `docs/ARCHITECTURE.md` -> "Price books"
+  and `docs/CHANGELOG.md` 2026-12-10.
 
 ## Next (in rough priority order)
 

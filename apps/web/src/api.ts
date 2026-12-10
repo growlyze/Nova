@@ -1223,10 +1223,17 @@ export const api = {
   updateConversation: (conversationId: string, data: { status?: "OPEN" | "CLOSED"; assignedToUserId?: string | null }) =>
     request<ConversationDto>(`/conversations/${conversationId}`, { method: "PATCH", body: JSON.stringify(data) }),
   getQuote: (quoteId: string) => request<QuoteWithLineItemsDto>(`/quotes/${quoteId}`),
-  addQuoteLineItem: (quoteId: string, data: { productName: string; quantity: number; unitPrice: number }) =>
+  addQuoteLineItem: (quoteId: string, data: { productName: string; quantity: number; unitPrice: number; productId?: string }) =>
     request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
   removeQuoteLineItem: (quoteId: string, lineItemId: string) =>
     request<void>(`/quotes/${quoteId}/line-items/${lineItemId}`, { method: "DELETE" }),
+  listPriceBookEntries: (priceBookId: string) =>
+    request<(CrmRecordDto & { productName: string })[]>(`/price-books/${priceBookId}/entries`),
+  upsertPriceBookEntry: (priceBookId: string, data: { productId: string; unitPrice: number }) =>
+    request<CrmRecordDto>(`/price-books/${priceBookId}/entries`, { method: "POST", body: JSON.stringify(data) }),
+  removePriceBookEntry: (priceBookId: string, entryId: string) =>
+    request<void>(`/price-books/${priceBookId}/entries/${entryId}`, { method: "DELETE" }),
+  setDefaultPriceBook: (priceBookId: string) => request<void>(`/price-books/${priceBookId}/set-default`, { method: "POST" }),
   listScoringRules: (objectType: string) => request<ScoringRuleDto[]>(`/object-types/${objectType}/scoring-rules`),
   createScoringRule: (objectType: string, data: { propertyName: string; operator: ListOperator; value?: string; points: number }) =>
     request<ScoringRuleDto>(`/object-types/${objectType}/scoring-rules`, { method: "POST", body: JSON.stringify(data) }),

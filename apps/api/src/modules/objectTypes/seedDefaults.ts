@@ -283,6 +283,44 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     ],
   },
   {
+    // Reusable price lists over the product catalog above (HubSpot's
+    // "price books") - different customer segments/channels/currencies can
+    // see a different price for the same product without duplicating the
+    // catalog itself. A quote picks one via its own price_book_id property
+    // (see "quote" below); is_default marks the book priceBooksService.ts's
+    // resolveEffectivePriceBookId falls back to when a quote has none
+    // explicitly chosen.
+    name: "price_book",
+    label: "Price book",
+    pluralLabel: "Price books",
+    properties: [
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Price book", isPinned: true },
+      { name: "currency", label: "Currency", fieldType: "TEXT", group: "Price book", isPinned: true },
+      { name: "is_default", label: "Default book", fieldType: "BOOLEAN", group: "Price book", isPinned: true },
+      { name: "description", label: "Description", fieldType: "TEXT", group: "Price book" },
+    ],
+  },
+  {
+    // One row per (price_book, product) price override. price_book_id and
+    // product_id are plain TEXT properties holding another record's id -
+    // same "store a related record's id as a string property" pattern
+    // FieldType.USER already uses for User.id - not an Association, since
+    // there's no list-valued relationship here to justify one (see
+    // docs/ARCHITECTURE.md -> "Core data model"). Looked up by
+    // priceBooksService.ts's resolveEffectiveUnitPrice, which fetches and
+    // filters in application code (properties is a JSON blob - see
+    // recordsService.ts's listRecords for why that's this codebase's
+    // standing convention rather than a JSON-path DB query).
+    name: "price_book_entry",
+    label: "Price book entry",
+    pluralLabel: "Price book entries",
+    properties: [
+      { name: "price_book_id", label: "Price book", fieldType: "TEXT", isRequired: true, group: "Price book entry", isPinned: true },
+      { name: "product_id", label: "Product", fieldType: "TEXT", isRequired: true, group: "Price book entry", isPinned: true },
+      { name: "unit_price", label: "Unit price", fieldType: "NUMBER", isRequired: true, group: "Price book entry", isPinned: true },
+    ],
+  },
+  {
     // A reusable, tenant-defined Pages theme beyond the fixed PageTheme enum
     // (DEFAULT/DARK/BOLD/MINIMAL) - see pagesService.ts's resolveThemeVars
     // and pageRenderer.ts's THEME_VARS. Stored as an ordinary record so a
@@ -328,6 +366,12 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       },
       { name: "expiration_date", label: "Expiration date", fieldType: "DATE", group: "Quote information" },
       { name: "total_amount", label: "Total amount", fieldType: "NUMBER", group: "Quote information", isPinned: true },
+      // Which price_book this quote's catalog line items price against -
+      // same "another record's id as a plain string property" pattern as
+      // price_book_entry's own price_book_id/product_id above. Left unset,
+      // priceBooksService.ts falls back to the tenant's default price book
+      // (if any), then to each product's own base unit_price.
+      { name: "price_book_id", label: "Price book", fieldType: "TEXT", group: "Quote information" },
       // E-signature capture (added 2026-12-02) - set only by the PUBLIC
       // accept flow (publicQuoteRoutes.ts -> quotesService.ts's
       // setQuoteStatus), never user-edited directly, same "service-owned,

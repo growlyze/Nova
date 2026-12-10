@@ -8,6 +8,10 @@ const AddLineItemBody = z.object({
   productName: z.string().min(1),
   quantity: z.number().positive(),
   unitPrice: z.number().nonnegative(),
+  // When picked from the catalog, the server re-resolves the real price
+  // from the quote's effective price book rather than trusting unitPrice -
+  // see quotesService.ts's addLineItem.
+  productId: z.string().optional(),
 });
 
 export async function quotesRoutes(app: FastifyInstance) {
@@ -28,6 +32,7 @@ export async function quotesRoutes(app: FastifyInstance) {
         productName: body.productName,
         quantity: body.quantity,
         unitPrice: body.unitPrice,
+        productId: body.productId,
         actorId: session.userId,
       }),
     );

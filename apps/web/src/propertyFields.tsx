@@ -31,10 +31,14 @@ function inputTypeFor(fieldType: string): string {
 export function coerceProperties(properties: PropertyDefinitionDto[], values: Record<string, string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const p of properties) {
+    // CALCULATION is always server-derived - never submit a client value,
+    // the API discards it anyway (stripCalculatedProperties).
+    if (p.fieldType === "CALCULATION") continue;
     const raw = values[p.name];
     if (raw === undefined || raw === "") continue;
     if (p.fieldType === "NUMBER") out[p.name] = Number(raw);
     else if (p.fieldType === "BOOLEAN") out[p.name] = raw === "true";
+    else if (p.fieldType === "MULTI_SELECT") out[p.name] = raw.split(",").filter(Boolean);
     else out[p.name] = raw;
   }
   return out;
@@ -63,6 +67,30 @@ export function PropertyInput({
         ))}
       </select>
     );
+  }
+  if (property.fieldType === "MULTI_SELECT") {
+    const choices = property.options?.choices ?? [];
+    const selected = new Set(value ? value.split(",").filter(Boolean) : []);
+    function toggle(choice: string, checked: boolean) {
+      if (checked) selected.add(choice);
+      else selected.delete(choice);
+      onChange([...selected].join(","));
+    }
+    return (
+      <fieldset className="multiselect-field">
+        <legend>{property.label}</legend>
+        {choices.map((choice) => (
+          <label key={choice} className="checkbox-field">
+            <input type="checkbox" checked={selected.has(choice)} onChange={(e) => toggle(choice, e.target.checked)} />
+            {choice}
+          </label>
+        ))}
+      </fieldset>
+    );
+  }
+  if (property.fieldType === "CALCULATION") {
+    // Always server-derived - never editable, see coerceProperties above.
+    return <input type="text" value={value} disabled placeholder={`${property.label} (calculated)`} />;
   }
   if (property.fieldType === "USER") {
     return (

@@ -44,9 +44,9 @@ export function matchesCondition(properties: Record<string, unknown>, condition:
   const raw = properties[condition.property];
   switch (condition.operator) {
     case "is_empty":
-      return raw === undefined || raw === null || raw === "";
+      return raw === undefined || raw === null || raw === "" || (Array.isArray(raw) && raw.length === 0);
     case "is_not_empty":
-      return !(raw === undefined || raw === null || raw === "");
+      return !(raw === undefined || raw === null || raw === "" || (Array.isArray(raw) && raw.length === 0));
     case "equals":
       return String(raw ?? "") === String(condition.value ?? "");
     case "not_equals":

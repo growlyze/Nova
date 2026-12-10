@@ -33,6 +33,12 @@ export async function createProperty(
     isPinned?: boolean;
   },
 ) {
+  // A CALCULATION property's value is always server-derived - it can never
+  // meaningfully be "required" at creation time (there's nothing a user
+  // enters) or "unique" (enablePropertyUniqueness backfills from stored
+  // record data, which a CALCULATION property never has).
+  const isCalculation = params.fieldType === "CALCULATION";
+
   const property = await db.propertyDefinition.create({
     data: {
       tenantId: params.tenantId,
@@ -41,14 +47,14 @@ export async function createProperty(
       label: params.label,
       fieldType: params.fieldType,
       isUnique: false, // always created non-unique; use enablePropertyUniqueness to turn it on
-      isRequired: params.isRequired ?? false,
+      isRequired: isCalculation ? false : (params.isRequired ?? false),
       options: params.options as object | undefined,
       group: params.group ?? null,
       isPinned: params.isPinned ?? false,
     },
   });
 
-  if (params.isUnique) {
+  if (params.isUnique && !isCalculation) {
     await enablePropertyUniqueness(db, params.tenantId, params.objectTypeId, params.name);
   }
 

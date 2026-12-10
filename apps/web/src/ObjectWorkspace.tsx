@@ -108,6 +108,23 @@ function displayValue(property: PropertyDefinitionDto, raw: unknown, users: User
     const value = String(raw);
     return <span className={`status-pill status-pill-${statusPillColorIndex(value)}`}>{formatEnumLabel(value)}</span>;
   }
+  if (property.fieldType === "MULTI_SELECT") {
+    const values = Array.isArray(raw) ? raw : [];
+    if (values.length === 0) return "";
+    return (
+      <>
+        {values.map((v) => (
+          <span key={String(v)} className={`status-pill status-pill-${statusPillColorIndex(String(v))}`}>
+            {formatEnumLabel(String(v))}
+          </span>
+        ))}
+      </>
+    );
+  }
+  if (property.fieldType === "CALCULATION") {
+    const num = typeof raw === "number" ? raw : Number(raw);
+    return Number.isFinite(num) ? String(Math.round(num * 100) / 100) : "";
+  }
   return String(raw ?? "");
 }
 

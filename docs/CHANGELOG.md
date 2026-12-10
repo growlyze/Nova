@@ -2,6 +2,23 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Multi-select and calculation property types
+
+Prompted by a side-by-side look at HubSpot's own property-creation UI,
+which offers both and Nova didn't. `MULTI_SELECT` stores a checkbox-list
+of chosen values (same `options.choices` shape `ENUM` already used,
+reused end to end); `CALCULATION` is a formula-derived number
+(`quantity * unit_price`-style arithmetic over other `NUMBER`
+properties), never stored and always recomputed on read, evaluated by a
+small hand-written parser - no `eval()`/`new Function()` anywhere, so
+there's no code-execution surface to sandbox. Along the way: fixed two
+adjacent pre-existing gaps found while building this - a missing
+`options.choices` editor in the Settings property-creation form (now
+shared by `ENUM`/`MULTI_SELECT`), and `USER` properties being rejected
+by the backend's field-type validator despite the frontend offering
+them. New unit tests for the formula parser, the calculate/strip helpers,
+and multi-select empty-value handling.
+
 ## 2026-12-10 - List-page layout, saved views, workflow creation page
 
 Direct production feedback, not from the audit pass. Three fixes: (1)

@@ -555,6 +555,20 @@ part of that explicit list.
   above the list table. Verified via a Puppeteer UI pass. See
   `docs/ARCHITECTURE.md` -> "List-page layout, saved views, workflow
   creation" and `docs/CHANGELOG.md` 2026-12-10.
+- **Multi-select and calculation property types** (2026-12-10) - prompted
+  by screenshots of HubSpot's own property-creation UI, which offers both
+  field types and Nova didn't. `MULTI_SELECT` reuses `ENUM`'s
+  `options.choices` shape, rendered as a checkbox list. `CALCULATION` is
+  a formula-derived, never-stored number, evaluated by a small
+  hand-written recursive-descent parser (`lib/formulaEval.ts`) -
+  deliberately not `eval()`/`new Function()`, so there's no
+  code-execution surface at all, rather than a sandboxed one. Also fixed
+  two adjacent pre-existing gaps: a missing `options.choices` editor in
+  Settings' property-creation form, and `USER` properties being rejected
+  by the backend's field-type validator. New unit tests for the formula
+  parser, calculate/strip helpers, and multi-select empty-value handling.
+  See `docs/ARCHITECTURE.md` -> "Multi-select and calculation properties"
+  and `docs/CHANGELOG.md` 2026-12-10.
 
 ## Next (in rough priority order)
 

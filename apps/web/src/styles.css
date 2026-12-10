@@ -1251,6 +1251,28 @@ button.side-nav-icon-button.active {
   gap: 0.4rem;
   font-size: 0.9rem;
   color: var(--color-text);
+  white-space: nowrap;
+}
+
+/* Native <fieldset> defaults to a shrink-to-fit min-width that can squeeze
+   its .checkbox-field children narrower than their label text, wrapping the
+   label below the checkbox - min-width: 0 plus an explicit row-wrap layout
+   fixes both the sizing quirk and keeps each choice on one line. */
+.multiselect-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.75rem 0.75rem;
+}
+
+.multiselect-field legend {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  padding: 0 0.25rem;
 }
 
 .rotation-hosts {

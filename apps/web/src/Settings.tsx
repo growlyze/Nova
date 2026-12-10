@@ -26,7 +26,20 @@ function RoleBadge({ role }: { role: string }) {
   return <span className={className}>{role}</span>;
 }
 
-const FIELD_TYPES = ["TEXT", "NUMBER", "BOOLEAN", "DATE", "DATETIME", "ENUM", "EMAIL", "PHONE", "URL", "USER"];
+const FIELD_TYPES = [
+  "TEXT",
+  "NUMBER",
+  "BOOLEAN",
+  "DATE",
+  "DATETIME",
+  "ENUM",
+  "EMAIL",
+  "PHONE",
+  "URL",
+  "USER",
+  "MULTI_SELECT",
+  "CALCULATION",
+];
 type SettingsTab = "team" | "objects" | "account" | "email" | "calling" | "integrations" | "connectedApps";
 const VALID_TABS = new Set<SettingsTab>(["team", "objects", "account", "email", "calling", "integrations", "connectedApps"]);
 
@@ -993,6 +1006,8 @@ function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; 
   const [fieldType, setFieldType] = useState("TEXT");
   const [propGroup, setPropGroup] = useState("");
   const [propPinned, setPropPinned] = useState(false);
+  const [propChoices, setPropChoices] = useState("");
+  const [propFormula, setPropFormula] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
@@ -1000,18 +1015,31 @@ function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; 
     e.preventDefault();
     setError(null);
     try {
+      let options: { choices?: string[]; formula?: string } | undefined;
+      if (fieldType === "ENUM" || fieldType === "MULTI_SELECT") {
+        const choices = propChoices
+          .split(/[,\n]/)
+          .map((c) => c.trim())
+          .filter(Boolean);
+        if (choices.length > 0) options = { choices };
+      } else if (fieldType === "CALCULATION") {
+        options = { formula: propFormula.trim() };
+      }
       await api.createProperty(objectType.name, {
         name: propName,
         label: propLabel,
         fieldType,
         group: propGroup || null,
         isPinned: propPinned,
+        options,
       });
       setPropName("");
       setPropLabel("");
       setFieldType("TEXT");
       setPropGroup("");
       setPropPinned(false);
+      setPropChoices("");
+      setPropFormula("");
       setShowAdd(false);
       onChanged();
     } catch (err) {
@@ -1069,6 +1097,21 @@ function ObjectTypeCard({ objectType, onChanged }: { objectType: ObjectTypeDto; 
               <input type="checkbox" checked={propPinned} onChange={(e) => setPropPinned(e.target.checked)} />
               Pinned
             </label>
+            {(fieldType === "ENUM" || fieldType === "MULTI_SELECT") && (
+              <textarea
+                placeholder="Choices, comma or newline separated"
+                value={propChoices}
+                onChange={(e) => setPropChoices(e.target.value)}
+              />
+            )}
+            {fieldType === "CALCULATION" && (
+              <input
+                placeholder="Formula, e.g. quantity * unit_price"
+                value={propFormula}
+                onChange={(e) => setPropFormula(e.target.value)}
+                required
+              />
+            )}
             <button type="submit">Create property</button>
           </form>
           {error && <p className="error">{error}</p>}

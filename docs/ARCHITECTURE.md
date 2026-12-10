@@ -1134,6 +1134,50 @@ HubSpot-parity audit list:
   plain navigation) plus the list table - matching how the step-editor
   already has its own full page rather than being squeezed into the list.
 
+## Multi-select and calculation properties (added 2026-12-10)
+
+Two new `FieldType`s, prompted by a side-by-side look at HubSpot's own
+property-creation UI, which offers both. Both reuse `PropertyDefinition`'s
+existing `options: Json?` column rather than adding dedicated schema -
+the only migration is the `FieldType` enum addition.
+
+- **`MULTI_SELECT`** stores a `string[]` of chosen values in
+  `CrmRecord.properties`, using the same `options: { choices: [...] }`
+  shape `ENUM` already had. Rendered as a checkbox list
+  (`propertyFields.tsx`'s `PropertyInput`) instead of ENUM's single
+  `<select>`; the list page shows each selected value as its own pill
+  (`ObjectWorkspace.tsx`'s `displayValue`). `matchesCondition`'s
+  `is_empty`/`is_not_empty` and `recordsService.ts`'s required-field
+  check both now also treat an empty array as "not set" - everything
+  else (`equals`/`contains`) works "well enough" via `String()` coercing
+  an array to a comma-joined string, an accepted imprecision. Creating a
+  custom `ENUM` or `MULTI_SELECT` property via Settings now has a real
+  choices editor (comma/newline separated) - previously there was no UI
+  for `options.choices` at all, so a custom `ENUM` property silently got
+  no choices.
+- **`CALCULATION`** is never stored - its value is always derived from
+  the record's other `NUMBER` properties via a formula string
+  (`options: { formula: "..." }`), recomputed on every read, same
+  "live-computed, never stale" discipline as rollups/forecast/lead
+  scoring. The formula grammar is deliberately narrow (`+ - * / ( )`,
+  numeric literals, property-name identifiers) and evaluated by a
+  hand-written recursive-descent parser (`lib/formulaEval.ts`) - there is
+  no `eval()`/`new Function()` anywhere, so unlike the workflow
+  `run_code` action (which needed a real `isolated-vm` sandbox) there is
+  no code-execution surface to sandbox in the first place. A formula
+  referencing a missing or non-numeric property resolves to `null`
+  rather than throwing.
+  `properties/calculatedProperties.ts` provides the two halves:
+  `applyCalculatedProperties` (compute and overlay onto a record before
+  it's returned to the client - wired into all four `recordsRoutes.ts`
+  endpoints) and `stripCalculatedProperties` (discard any client-submitted
+  value for a `CALCULATION` field before it reaches validation/storage -
+  same "never trust a client value for server-derived data" rule the
+  price book's `resolveEffectiveUnitPrice` already follows). A
+  `CALCULATION` property can't be `isRequired`/`isUnique` at creation
+  time (`propertiesService.ts`'s `createProperty` forces both off) and
+  its form input is always a disabled/read-only display.
+
 ## Deal forecasting
 
 `getForecastReport` (`pipelinesService.ts`, next to `getPipelineReport`) -

@@ -42,7 +42,7 @@ function isVisibleTo(record: { visibleTeamId: string | null }, viewer: RecordVie
 function validate(properties: Record<string, unknown>, defs: PropertyDefinition[]) {
   for (const def of defs) {
     const value = properties[def.name];
-    if (def.isRequired && (value === undefined || value === null || value === "")) {
+    if (def.isRequired && (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0))) {
       throw new ValidationError(`"${def.label}" is required`);
     }
   }

@@ -15,6 +15,9 @@ const FieldTypeEnum = z.enum([
   "EMAIL",
   "PHONE",
   "URL",
+  "USER",
+  "MULTI_SELECT",
+  "CALCULATION",
 ]);
 
 const CreatePropertyBody = z.object({

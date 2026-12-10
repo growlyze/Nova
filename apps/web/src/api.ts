@@ -148,7 +148,7 @@ export interface PropertyDefinitionDto {
   fieldType: string;
   isUnique?: boolean;
   isRequired?: boolean;
-  options?: { choices?: string[] } | null;
+  options?: { choices?: string[]; formula?: string } | null;
   group?: string | null;
   isPinned?: boolean;
 }

@@ -8,6 +8,7 @@ import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from "./recordsService.js";
 import { getPropertyHistory } from "./propertyHistoryService.js";
 import { FilterConfigSchema } from "../../lib/conditionMatching.js";
+import { applyCalculatedProperties, stripCalculatedProperties } from "../properties/calculatedProperties.js";
 
 const ListQuery = z.object({
   filter: z.string().optional(),
@@ -64,8 +65,10 @@ export async function recordsRoutes(app: FastifyInstance) {
         objectTypeId: objectType.id,
         isTokenSession: !!req.tokenScopes,
       });
-      if (!rules) return records;
-      return records.map((r) => ({ ...r, properties: redactProperties(r.properties as Record<string, unknown>, rules) }));
+      return records.map((r) => {
+        const computed = applyCalculatedProperties(objectType.properties, r.properties as Record<string, unknown>);
+        return { ...r, properties: rules ? redactProperties(computed, rules) : computed };
+      });
     });
   });
 
@@ -75,12 +78,13 @@ export async function recordsRoutes(app: FastifyInstance) {
     const body = RecordBody.parse(req.body);
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
     await requireObjectAction(req, { objectTypeId: objectType.id, action: "create" });
+    const properties = stripCalculatedProperties(objectType.properties, body.properties);
     await withTenant(session.tenantId, (db) =>
       assertFieldsEditable(db, {
         userId: session.userId,
         role: session.role,
         objectTypeId: objectType.id,
-        properties: body.properties,
+        properties,
         isTokenSession: !!req.tokenScopes,
       }),
     );
@@ -89,14 +93,16 @@ export async function recordsRoutes(app: FastifyInstance) {
       createRecord(db, {
         tenantId: session.tenantId,
         objectTypeId: objectType.id,
-        properties: body.properties,
+        properties,
         primaryLabel: body.primaryLabel,
         visibleTeamId: body.visibleTeamId,
         actorType: "USER",
         actorId: session.userId,
       }),
     );
-    return reply.code(201).send(created);
+    return reply
+      .code(201)
+      .send({ ...created, properties: applyCalculatedProperties(objectType.properties, created.properties as Record<string, unknown>) });
   });
 
   app.get("/records/:objectTypeName/:id", async (req) => {
@@ -113,8 +119,8 @@ export async function recordsRoutes(app: FastifyInstance) {
         objectTypeId: objectType.id,
         isTokenSession: !!req.tokenScopes,
       });
-      if (!rules) return record;
-      return { ...record, properties: redactProperties(record.properties as Record<string, unknown>, rules) };
+      const computed = applyCalculatedProperties(objectType.properties, record.properties as Record<string, unknown>);
+      return { ...record, properties: rules ? redactProperties(computed, rules) : computed };
     });
   });
 
@@ -124,26 +130,28 @@ export async function recordsRoutes(app: FastifyInstance) {
     const body = RecordBody.partial().parse(req.body);
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
     await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+    const properties = stripCalculatedProperties(objectType.properties, body.properties ?? {});
     await withTenant(session.tenantId, (db) =>
       assertFieldsEditable(db, {
         userId: session.userId,
         role: session.role,
         objectTypeId: objectType.id,
-        properties: body.properties ?? {},
+        properties,
         isTokenSession: !!req.tokenScopes,
       }),
     );
 
-    return withTenant(session.tenantId, (db) =>
+    const updated = await withTenant(session.tenantId, (db) =>
       updateRecord(db, {
         tenantId: session.tenantId,
         recordId: id,
-        properties: body.properties ?? {},
+        properties,
         visibleTeamId: body.visibleTeamId,
         actorType: "USER",
         actorId: session.userId,
       }),
     );
+    return { ...updated, properties: applyCalculatedProperties(objectType.properties, updated.properties as Record<string, unknown>) };
   });
 
   // Same nesting/auth shape as trackingRoutes.ts's GET

@@ -31,6 +31,20 @@ enum FieldType {
   /// CrmRecord.properties' JSON blob, not a real column). The frontend renders
   /// it as a <select> of the tenant's users instead of a free-text box.
   USER
+  /// Stores a string[] of chosen values in CrmRecord.properties (added
+  /// 2026-12-10) - same `options: { choices: [...] }` shape ENUM already
+  /// uses, just rendered as a checklist instead of a single <select> and
+  /// stored as an array instead of one string.
+  MULTI_SELECT
+  /// Never stored - always derived from the record's other NUMBER
+  /// properties via `options: { formula: "..." }` (added 2026-12-10, see
+  /// docs/ARCHITECTURE.md -> "Calculation properties"). A small bounded
+  /// arithmetic grammar (lib/formulaEval.ts), not eval()/new Function() -
+  /// same "no arbitrary code execution from tenant input" discipline as
+  /// the workflow run_code action's isolated-vm sandbox, just narrower
+  /// here since a formula only ever needs +, -, *, /, parens, and other
+  /// property names.
+  CALCULATION
 }
 
 enum AssociationCardinality {

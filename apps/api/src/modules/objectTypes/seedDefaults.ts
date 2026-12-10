@@ -355,6 +355,35 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     ],
   },
   {
+    // Goals / quota tracking (added 2026-12-10, see docs/ARCHITECTURE.md ->
+    // "Goals") - HubSpot's per-rep target tracking (deals closed, revenue,
+    // new contacts, calls logged, tasks completed) over a date range, with
+    // live-computed progress (goalsService.ts), same "never a stale cached
+    // counter" philosophy as rollups/forecast/lead scoring elsewhere in this
+    // app. `assigned_user_id` left blank means a company-wide goal (summed
+    // across every user in the tenant) rather than requiring a separate
+    // Team-scoped goal type.
+    name: "goal",
+    label: "Goal",
+    pluralLabel: "Goals",
+    properties: [
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Goal information", isPinned: true },
+      {
+        name: "metric",
+        label: "Metric",
+        fieldType: "ENUM",
+        options: { choices: ["deals_closed_count", "deals_closed_revenue", "new_contacts_count", "calls_logged_count", "tasks_completed_count"] },
+        isRequired: true,
+        group: "Goal information",
+        isPinned: true,
+      },
+      { name: "target_value", label: "Target", fieldType: "NUMBER", isRequired: true, group: "Goal information", isPinned: true },
+      { name: "period_start", label: "Period start", fieldType: "DATE", isRequired: true, group: "Goal information", isPinned: true },
+      { name: "period_end", label: "Period end", fieldType: "DATE", isRequired: true, group: "Goal information", isPinned: true },
+      { name: "assigned_user_id", label: "Assigned to", fieldType: "USER", group: "Goal information", isPinned: true },
+    ],
+  },
+  {
     // A reusable, tenant-defined Pages theme beyond the fixed PageTheme enum
     // (DEFAULT/DARK/BOLD/MINIMAL) - see pagesService.ts's resolveThemeVars
     // and pageRenderer.ts's THEME_VARS. Stored as an ordinary record so a

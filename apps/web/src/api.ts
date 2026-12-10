@@ -86,6 +86,18 @@ export interface CrmRecordDto {
   createdAt: string;
 }
 
+export interface GoalDto {
+  id: string;
+  name: string;
+  metric: "deals_closed_count" | "deals_closed_revenue" | "new_contacts_count" | "calls_logged_count" | "tasks_completed_count";
+  targetValue: number;
+  periodStart: string;
+  periodEnd: string;
+  assignedUserId: string | null;
+  currentValue: number;
+  progressPercent: number;
+}
+
 export interface PipelineStageDto {
   id: string;
   name: string;
@@ -1240,6 +1252,7 @@ export const api = {
     ),
   getBaseCurrency: () => request<{ code: string }>("/currencies/base"),
   setBaseCurrency: (currencyId: string) => request<void>(`/currencies/${currencyId}/set-base`, { method: "POST" }),
+  listGoals: (opts?: { mine?: boolean }) => request<GoalDto[]>(`/goals${opts?.mine ? "?mine=true" : ""}`),
   listScoringRules: (objectType: string) => request<ScoringRuleDto[]>(`/object-types/${objectType}/scoring-rules`),
   createScoringRule: (objectType: string, data: { propertyName: string; operator: ListOperator; value?: string; points: number }) =>
     request<ScoringRuleDto>(`/object-types/${objectType}/scoring-rules`, { method: "POST", body: JSON.stringify(data) }),

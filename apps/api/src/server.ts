@@ -40,6 +40,7 @@ import { quotesRoutes } from "./modules/quotes/quotesRoutes.js";
 import { priceBooksRoutes } from "./modules/priceBooks/priceBooksRoutes.js";
 import { searchRoutes } from "./modules/search/searchRoutes.js";
 import { currenciesRoutes } from "./modules/currencies/currenciesRoutes.js";
+import { goalsRoutes } from "./modules/goals/goalsRoutes.js";
 import { publicQuoteRoutes } from "./modules/quotes/publicQuoteRoutes.js";
 import { scoringRoutes } from "./modules/scoring/scoringRoutes.js";
 import { slaRoutes } from "./modules/sla/slaRoutes.js";
@@ -354,6 +355,7 @@ export async function buildServer() {
   await app.register(priceBooksRoutes);
   await app.register(searchRoutes);
   await app.register(currenciesRoutes);
+  await app.register(goalsRoutes);
   await app.register(scoringRoutes);
   await app.register(slaRoutes);
   await app.register(campaignAssetsRoutes);

@@ -20,6 +20,7 @@ export const KNOWN_OBJECT_TYPES = new Set([
   "price_book",
   "price_book_entry",
   "currency",
+  "goal",
   "quote",
   "quote_line_item",
   "canned_reply",
@@ -101,6 +102,7 @@ export const BASE_GROUPS: NavGroup[] = [
       { to: "/reports", label: "Reports" },
       { to: "/custom-reports", label: "Custom reports" },
       { to: "/dashboards", label: "Dashboards" },
+      { to: "/goals", label: "Goals" },
     ],
   },
   {

@@ -532,6 +532,19 @@ part of that explicit list.
   live-verified via curl and a Puppeteer UI pass. See
   `docs/ARCHITECTURE.md` -> "Multi-currency" and `docs/CHANGELOG.md`
   2026-12-10.
+- **Goals (KPI/quota tracking)** (2026-12-10) - fifth item off the same
+  HubSpot-parity audit pass, picked after a fresh codebase sweep (this
+  app is extremely mature - nearly every commonly-cited HubSpot feature
+  was already built) confirmed Goals was fully absent with zero trace
+  and had no credential blocker, unlike everything else left on this
+  list. A seeded `goal` object type tracks five live-computed metrics
+  (deals closed count/revenue, new contacts, calls logged, tasks
+  completed) per rep or company-wide over a date range, reusing
+  multi-currency's conversion for revenue goals. Attribution
+  deliberately uses `CrmRecord.createdBy` rather than adding a new
+  deal-ownership/reassignment concept (a separate, bigger feature). 4 new
+  integration tests, live-verified via curl and a Puppeteer UI pass. See
+  `docs/ARCHITECTURE.md` -> "Goals" and `docs/CHANGELOG.md` 2026-12-10.
 
 ## Next (in rough priority order)
 

@@ -22,6 +22,7 @@ import { Conversations } from "./Conversations.js";
 import { Quotes } from "./Quotes.js";
 import { PriceBooks } from "./PriceBooks.js";
 import { Currencies } from "./Currencies.js";
+import { Goals } from "./Goals.js";
 import { LeadScoring } from "./LeadScoring.js";
 import { KnowledgeBase } from "./KnowledgeBase.js";
 import { SlaRules } from "./SlaRules.js";
@@ -116,6 +117,7 @@ export default function App() {
               <Route path="quotes" element={<Quotes />} />
               <Route path="price-books" element={<PriceBooks />} />
               <Route path="currencies" element={<Currencies />} />
+              <Route path="goals" element={<Goals />} />
               <Route path="target-accounts" element={<TargetAccounts />} />
               <Route path="target-accounts/:companyId" element={<TargetAccounts />} />
               <Route path="lead-scoring" element={<LeadScoring />} />

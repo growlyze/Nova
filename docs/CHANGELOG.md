@@ -2,6 +2,21 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Goals (KPI/quota tracking)
+
+Next item off the HubSpot-parity audit pass, picked by an explicit
+codebase sweep confirming it was the clearest fully-absent Sales/
+Marketing Hub feature left with no credential blocker. A new Goals page:
+set a target (deals closed, revenue, new contacts, calls logged, tasks
+completed) for a rep or the whole team over a date range, see live
+progress computed straight from real records - never a stale cached
+counter, same philosophy as rollups/forecast/lead scoring. Revenue goals
+convert each deal through the tenant's base currency first, reusing this
+session's own multi-currency work. 4 new integration tests (closed-won
+filtering by period and by assignee, company-wide goals, cross-currency
+revenue conversion, new-contacts counting), live-verified via curl and a
+Puppeteer UI pass.
+
 ## 2026-12-10 - Multi-currency on deals/quotes
 
 Fourth item off the HubSpot-parity audit pass. Opt-in multi-currency

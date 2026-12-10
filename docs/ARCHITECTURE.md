@@ -1038,6 +1038,64 @@ type a tenant defines - a materially bigger architectural change than
 this round's scope. Flagged here rather than silently producing a wrong
 number; see `docs/ROADMAP.md` if this needs to be revisited.
 
+## Goals (added 2026-12-10)
+
+`modules/goals/` - HubSpot's per-rep (or whole-team) KPI/quota tracking:
+set a target for a metric over a date range and see live progress against
+it. Confirmed by an explicit audit pass (grepping the whole codebase) to
+be the clearest fully-absent HubSpot Sales/Marketing Hub feature with no
+credential blocker, after price books/global search/multi-currency closed
+out the prior round's gaps.
+
+Modeled as a seeded `goal` object type (`name`, `metric` ENUM,
+`target_value`, `period_start`/`period_end`, `assigned_user_id` -
+`FieldType.USER`, same convention `task.assigned_to_user_id` already
+uses) - the same generic `ObjectTypeDefinition`/`CrmRecord` pattern as
+every other feature this session, not a dedicated Prisma model. A goal's
+own create/edit/delete rides the generic `/records/goal` routes; the only
+bespoke route is `GET /goals` (optionally `?mine=true` to scope to the
+caller), which returns each goal enriched with its live-computed
+`currentValue`/`progressPercent` - `goalsService.ts`'s
+`listGoalsWithProgress`.
+
+**Deliberately live-computed, never stored** - same "never a stale cached
+counter" philosophy as rollups/forecast/lead scoring elsewhere in this
+app (see "Lead scoring" below). `assigned_user_id` left blank means a
+company-wide goal: the metric sums/counts across every user in the
+tenant rather than one person, avoiding the need for a separate
+Team-scoped goal type.
+
+Five metrics (`GoalMetric` in `goalsService.ts`), each computed from the
+real records that already exist, not a new log table:
+- `deals_closed_count`/`deals_closed_revenue` - deal records whose
+  current `stage_id` belongs to a stage with `isClosedWon: true`
+  (`pipelinesService.ts`'s own stage model), filtered by `close_date`
+  falling inside the goal's period, attributed by `CrmRecord.createdBy`.
+  Revenue is converted into the tenant's base currency first
+  (`currenciesService.ts`'s `convertToBase`) - the same cross-currency
+  concern multi-currency's pipeline/forecast reports already solved for.
+- `new_contacts_count` - `contact` records whose `CrmRecord.createdAt`
+  falls inside the period, attributed the same way.
+- `calls_logged_count` - `CallActivity` rows (manually logged or real
+  Twilio-backed calls both write this table - see "Manual engagement
+  logging") within the period, attributed by its own `createdBy` column.
+- `tasks_completed_count` - `task` records with `status: "completed"`
+  and `assigned_to_user_id` matching the goal's user. **Known
+  approximation, stated plainly**: `task` has no dedicated
+  "completed at" timestamp, so this uses `CrmRecord.updatedAt` as a
+  proxy - a later edit to an already-completed task would also count as
+  "just completed". Acceptable at this app's scale; flagged here rather
+  than silently assumed exact.
+
+Attribution deliberately uses `CrmRecord.createdBy` (the record's
+creator) rather than adding a new `deal.owner_id`/`contact.owner_id`
+property - `deal` has no owner/reassignment concept yet, and adding one
+would be a materially bigger, separate feature (deal reassignment UI,
+rollups needing to follow a change of ownership) than this round's scope.
+Documented here as a deliberate scope boundary: a reassigned deal's
+quota credit still reflects who originally created it, not whoever
+currently "owns" it.
+
 ## Deal forecasting
 
 `getForecastReport` (`pipelinesService.ts`, next to `getPipelineReport`) -

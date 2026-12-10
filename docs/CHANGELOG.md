@@ -2,6 +2,24 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Multi-currency on deals/quotes
+
+Fourth item off the HubSpot-parity audit pass. Opt-in multi-currency
+support (HubSpot's "multiple currencies" setting): a new Currencies page
+to define currency codes with a manually-entered exchange rate and mark
+one as the base currency, a currency selector on the deal-create form and
+on quotes, and currency-aware money formatting throughout the app
+(`apps/web/src/money.ts`). Deal/pipeline reporting, the home dashboard's
+open-deal-value stat, target account rollups, and campaign/multi-touch
+attribution totals now convert each record's amount into the tenant's
+base currency before summing, instead of naively adding raw numbers
+across currencies. A tenant that never sets up a currency sees no change
+in behavior at all. Known, deliberate limitation: the generic rollups
+engine and Custom Reports' numeric aggregates remain currency-blind -
+flagged in `docs/ARCHITECTURE.md` rather than silently wrong. 9 new
+integration tests (conversion math, the base-currency invariant, and the
+pipeline/forecast report conversion itself).
+
 ## 2026-12-10 - Global header search bar
 
 Third item off the HubSpot-parity audit pass. A header search box

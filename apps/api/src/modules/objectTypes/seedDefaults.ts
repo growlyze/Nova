@@ -146,6 +146,15 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
         group: "Deal information",
       },
       { name: "forecast_amount", label: "Forecast amount", fieldType: "NUMBER", group: "Deal information" },
+      // Multi-currency (added 2026-12-10) - which currency `amount`/
+      // `forecast_amount` are actually in. A plain TEXT currency code
+      // (e.g. "EUR"), not a new FieldType - same convention price_book's
+      // own `currency` property already uses. Unset means "the tenant's
+      // implicit single currency" (currenciesService.ts's convertToBase
+      // treats that as already-base, a no-op) - every deal created before
+      // this feature, or by a tenant that never configures currencies at
+      // all, keeps behaving exactly as before.
+      { name: "currency", label: "Currency", fieldType: "TEXT", group: "Deal information", isPinned: true },
     ],
   },
   {
@@ -321,6 +330,31 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     ],
   },
   {
+    // Multi-currency (added 2026-12-10, see docs/ARCHITECTURE.md -> "Multi-
+    // currency") - a tenant-defined list of currencies and their exchange
+    // rate to whichever one is marked `is_base`. `rate_to_base` means
+    // "multiply an amount in this currency by this to get it in the base
+    // currency" (the base currency's own row has rate_to_base: 1).
+    // currenciesService.ts enforces exactly one `is_base` row the same way
+    // priceBooksService.ts's setDefaultPriceBook enforces exactly one
+    // default price book. Starts empty for every tenant - multi-currency
+    // is purely opt-in; until a tenant adds a row here, every deal/quote
+    // amount is treated as implicitly one single (unspecified) currency,
+    // identical to this app's behavior before this feature existed. Rates
+    // are manually entered, not fetched from a live FX API - same
+    // no-external-credentials constraint as Stripe/Twilio elsewhere in
+    // this app; a tenant is expected to update them themselves.
+    name: "currency",
+    label: "Currency",
+    pluralLabel: "Currencies",
+    properties: [
+      { name: "code", label: "Code", fieldType: "TEXT", isRequired: true, isUnique: true, group: "Currency", isPinned: true },
+      { name: "name", label: "Name", fieldType: "TEXT", group: "Currency" },
+      { name: "rate_to_base", label: "Rate to base", fieldType: "NUMBER", isRequired: true, group: "Currency", isPinned: true },
+      { name: "is_base", label: "Base currency", fieldType: "BOOLEAN", group: "Currency", isPinned: true },
+    ],
+  },
+  {
     // A reusable, tenant-defined Pages theme beyond the fixed PageTheme enum
     // (DEFAULT/DARK/BOLD/MINIMAL) - see pagesService.ts's resolveThemeVars
     // and pageRenderer.ts's THEME_VARS. Stored as an ordinary record so a
@@ -372,6 +406,13 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       // priceBooksService.ts falls back to the tenant's default price book
       // (if any), then to each product's own base unit_price.
       { name: "price_book_id", label: "Price book", fieldType: "TEXT", group: "Quote information" },
+      // Multi-currency (added 2026-12-10) - same plain TEXT currency-code
+      // property as deal.currency above. A quote's own total_amount only
+      // ever sums its own line items (always one currency already), so
+      // this is purely a display/picker concern here, not a conversion
+      // one - unlike deal.amount, nothing ever sums total_amount across
+      // multiple quotes.
+      { name: "currency", label: "Currency", fieldType: "TEXT", group: "Quote information" },
       // E-signature capture (added 2026-12-02) - set only by the PUBLIC
       // accept flow (publicQuoteRoutes.ts -> quotesService.ts's
       // setQuoteStatus), never user-edited directly, same "service-owned,

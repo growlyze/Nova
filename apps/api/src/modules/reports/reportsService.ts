@@ -1,6 +1,7 @@
 import type { TenantDb } from "@nova/db";
 import { getObjectTypeByName, listObjectTypes } from "../objectTypes/objectTypesService.js";
 import type { RecordViewer } from "../records/recordsService.js";
+import { convertToBase, listCurrencies } from "../currencies/currenciesService.js";
 
 function visibilityWhereFor(viewer: RecordViewer) {
   return viewer.isAdminOrOwner ? {} : { OR: [{ visibleTeamId: null }, { visibleTeamId: { in: viewer.teamIds } }] };
@@ -94,6 +95,7 @@ export async function getCampaignAttribution(db: TenantDb, tenantId: string, vie
     getObjectTypeByName(db, tenantId, "deal"),
   ]);
   const visibilityWhere = visibilityWhereFor(viewer);
+  const currencies = await listCurrencies(db, tenantId);
 
   const campaigns = await db.crmRecord.findMany({ where: { tenantId, objectTypeId: campaignType.id, ...visibilityWhere } });
 
@@ -113,10 +115,11 @@ export async function getCampaignAttribution(db: TenantDb, tenantId: string, vie
     const byLabel = new Map<string, { dealCount: number; totalValue: number }>();
     for (const assoc of associations) {
       const deal = assoc.fromRecordId === campaign.id ? assoc.toRecord : assoc.fromRecord;
-      const amount = Number((deal.properties as Record<string, unknown>).amount);
+      const dealProps = deal.properties as Record<string, unknown>;
+      const amount = Number(dealProps.amount);
       const bucket = byLabel.get(assoc.label) ?? { dealCount: 0, totalValue: 0 };
       bucket.dealCount += 1;
-      if (!Number.isNaN(amount)) bucket.totalValue += amount;
+      if (!Number.isNaN(amount)) bucket.totalValue += convertToBase(currencies, amount, dealProps.currency as string | undefined);
       byLabel.set(assoc.label, bucket);
     }
 
@@ -156,14 +159,17 @@ export async function getMultiTouchAttribution(
     getObjectTypeByName(db, params.tenantId, "deal"),
   ]);
   const visibilityWhere = visibilityWhereFor(params.viewer);
+  const currencies = await listCurrencies(db, params.tenantId);
 
   const deals = await db.crmRecord.findMany({ where: { tenantId: params.tenantId, objectTypeId: dealType.id, ...visibilityWhere } });
 
   const credit = new Map<string, { totalValue: number; dealCount: number }>();
 
   for (const deal of deals) {
-    const amount = Number((deal.properties as Record<string, unknown>).amount);
-    if (Number.isNaN(amount) || amount === 0) continue;
+    const dealProps = deal.properties as Record<string, unknown>;
+    const rawAmount = Number(dealProps.amount);
+    if (Number.isNaN(rawAmount) || rawAmount === 0) continue;
+    const amount = convertToBase(currencies, rawAmount, dealProps.currency as string | undefined);
 
     const associations = await db.association.findMany({
       where: {

@@ -1,4 +1,5 @@
 import type { TenantDb } from "@nova/db";
+import { convertToBase, listCurrencies } from "../currencies/currenciesService.js";
 
 const SUMMARY_OBJECT_TYPES = ["contact", "company", "deal", "ticket"] as const;
 
@@ -33,14 +34,18 @@ export async function getHomeSummary(db: TenantDb, tenantId: string) {
 
   // Sum of "amount" across every deal record - same fetch-and-reduce-in-code
   // tradeoff dynamic Lists already make (listsService.ts), fine at this
-  // app's current scale.
+  // app's current scale. Each deal's own currency is converted to the
+  // tenant's base currency first (currenciesService.ts) - a no-op for any
+  // tenant that hasn't configured multi-currency.
   let openDealValue = 0;
   const dealType = byName.get("deal");
   if (dealType) {
+    const currencies = await listCurrencies(db, tenantId);
     const deals = await db.crmRecord.findMany({ where: { tenantId, objectTypeId: dealType.id }, select: { properties: true } });
     for (const d of deals) {
-      const amount = Number((d.properties as Record<string, unknown>).amount);
-      if (!Number.isNaN(amount)) openDealValue += amount;
+      const props = d.properties as Record<string, unknown>;
+      const amount = Number(props.amount);
+      if (!Number.isNaN(amount)) openDealValue += convertToBase(currencies, amount, props.currency as string | undefined);
     }
   }
 

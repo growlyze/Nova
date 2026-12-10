@@ -12,8 +12,23 @@ import {
   type SavedReportDto,
 } from "./api.js";
 import { BreakdownChart } from "./Charts.js";
+import { formatMoney } from "./money.js";
 
 const ATTRIBUTION_MODELS = ["first_touch", "last_touch", "linear"] as const;
+
+/** Every total here (attribution, forecast) is already converted
+ * server-side to the tenant's base currency (reportsService.ts/
+ * pipelinesService.ts) - this just fetches the code to label it with. */
+function useBaseCurrency(): string {
+  const [code, setCode] = useState("USD");
+  useEffect(() => {
+    api
+      .getBaseCurrency()
+      .then((r) => setCode(r.code))
+      .catch(() => setCode("USD"));
+  }, []);
+  return code;
+}
 
 /**
  * Communications analytics (added 2026-12-05, see docs/ARCHITECTURE.md ->
@@ -133,6 +148,7 @@ function MultiTouchAttributionSection() {
   const [model, setModel] = useState<(typeof ATTRIBUTION_MODELS)[number]>("linear");
   const [rows, setRows] = useState<AttributionRowDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const baseCurrency = useBaseCurrency();
 
   useEffect(() => {
     api
@@ -167,7 +183,7 @@ function MultiTouchAttributionSection() {
               <tr key={r.campaignId}>
                 <td>{r.campaignName}</td>
                 <td>{r.dealCount}</td>
-                <td>{r.totalValue.toFixed(2)}</td>
+                <td>{formatMoney(r.totalValue, baseCurrency)}</td>
               </tr>
             ))}
             {rows.length === 0 && (
@@ -187,6 +203,7 @@ function ForecastSection() {
   const [pipelineId, setPipelineId] = useState("");
   const [forecast, setForecast] = useState<ForecastReportDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const baseCurrency = useBaseCurrency();
 
   useEffect(() => {
     api
@@ -237,8 +254,8 @@ function ForecastSection() {
               <tr key={m.month}>
                 <td>{m.month}</td>
                 <td>{m.count}</td>
-                <td>{m.totalValue}</td>
-                <td>{m.weightedValue.toFixed(2)}</td>
+                <td>{formatMoney(m.totalValue, baseCurrency)}</td>
+                <td>{formatMoney(m.weightedValue, baseCurrency)}</td>
               </tr>
             ))}
             {forecast.months.length === 0 && (
@@ -314,6 +331,7 @@ export function Reports() {
   const [savedReports, setSavedReports] = useState<SavedReportDto[]>([]);
   const [reportName, setReportName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const baseCurrency = useBaseCurrency();
 
   function refreshSavedReports() {
     api.listSavedReports().then(setSavedReports).catch(() => setSavedReports([]));
@@ -391,10 +409,11 @@ export function Reports() {
                 <tr key={a.campaignId}>
                   <td>{a.campaignName}</td>
                   <td>
-                    {a.byLabel.map((b) => `${b.label}: ${b.dealCount} ($${b.totalValue})`).join(", ") || "(no associated deals)"}
+                    {a.byLabel.map((b) => `${b.label}: ${b.dealCount} (${formatMoney(b.totalValue, baseCurrency)})`).join(", ") ||
+                      "(no associated deals)"}
                   </td>
                   <td>{a.totalDeals}</td>
-                  <td>${a.totalValue}</td>
+                  <td>{formatMoney(a.totalValue, baseCurrency)}</td>
                 </tr>
               ))}
             </tbody>

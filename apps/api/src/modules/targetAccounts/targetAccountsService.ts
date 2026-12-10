@@ -2,6 +2,7 @@ import type { TenantDb } from "@nova/db";
 import { RecordNotVisibleError, type RecordViewer } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { matchesFilter } from "../../lib/conditionMatching.js";
+import { convertToBase, listCurrencies } from "../currencies/currenciesService.js";
 
 /**
  * Target Accounts / ABM (added 2026-12-04) - a HubSpot-parity gap closed
@@ -89,6 +90,7 @@ export async function listTargetAccounts(
   const dealType = await getObjectTypeByName(db, params.tenantId, "deal");
   const contactType = await getObjectTypeByName(db, params.tenantId, "contact");
   const closedStageIds = await getClosedStageIds(db, params.tenantId);
+  const currencies = await listCurrencies(db, params.tenantId);
 
   const companies = await db.crmRecord.findMany({
     where: {
@@ -122,9 +124,11 @@ export async function listTargetAccounts(
       return typeof stageId !== "string" || !closedStageIds.has(stageId);
     });
     const openDealValue = openDeals.reduce((sum, { record }) => {
-      const raw = (record.properties as Record<string, unknown>).amount;
+      const props = record.properties as Record<string, unknown>;
+      const raw = props.amount;
       const num = typeof raw === "number" ? raw : Number(raw);
-      return sum + (Number.isFinite(num) ? num : 0);
+      if (!Number.isFinite(num)) return sum;
+      return sum + convertToBase(currencies, num, props.currency as string | undefined);
     }, 0);
 
     const props = company.properties as Record<string, unknown>;
@@ -212,6 +216,7 @@ export async function getTargetAccountDetail(
         recordId: record.id,
         name: typeof dp.name === "string" ? dp.name : record.primaryLabel || "Untitled deal",
         amount: Number.isFinite(amount) ? amount : null,
+        currency: typeof dp.currency === "string" ? dp.currency : null,
         stageId,
         isClosed: stageId !== null && closedStageIds.has(stageId),
       };

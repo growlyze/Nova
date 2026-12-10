@@ -2,16 +2,13 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type HomeSummaryDto } from "./api.js";
 import { useSession } from "./session.js";
+import { formatMoney } from "./money.js";
 
 function greeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";
-}
-
-function formatCurrency(amount: number): string {
-  return amount.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 }
 
 function timeAgo(iso: string): string {
@@ -52,6 +49,7 @@ const QUICK_LINKS: { label: string; to: string }[] = [
 export function Home() {
   const { me } = useSession();
   const [summary, setSummary] = useState<HomeSummaryDto | null>(null);
+  const [baseCurrency, setBaseCurrency] = useState("USD");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -59,6 +57,10 @@ export function Home() {
       .getHomeSummary()
       .then(setSummary)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
+    api
+      .getBaseCurrency()
+      .then((r) => setBaseCurrency(r.code))
+      .catch(() => setBaseCurrency("USD"));
   }, []);
 
   return (
@@ -82,7 +84,7 @@ export function Home() {
           </Link>
         ))}
         <div className="home-stat-card home-stat-card-value">
-          <span className="home-stat-value">{summary ? formatCurrency(summary.openDealValue) : "–"}</span>
+          <span className="home-stat-value">{summary ? formatMoney(summary.openDealValue, baseCurrency) : "–"}</span>
           <span className="home-stat-label">Total deal value</span>
         </div>
       </div>

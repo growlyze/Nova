@@ -798,7 +798,7 @@ export interface TargetAccountDetailDto {
   name: string;
   tier: string | null;
   buyingCommittee: { recordId: string; name: string; role: string }[];
-  deals: { recordId: string; name: string; amount: number | null; stageId: string | null; isClosed: boolean }[];
+  deals: { recordId: string; name: string; amount: number | null; currency: string | null; stageId: string | null; isClosed: boolean }[];
 }
 
 export interface CustomTableColumn {
@@ -1238,6 +1238,8 @@ export const api = {
     request<{ objectType: string; objectLabel: string; records: { id: string; label: string }[] }[]>(
       `/search?q=${encodeURIComponent(q)}`,
     ),
+  getBaseCurrency: () => request<{ code: string }>("/currencies/base"),
+  setBaseCurrency: (currencyId: string) => request<void>(`/currencies/${currencyId}/set-base`, { method: "POST" }),
   listScoringRules: (objectType: string) => request<ScoringRuleDto[]>(`/object-types/${objectType}/scoring-rules`),
   createScoringRule: (objectType: string, data: { propertyName: string; operator: ListOperator; value?: string; points: number }) =>
     request<ScoringRuleDto>(`/object-types/${objectType}/scoring-rules`, { method: "POST", body: JSON.stringify(data) }),

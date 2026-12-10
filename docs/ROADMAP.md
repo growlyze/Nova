@@ -516,6 +516,22 @@ part of that explicit list.
   (including team-based visibility still being respected), live-verified
   via curl and a Puppeteer UI pass. See `docs/ARCHITECTURE.md` -> "Global
   search" and `docs/CHANGELOG.md` 2026-12-10.
+- **Multi-currency on deals/quotes** (2026-12-10) - fourth item off the
+  same HubSpot-parity audit pass. Opt-in: a seeded `currency` object type
+  (code, name, manually-entered `rate_to_base`, `is_base`), a currency
+  selector on deal creation and on quotes, and currency-aware formatting
+  everywhere a money amount renders. Conversion is wired into every place
+  that sums a currency-bearing amount across records - pipeline/forecast
+  reports, the home dashboard's open-deal-value stat, target account
+  rollups, campaign/multi-touch attribution - rather than the generic
+  rollups engine or Custom Reports, which remain deliberately
+  currency-blind (a materially bigger, separate architectural problem,
+  not silently papered over). A tenant that sets up no currency sees
+  zero behavior change. 9 new integration tests including the
+  pipeline/forecast report's actual cross-currency conversion math,
+  live-verified via curl and a Puppeteer UI pass. See
+  `docs/ARCHITECTURE.md` -> "Multi-currency" and `docs/CHANGELOG.md`
+  2026-12-10.
 
 ## Next (in rough priority order)
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type CrmRecordDto, type PipelineDto, type PipelineReportDto } from "./api.js";
+import { formatMoney } from "./money.js";
 
 const DEFAULT_STAGES: Array<{ name: string; isClosedWon?: boolean; isClosedLost?: boolean }> = [
   { name: "New" },
@@ -28,6 +29,9 @@ export function PipelineBoard() {
   const [busy, setBusy] = useState(false);
   const [dealName, setDealName] = useState("");
   const [dealAmount, setDealAmount] = useState("");
+  const [dealCurrency, setDealCurrency] = useState("");
+  const [currencies, setCurrencies] = useState<CrmRecordDto[]>([]);
+  const [baseCurrency, setBaseCurrency] = useState("USD");
   const [draggingDealId, setDraggingDealId] = useState<string | null>(null);
   // recordId -> last activity, or null if there's genuinely none yet (not
   // "not loaded" - that's represented by the key being absent).
@@ -63,6 +67,11 @@ export function PipelineBoard() {
 
   useEffect(() => {
     load();
+    api.listRecords("currency").then(setCurrencies).catch(() => setCurrencies([]));
+    api
+      .getBaseCurrency()
+      .then((r) => setBaseCurrency(r.code))
+      .catch(() => setBaseCurrency("USD"));
   }, []);
 
   async function createDefaultPipeline() {
@@ -88,11 +97,13 @@ export function PipelineBoard() {
       await api.createRecord("deal", {
         name: dealName,
         amount: dealAmount ? Number(dealAmount) : undefined,
+        currency: dealCurrency || undefined,
         pipeline_id: pipeline.id,
         stage_id: firstStage?.id,
       });
       setDealName("");
       setDealAmount("");
+      setDealCurrency("");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create deal");
@@ -126,13 +137,24 @@ export function PipelineBoard() {
       {error && <p className="error">{error}</p>}
       {report && (
         <p className="pipeline-report">
-          {report.totalCount} deals · ${report.totalValue.toLocaleString()} total · $
-          {Math.round(report.totalWeightedValue).toLocaleString()} weighted (by stage probability)
+          {report.totalCount} deals · {formatMoney(report.totalValue, baseCurrency)} total ·{" "}
+          {formatMoney(Math.round(report.totalWeightedValue), baseCurrency)} weighted (by stage probability)
+          {currencies.length > 0 && ` - converted to ${baseCurrency}`}
         </p>
       )}
       <form onSubmit={createDeal} className="inline-form">
         <input placeholder="Deal name" value={dealName} onChange={(e) => setDealName(e.target.value)} required />
         <input placeholder="Amount" type="number" value={dealAmount} onChange={(e) => setDealAmount(e.target.value)} />
+        {currencies.length > 0 && (
+          <select value={dealCurrency} onChange={(e) => setDealCurrency(e.target.value)}>
+            <option value="">Currency: {baseCurrency} (default)</option>
+            {currencies.map((c) => (
+              <option key={c.id} value={String(c.properties.code ?? "")}>
+                {String(c.properties.code ?? "")}
+              </option>
+            ))}
+          </select>
+        )}
         <button type="submit">Add deal</button>
       </form>
       <div className="pipeline-board">
@@ -168,7 +190,9 @@ export function PipelineBoard() {
                     onDragEnd={() => setDraggingDealId(null)}
                   >
                     <strong>{String(deal.properties.name ?? "Untitled")}</strong>
-                    {deal.properties.amount != null && <div>${String(deal.properties.amount)}</div>}
+                    {deal.properties.amount != null && (
+                      <div>{formatMoney(Number(deal.properties.amount), String(deal.properties.currency ?? baseCurrency))}</div>
+                    )}
                     {!stage.isClosedWon && !stage.isClosedLost && <StalenessBadge deal={deal} lastActivity={lastActivity} />}
                     <select value={stage.id} onChange={(e) => moveDeal(deal.id, e.target.value)}>
                       {pipeline.stages.map((s) => (

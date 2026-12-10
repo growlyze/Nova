@@ -989,6 +989,55 @@ problem (e.g. a trigram or full-text index over a materialized search
 column) if a tenant's per-type record count ever grows past where this
 stops being representative.
 
+## Multi-currency (added 2026-12-10)
+
+`modules/currencies/` - opt-in multi-currency support for deals and
+quotes (HubSpot's "multiple currencies" setting). Modeled as a `currency`
+object type (`code`, `name`, `rate_to_base`, `is_base`), the same generic
+`ObjectTypeDefinition`/`CrmRecord` pattern as every other feature in this
+app, rather than a dedicated Prisma model - chosen for consistency with
+price books/products/quotes, even though a one-off `TenantCurrency` table
++ `Tenant.baseCurrency` column would also have fit. A tenant that never
+creates a `currency` record keeps behaving exactly as before (empty
+`currencies` array, every `convertToBase` call is a no-op) - this is a
+strictly additive, opt-in feature.
+
+`rate_to_base` means "multiply an amount in this currency by this number
+to get it in the base currency"; the base currency's own row always has
+`rate_to_base: 1`. `setBaseCurrency` enforces the same "exactly one
+is-default" invariant as `price_book.is_default` - flips every sibling
+row's `is_base` so only the target ends up `true`. Rates are entered
+manually (no live FX API - the same "no external credentials available"
+constraint that blocks live Stripe/Twilio integration elsewhere); a
+tenant is expected to keep its own rates current, and changing which
+currency is base does NOT auto-recompute the others' rates (HubSpot
+itself has the same manual-rate-entry expectation).
+
+`deal.currency` and `quote.currency` are plain TEXT properties (a
+currency code, not a formal relation), consistent with the
+"store another record's identifier as a plain string property" pattern
+used elsewhere (`price_book_entry.product_id`, `quote.price_book_id`).
+
+**Where conversion is actually applied**: only at the handful of call
+sites that SUM a currency-bearing amount across multiple records -
+`pipelinesService.ts`'s `getPipelineReport`/`getForecastReport`,
+`homeService.ts`'s `getHomeSummary` open-deal-value stat,
+`targetAccountsService.ts`'s `listTargetAccounts` open-deal-value rollup,
+and `reportsService.ts`'s `getCampaignAttribution`/
+`getMultiTouchAttribution` deal-value credit totals. A single quote's own
+`total_amount` is display-only and never summed across quotes, so it
+needs currency-aware *formatting* (`apps/web/src/money.ts`'s
+`formatMoney`) but no conversion.
+
+**Deliberate, known limitation**: the generic rollups engine
+(`rollupsService.ts`/`aggregate.ts`) and Custom Reports' SUM/AVG
+aggregates over an arbitrary numeric property on an arbitrary object type
+are NOT currency-aware. Properly fixing that would require generically
+knowing which property pairs with which currency property for any object
+type a tenant defines - a materially bigger architectural change than
+this round's scope. Flagged here rather than silently producing a wrong
+number; see `docs/ROADMAP.md` if this needs to be revisited.
+
 ## Deal forecasting
 
 `getForecastReport` (`pipelinesService.ts`, next to `getPipelineReport`) -

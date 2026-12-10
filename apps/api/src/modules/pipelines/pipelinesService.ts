@@ -3,6 +3,7 @@ import type { ActorType } from "@prisma/client";
 import { recordAudit } from "../audit/auditService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { updateRecord } from "../records/recordsService.js";
+import { convertToBase, listCurrencies } from "../currencies/currenciesService.js";
 
 /**
  * Pipeline stage is just a regular property ("stage_id") on the record, like
@@ -95,6 +96,13 @@ export async function listPipelines(db: TenantDb, tenantId: string, objectTypeNa
  * from the real records, same "never a stale cached counter" philosophy as
  * rollups (see rollupsService.ts) - correct under concurrent writes at the
  * cost of a query per stage, acceptable at CRM-dashboard scale.
+ *
+ * Multi-currency (added 2026-12-10): each record's own `currency` property
+ * is converted to the tenant's base currency (currenciesService.ts) before
+ * being added to any total - summing raw numbers across different
+ * currencies would otherwise produce a meaningless figure. The caller
+ * fetches `GET /currencies/base` separately to label the result; this
+ * report itself returns plain numbers, always already in that currency.
  */
 export async function getPipelineReport(
   db: TenantDb,
@@ -106,6 +114,11 @@ export async function getPipelineReport(
   });
   const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
   const valueProperty = params.valueProperty ?? "amount";
+  // Fetched once for the whole report, not once per record - see
+  // currenciesService.ts's convertToBase. A record with no `currency`
+  // property (every object type except deal, and every deal created
+  // before this feature) converts as a no-op.
+  const currencies = await listCurrencies(db, params.tenantId);
 
   const stages = [];
   let totalCount = 0;
@@ -123,9 +136,10 @@ export async function getPipelineReport(
 
     let stageValue = 0;
     for (const record of records) {
-      const raw = (record.properties as Record<string, unknown>)[valueProperty];
+      const props = record.properties as Record<string, unknown>;
+      const raw = props[valueProperty];
       const num = typeof raw === "number" ? raw : Number(raw);
-      if (Number.isFinite(num)) stageValue += num;
+      if (Number.isFinite(num)) stageValue += convertToBase(currencies, num, props.currency as string | undefined);
     }
     const weightedValue = stageValue * stage.probability;
 
@@ -176,6 +190,7 @@ export async function getForecastReport(
   });
   const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
   const valueProperty = params.valueProperty ?? "amount";
+  const currencies = await listCurrencies(db, params.tenantId);
 
   const buckets = new Map<string, { month: string; totalValue: number; weightedValue: number; count: number }>();
 
@@ -194,8 +209,9 @@ export async function getForecastReport(
       const month = `${closeDate.getUTCFullYear()}-${String(closeDate.getUTCMonth() + 1).padStart(2, "0")}`;
 
       const raw = props[valueProperty];
-      const num = typeof raw === "number" ? raw : Number(raw);
-      if (!Number.isFinite(num)) continue;
+      const rawNum = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(rawNum)) continue;
+      const num = convertToBase(currencies, rawNum, props.currency as string | undefined);
 
       const bucket = buckets.get(month) ?? { month, totalValue: 0, weightedValue: 0, count: 0 };
       bucket.totalValue += num;

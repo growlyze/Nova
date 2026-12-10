@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type CrmRecordDto, type QuoteWithLineItemsDto } from "./api.js";
 import { useSession } from "./session.js";
+import { formatMoney } from "./money.js";
 
 const STATUSES = ["draft", "sent", "accepted", "declined"];
 
@@ -10,6 +11,8 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
   const [products, setProducts] = useState<CrmRecordDto[]>([]);
   const [priceBooks, setPriceBooks] = useState<CrmRecordDto[]>([]);
   const [bookPrices, setBookPrices] = useState<Record<string, number>>({});
+  const [currencies, setCurrencies] = useState<CrmRecordDto[]>([]);
+  const [baseCurrency, setBaseCurrency] = useState("USD");
   const [selectedProductId, setSelectedProductId] = useState("");
   const [productName, setProductName] = useState("");
   const [quantity, setQuantity] = useState(1);
@@ -29,6 +32,11 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
     load();
     api.listRecords("product").then(setProducts).catch(() => setProducts([]));
     api.listRecords("price_book").then(setPriceBooks).catch(() => setPriceBooks([]));
+    api.listRecords("currency").then(setCurrencies).catch(() => setCurrencies([]));
+    api
+      .getBaseCurrency()
+      .then((r) => setBaseCurrency(r.code))
+      .catch(() => setBaseCurrency("USD"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteId]);
 
@@ -64,6 +72,15 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to set price book");
+    }
+  }
+
+  async function setCurrency(currencyCode: string) {
+    try {
+      await api.updateRecord("quote", quoteId, { currency: currencyCode || null });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set currency");
     }
   }
 
@@ -141,6 +158,16 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
             </option>
           ))}
         </select>
+        {currencies.length > 0 && (
+          <select value={String(data.quote.properties.currency ?? "")} onChange={(e) => setCurrency(e.target.value)}>
+            <option value="">Currency: {baseCurrency} (default)</option>
+            {currencies.map((c) => (
+              <option key={c.id} value={String(c.properties.code ?? "")}>
+                Currency: {String(c.properties.code ?? "")}
+              </option>
+            ))}
+          </select>
+        )}
         <a href={shareUrl} target="_blank" rel="noreferrer">
           Open shareable quote link
         </a>
@@ -170,25 +197,30 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
           </tr>
         </thead>
         <tbody>
-          {data.lineItems.map((item) => (
-            <tr key={item.id}>
-              <td>{String(item.properties.product_name ?? "")}</td>
-              <td>{String(item.properties.quantity ?? "")}</td>
-              <td>{String(item.properties.unit_price ?? "")}</td>
-              <td>{String(item.properties.line_total ?? "")}</td>
-              <td>
-                <button type="button" onClick={() => removeItem(item.id)}>
-                  Remove
-                </button>
-              </td>
-            </tr>
-          ))}
+          {data.lineItems.map((item) => {
+            const quoteCurrency = String(data.quote.properties.currency ?? "") || baseCurrency;
+            return (
+              <tr key={item.id}>
+                <td>{String(item.properties.product_name ?? "")}</td>
+                <td>{String(item.properties.quantity ?? "")}</td>
+                <td>{formatMoney(Number(item.properties.unit_price ?? 0), quoteCurrency)}</td>
+                <td>{formatMoney(Number(item.properties.line_total ?? 0), quoteCurrency)}</td>
+                <td>
+                  <button type="button" onClick={() => removeItem(item.id)}>
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
           <tr>
             <td colSpan={3}>
               <strong>Total</strong>
             </td>
             <td colSpan={2}>
-              <strong>{String(data.quote.properties.total_amount ?? 0)}</strong>
+              <strong>
+                {formatMoney(Number(data.quote.properties.total_amount ?? 0), String(data.quote.properties.currency ?? "") || baseCurrency)}
+              </strong>
             </td>
           </tr>
         </tbody>
@@ -283,7 +315,7 @@ export function Quotes() {
             <tr key={q.id}>
               <td>{q.primaryLabel ?? String(q.properties.name ?? "")}</td>
               <td>{String(q.properties.status ?? "")}</td>
-              <td>{String(q.properties.total_amount ?? 0)}</td>
+              <td>{formatMoney(Number(q.properties.total_amount ?? 0), String(q.properties.currency ?? ""))}</td>
               <td>
                 <button type="button" onClick={() => setSelectedId(selectedId === q.id ? null : q.id)}>
                   {selectedId === q.id ? "Hide" : "Manage"}

@@ -1,13 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type CrmRecordDto, type TargetAccountDetailDto, type TargetAccountSummaryDto } from "./api.js";
+import { formatMoney } from "./money.js";
 
 const TIERS = ["Tier 1", "Tier 2", "Tier 3"];
 const BUYING_COMMITTEE_ROLES = ["Decision Maker", "Economic Buyer", "Champion", "Influencer", "Blocker", "End User"];
-
-function formatCurrency(amount: number): string {
-  return amount.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-}
 
 export function TargetAccounts() {
   const { companyId } = useParams<{ companyId?: string }>();
@@ -21,6 +18,7 @@ function TargetAccountList() {
   const [companyOptions, setCompanyOptions] = useState<CrmRecordDto[]>([]);
   const [pickedCompanyId, setPickedCompanyId] = useState("");
   const [pickedTier, setPickedTier] = useState(TIERS[0]);
+  const [baseCurrency, setBaseCurrency] = useState("USD");
 
   async function refresh() {
     try {
@@ -37,6 +35,10 @@ function TargetAccountList() {
       .listRecords("company")
       .then(setCompanyOptions)
       .catch(() => setCompanyOptions([]));
+    api
+      .getBaseCurrency()
+      .then((r) => setBaseCurrency(r.code))
+      .catch(() => setBaseCurrency("USD"));
   }, []);
 
   const existingIds = new Set(accounts.map((a) => a.companyId));
@@ -108,7 +110,7 @@ function TargetAccountList() {
               <td>{a.name}</td>
               <td>{a.tier && <span className="status-pill status-pill-0">{a.tier}</span>}</td>
               <td>{a.openDealCount}</td>
-              <td>{formatCurrency(a.openDealValue)}</td>
+              <td>{formatMoney(a.openDealValue, baseCurrency)}</td>
               <td>{a.buyingCommitteeSize}</td>
               <td>{new Date(a.lastActivityAt).toLocaleString()}</td>
               <td>
@@ -258,7 +260,7 @@ function TargetAccountDetail({ companyId }: { companyId: string }) {
           <li key={d.recordId}>
             <span className={d.isClosed ? "status-pill status-pill-1" : "status-pill status-pill-4"}>{d.isClosed ? "Closed" : "Open"}</span>
             <Link to={`/objects/deal/${d.recordId}`}>{d.name}</Link>
-            {d.amount !== null && <span> - {formatCurrency(d.amount)}</span>}
+            {d.amount !== null && <span> - {formatMoney(d.amount, d.currency)}</span>}
           </li>
         ))}
         {detail.deals.length === 0 && <li>No deals associated yet.</li>}

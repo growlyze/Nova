@@ -579,6 +579,16 @@ part of that explicit list.
   recalculate; verified live via curl and a Puppeteer UI pass. See
   `docs/ARCHITECTURE.md` -> "Deal splits" and `docs/CHANGELOG.md`
   2026-12-10.
+- **"Enroll in a sequence" workflow action** (2026-12-10) - prompted by a
+  side-by-side look at HubSpot's own workflow action picker, which has
+  this and Nova's didn't. Reuses the existing email-sequences module with
+  no new enrollment machinery. Re-enrolling an already-enrolled record is
+  a no-op (checked before attempting, not caught after - avoids aborting
+  the triggering transaction). New integration tests covering a
+  successful enrollment, an inactive-sequence failure, and the no-op
+  re-enrollment path; verified live via curl and a Puppeteer UI pass. See
+  `docs/ARCHITECTURE.md` -> "'Enroll in a sequence' workflow action" and
+  `docs/CHANGELOG.md` 2026-12-10.
 
 ## Next (in rough priority order)
 

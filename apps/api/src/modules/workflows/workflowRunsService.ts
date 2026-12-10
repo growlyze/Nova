@@ -39,6 +39,8 @@ export function summarizeStepAction(actionType: string, config: Record<string, u
       return "Sent a Slack message";
     case "branch":
       return "Evaluated branch paths";
+    case "enroll_in_sequence":
+      return `Enrolled in sequence "${config.sequenceName ?? config.sequenceId}"`;
     default:
       return actionType;
   }

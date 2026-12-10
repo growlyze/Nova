@@ -11,6 +11,7 @@ import { safeFetch } from "../../lib/safeFetch.js";
 import { runSandboxedCode } from "../../lib/sandboxedCodeRunner.js";
 import { getDecryptedSlackWebhookUrl, SlackNotConnectedError, SlackRequestFailedError } from "../slack/slackIntegrationService.js";
 import { sendSms } from "../sms/smsService.js";
+import { enrollRecord } from "../email/sequencesService.js";
 import {
   recordWorkflowRun,
   summarizeSkipReason,
@@ -360,6 +361,37 @@ export async function runAction(
           actorType: "SYSTEM",
           actorId: `workflow-action:${action.id}`,
           triggerChainDepth: depth + 1,
+        });
+      }
+      return;
+    }
+
+    case "enroll_in_sequence": {
+      const config = action.config as { sequenceId?: string };
+      if (!config.sequenceId) throw new Error('enroll_in_sequence action is missing "sequenceId"');
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const targetId of targetIds) {
+        // Checked before inserting, not caught after - enrollRecord itself
+        // isn't idempotent (EmailSequenceEnrollment's [sequenceId,
+        // recordId] unique constraint - see sequencesService.ts), and the
+        // whole trigger evaluation runs inside one DB transaction
+        // (withTenant), where letting a unique-violation reach Postgres
+        // would abort that transaction outright - every later statement in
+        // the same run (audit rows, the step/run bookkeeping itself) would
+        // then fail with "current transaction is aborted", not just this
+        // one action. A re-enrolling workflow re-running this action for a
+        // record still mid-sequence is an expected case, so this is a
+        // no-op, not a failure.
+        const alreadyEnrolled = await db.emailSequenceEnrollment.findUnique({
+          where: { sequenceId_recordId: { sequenceId: config.sequenceId, recordId: targetId } },
+        });
+        if (alreadyEnrolled) continue;
+        await enrollRecord(db, {
+          tenantId: ctx.tenantId,
+          sequenceId: config.sequenceId,
+          recordId: targetId,
+          actorType: "SYSTEM",
+          actorId: `workflow-action:${action.id}`,
         });
       }
       return;

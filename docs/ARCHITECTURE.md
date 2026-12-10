@@ -4612,6 +4612,34 @@ need parsing `@Name` out of free text, not just watching a typed
 property) - a reasonable future enhancement, not required to close the
 "silent assignment" gap this change targets.
 
+## "Enroll in a sequence" workflow action (added 2026-12-10)
+
+A new `actionType: "enroll_in_sequence"` (`workflowEngine.ts`'s `runAction`
+switch) - the one action HubSpot's own workflow action picker has that
+Nova's didn't, directly reusing the existing email-sequences module
+(`modules/email/sequencesService.ts`) rather than adding any new
+enrollment machinery. `config` is `{sequenceId, sequenceName}` -
+`sequenceName` is a denormalized display copy, same "embed a
+human-facing string directly in config rather than re-resolving an id at
+summarize time" convention `create_association`'s `toObjectType`/`label`
+already uses - needed here because `summarizeStepAction`/`describeConfig`
+have no DB access to look a sequence's name up by id.
+
+**Not idempotent at the DB layer, made idempotent at the call site**:
+`EmailSequenceEnrollment` has a `[sequenceId, recordId]` unique
+constraint, and `enrollRecord` doesn't catch it - re-enrolling an
+already-enrolled record throws a raw Prisma unique-constraint error. A
+re-enrolling workflow (`allowReenrollment`) re-running this action for a
+record still mid-sequence is an expected case, so the action checks
+`emailSequenceEnrollment.findUnique` first and skips (no-op, not a
+failure) if a row already exists - checked-before, not caught-after,
+because the whole trigger evaluation runs inside one DB transaction
+(`withTenant`): letting the unique-violation reach Postgres would abort
+that transaction outright, failing every later statement in the same run
+(the audit row, the step/run bookkeeping itself) with "current
+transaction is aborted", not just this one action - found live while
+writing this feature's own integration test.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

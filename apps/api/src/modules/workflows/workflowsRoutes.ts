@@ -52,6 +52,7 @@ const AddActionBody = z.object({
     "send_sms",
     "delay",
     "branch",
+    "enroll_in_sequence",
   ]),
   config: z.unknown(),
   scopeConfig: ScopeConfig,

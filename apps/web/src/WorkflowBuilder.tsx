@@ -4,6 +4,7 @@ import {
   api,
   LIST_OPERATORS,
   type CrmRecordDto,
+  type EmailSequenceDto,
   type ListFilterCondition,
   type ListFilterConfig,
   type ListOperator,
@@ -28,6 +29,7 @@ const ACTION_TYPES = [
   "send_slack_message",
   "delay",
   "branch",
+  "enroll_in_sequence",
 ] as const;
 type ActionType = (typeof ACTION_TYPES)[number];
 
@@ -52,6 +54,11 @@ const ACTION_META: Record<ActionType, { label: string; icon: string; description
     label: "Branch",
     icon: "\u{1F500}",
     description: "Split into multiple paths - each later step can be assigned to run on only one path.",
+  },
+  enroll_in_sequence: {
+    label: "Enroll in a sequence",
+    icon: "\u{1F4E7}",
+    description: "Enroll this record in one of your active email sequences.",
   },
 };
 
@@ -97,6 +104,8 @@ function describeConfig(actionType: string, config: Record<string, unknown>): st
       const arms = (config.arms as WorkflowBranchArmDto[] | undefined) ?? [];
       return arms.length ? `Paths: ${arms.map((a) => a.label || "(untitled)").join(", ")}` : "No paths configured yet";
     }
+    case "enroll_in_sequence":
+      return `Enroll in sequence "${config.sequenceName ?? config.sequenceId}"`;
     default:
       return actionType;
   }
@@ -734,6 +743,8 @@ function ActionEditorPanel({
   const [code, setCode] = useState(String(existingConfig.code ?? ""));
   const [slackTemplate, setSlackTemplate] = useState(String(existingConfig.template ?? ""));
   const [delayHours, setDelayHours] = useState(String(existingConfig.durationHours ?? ""));
+  const [sequences, setSequences] = useState<EmailSequenceDto[]>([]);
+  const [enrollSequenceId, setEnrollSequenceId] = useState(String(existingConfig.sequenceId ?? ""));
 
   const existingArms = (existingConfig.arms as WorkflowBranchArmDto[] | undefined) ?? [];
   const [arms, setArms] = useState<
@@ -767,6 +778,7 @@ function ActionEditorPanel({
 
   useEffect(() => {
     if (assocObjType) api.listRecords(assocObjType).then(setAssocRecordOptions).catch(() => setAssocRecordOptions([]));
+    api.listSequences().then(setSequences).catch(() => setSequences([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -815,6 +827,8 @@ function ActionEditorPanel({
                 },
           })),
         };
+      case "enroll_in_sequence":
+        return { sequenceId: enrollSequenceId, sequenceName: sequences.find((s) => s.id === enrollSequenceId)?.name };
     }
   }
 
@@ -839,6 +853,8 @@ function ActionEditorPanel({
         return Number(delayHours) > 0;
       case "branch":
         return arms.length > 0 && arms.every((a) => a.label.trim() && (a.isDefault || a.condProperty.trim()));
+      case "enroll_in_sequence":
+        return !!enrollSequenceId;
     }
   }
 
@@ -1002,6 +1018,27 @@ function ActionEditorPanel({
             rows={3}
             className="embed-snippet"
           />
+        </div>
+      )}
+
+      {pickedType === "enroll_in_sequence" && (
+        <div>
+          <p className="nova-hint">
+            Enrolls this record in an existing, active email sequence (manage sequences from the Email area first).
+          </p>
+          <select value={enrollSequenceId} onChange={(e) => setEnrollSequenceId(e.target.value)}>
+            <option value="">Select a sequence...</option>
+            {sequences
+              .filter((s) => s.isActive)
+              .map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+          </select>
+          {sequences.length > 0 && sequences.every((s) => !s.isActive) && (
+            <p className="nova-hint">None of your sequences are active yet - activate one before using this action.</p>
+          )}
         </div>
       )}
 

@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - "Enroll in a sequence" workflow action
+
+New `enroll_in_sequence` workflow action type, directly reusing the
+existing email-sequences module - the one action in HubSpot's own
+workflow builder that Nova's didn't have. Re-enrolling an
+already-enrolled record (an expected case under `allowReenrollment`) is a
+no-op, not a failure - checked before attempting the enrollment rather
+than caught after, since catching the DB-level conflict after the fact
+would otherwise abort the whole triggering transaction.
+
 ## 2026-12-10 - Deal splits
 
 Credits one deal's amount across multiple reps (percent-based, each split

@@ -2,6 +2,25 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-10 - Fixed: `/auth/login` rejected every correct password
+
+Found live-testing the notification center (logging in through the actual
+UI as a returning user, rather than reusing a signup/invite-issued
+token): `POST /auth/login` returned 401 for every correct email/password
+pair, unconditionally. Cause: its user lookup ran through the plain,
+RLS-protected `prisma` client with no tenant context set - there's no
+tenant to scope to before the `User` row an email belongs to has even
+been found, so the RLS policy silently matched zero rows no matter how
+correct the credentials were. The exact same chicken-and-egg problem
+`packages/db/sql/bearer-lookup-functions.sql` already solves for API
+tokens and incoming webhooks; never caught here because nothing had
+previously exercised a *returning* user logging back in end-to-end.
+Fixed the same way: a new SECURITY DEFINER `lookup_user_by_email` SQL
+function (added to that same file) resolves the tenant first, then
+`authRoutes.ts` calls it via `$queryRaw` instead of `user.findFirst`.
+Added `authRoutes.integration.test.ts` as regression coverage (correct
+login, wrong password, unknown email).
+
 ## 2026-12-10 - In-app notification center (header bell)
 
 No notification layer existed anywhere in the app - record assignments,

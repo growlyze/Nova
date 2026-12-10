@@ -117,17 +117,29 @@ needs no new field-type work, just adding one property definition.
   until the demoted user's existing token expires (up to 7 days) - found and
   fixed live while verifying the Settings feature, see `docs/CHANGELOG.md`
   2026-11-26.
-- **Two narrow, deliberate exceptions to "every tenant-scoped table has
-  RLS"**, both SECURITY DEFINER Postgres functions
-  (`packages/db/sql/bearer-lookup-functions.sql`): resolving an API token or
-  an incoming-webhook token to its tenant is a chicken-and-egg problem under
-  RLS (you can't set `app.tenant_id` before you know which tenant a bearer
-  credential belongs to). Each function executes with its owner's
-  (superuser) privileges internally but is only ever called with an exact,
-  unguessable, already-possessed secret - there is no enumeration path, and
-  the restricted `nova_app` role still cannot read `ApiToken` or
+- **Three narrow, deliberate exceptions to "every tenant-scoped table has
+  RLS"**, all SECURITY DEFINER Postgres functions
+  (`packages/db/sql/bearer-lookup-functions.sql`): resolving an API token,
+  an incoming-webhook token, or a login email to its tenant is a
+  chicken-and-egg problem under RLS (you can't set `app.tenant_id` before
+  you know which tenant the credential belongs to). Each function executes
+  with its owner's (superuser) privileges internally. The API-token and
+  webhook-token functions are only ever called with an exact, unguessable,
+  already-possessed secret - there is no enumeration path, and the
+  restricted `nova_app` role still cannot read `ApiToken` or
   `IncomingWebhookEndpoint` by any other means. See "Integration platform"
-  below.
+  below. `lookup_user_by_email` (added 2026-12-10) is the same pattern for
+  `POST /auth/login`: it returns only `id`/`tenantId`/`passwordHash`/`role`
+  for the oldest account matching an email (email is unique per-tenant, not
+  globally, so more than one tenant's user can share one), and every row it
+  can return is still gated by the caller needing the matching bcrypt
+  password - this closed a severe pre-existing bug where login rejected
+  every correct email/password pair unconditionally, because the plain
+  `prisma.user.findFirst` lookup ran with no tenant context and `User`'s RLS
+  policy silently matched zero rows. Undetected until now because every
+  prior verification pass signed up fresh or reused an already-issued
+  bearer token rather than exercising a returning user's login - see
+  `docs/CHANGELOG.md` 2026-12-10.
 - **CORS is allowlisted, not `origin: true`.** The frontend is always
   same-origin through the Vite dev proxy / prod nginx and never needs
   cross-origin access; `origin: true` (reflecting any requesting origin)

@@ -61,3 +61,31 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION lookup_email_send_log(text) TO nova_app;
+
+-- Added 2026-12-10: the exact same chicken-and-egg problem, but for the
+-- single most basic auth flow in the app. POST /auth/login only has an
+-- email/password - there is no tenant to set app.tenant_id to before the
+-- User row that email belongs to has been found. This went unnoticed
+-- because every verification pass up to this point either signed up fresh
+-- (which mints a token directly, no login needed) or reused an
+-- already-issued bearer token - nothing had exercised a *returning* user
+-- logging back in. Found live-testing: POST /auth/login rejected every
+-- correct email/password pair in the app, unconditionally, because its
+-- plain `prisma.user.findFirst({where:{email}})` call ran with no tenant
+-- context and the User table's RLS policy silently matched zero rows - the
+-- same failure mode as the EmailSendLog bug above, just undiscovered until
+-- now because login itself was never regression-tested end-to-end. Email
+-- is only unique per-tenant (@@unique([tenantId, email])), so more than one
+-- tenant's user can share an email; ORDER BY "createdAt" keeps the pick
+-- deterministic (oldest account wins), matching the original (arbitrary)
+-- `findFirst` behavior closely enough while actually being reproducible.
+CREATE OR REPLACE FUNCTION lookup_user_by_email(p_email text)
+RETURNS TABLE(id text, tenant_id text, password_hash text, role text)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT id, "tenantId", "passwordHash", role FROM "User" WHERE email = p_email ORDER BY "createdAt" ASC LIMIT 1;
+$$;
+
+GRANT EXECUTE ON FUNCTION lookup_user_by_email(text) TO nova_app;

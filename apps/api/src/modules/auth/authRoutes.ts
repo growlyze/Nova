@@ -80,12 +80,23 @@ export async function authRoutes(app: FastifyInstance) {
   app.post("/auth/login", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req, reply) => {
     const body = LoginBody.parse(req.body);
 
-    const user = await prisma.user.findFirst({ where: { email: body.email } });
-    if (!user || !(await verifyPassword(body.password, user.passwordHash))) {
+    // Same chicken-and-egg problem as an API token or incoming webhook
+    // lookup (see packages/db/sql/bearer-lookup-functions.sql): there is no
+    // tenant to set app.tenant_id to before the User row this email belongs
+    // to has been found, so the plain `prisma` client's RLS-protected
+    // `user.findFirst` silently matches zero rows here no matter how
+    // correct the credentials are. Uses the SECURITY DEFINER
+    // `lookup_user_by_email` function instead, same pattern as
+    // findActiveTokenByPlaintext (apiTokensService.ts).
+    const rows = await prisma.$queryRaw<
+      Array<{ id: string; tenant_id: string; password_hash: string; role: string }>
+    >`SELECT * FROM lookup_user_by_email(${body.email})`;
+    const user = rows[0];
+    if (!user || !(await verifyPassword(body.password, user.password_hash))) {
       return reply.code(401).send({ error: "invalid email or password" });
     }
 
-    const token = signSession({ userId: user.id, tenantId: user.tenantId, role: user.role });
+    const token = signSession({ userId: user.id, tenantId: user.tenant_id, role: user.role });
     return reply.send({ token });
   });
 

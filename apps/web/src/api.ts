@@ -150,6 +150,12 @@ export interface ForecastByCategoryReportDto {
   categories: { category: ForecastCategory; totalValue: number; count: number }[];
 }
 
+export interface MrrByMonthReportDto {
+  pipelineId: string;
+  pipelineName: string;
+  months: { month: string; mrr: number; arr: number; count: number }[];
+}
+
 export interface PropertyDefinitionDto {
   id: string;
   name: string;
@@ -1190,6 +1196,7 @@ export const api = {
     request<ForecastByCategoryReportDto>(
       `/pipelines/${pipelineId}/forecast-by-category${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
     ),
+  getMrrByMonthReport: (pipelineId: string) => request<MrrByMonthReportDto>(`/pipelines/${pipelineId}/mrr-by-month`),
   getReportOverview: () => request<ReportOverviewRowDto[]>("/reports/overview"),
   getCommunicationsAnalytics: () => request<CommunicationsAnalyticsDto>("/reports/communications"),
   getPropertyBreakdown: (objectType: string, property: string) =>

@@ -692,6 +692,18 @@ part of that explicit list.
   association labels, Marketing Events/webinars) remain queued below.
   See `docs/ARCHITECTURE.md` -> "Record owner property + 'Rotate record
   to owner' workflow action" and `docs/CHANGELOG.md` 2026-12-11.
+- **Recurring revenue on Deals (MRR/ARR tracking)** (2026-12-11) - second
+  item from the same second audit. Three new seed-only Deal properties
+  (`recurring_revenue_amount`/`recurring_revenue_type`/
+  `recurring_revenue_inactive_date`) feed a new `getMrrByMonthReport`,
+  counting only closed-won deals from their close date through either
+  now or their inactive date (capped at 36 months/deal). Surfaced on
+  Reports as "MRR / ARR by month". New integration tests covering the
+  active range, the inactive cutoff, and exclusion of open/closed-lost/
+  non-recurring deals. The other two candidates from this audit (primary
+  company + structured association labels, Marketing Events/webinars)
+  remain queued below. See `docs/ARCHITECTURE.md` -> "Recurring revenue /
+  MRR tracking" and `docs/CHANGELOG.md` 2026-12-11.
 
 ## Next (in rough priority order)
 
@@ -897,14 +909,9 @@ part of that explicit list.
     to `require`/`process`/`fetch`, and a memory-limit overrun surfaces
     its real error message (a disposal-error-masking bug found and
     fixed along the way - see `docs/CHANGELOG.md`).
-23. **Recurring revenue on Deals (MRR/ARR tracking)** - from the second
-    HubSpot-gap audit (2026-12-11, alongside "Rotate record to owner"
-    above). HubSpot Sales Hub Enterprise's recurring-revenue deal fields
-    (amount, type: new business/expansion/renewal, inactive date)
-    feeding MRR reporting, distinct from one-off deal `amount`. Seed-only
-    - 3 new Deal properties (NUMBER + ENUM + DATE, same shape as
-    `forecast_category`) plus an "MRR by month" rollup report next to
-    the existing forecast-by-category report.
+23. ~~Recurring revenue on Deals (MRR/ARR tracking)~~ - **done
+    2026-12-11**. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Recurring revenue / MRR tracking".
 24. **Primary company + structured association labels** - from the same
     audit. HubSpot requires exactly one "primary company" per contact
     (auto-set with one association, reassignable with several) and lets

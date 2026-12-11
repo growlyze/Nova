@@ -7,6 +7,7 @@ import {
   type DealSplitAttributionRowDto,
   type ForecastByCategoryReportDto,
   type ForecastReportDto,
+  type MrrByMonthReportDto,
   type ObjectTypeDto,
   type PipelineDto,
   type PropertyBreakdownDto,
@@ -256,6 +257,7 @@ function ForecastSection() {
   const [pipelineId, setPipelineId] = useState("");
   const [forecast, setForecast] = useState<ForecastReportDto | null>(null);
   const [byCategory, setByCategory] = useState<ForecastByCategoryReportDto | null>(null);
+  const [mrr, setMrr] = useState<MrrByMonthReportDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const baseCurrency = useBaseCurrency();
 
@@ -279,6 +281,10 @@ function ForecastSection() {
     api
       .getForecastByCategoryReport(pipelineId)
       .then(setByCategory)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
+    api
+      .getMrrByMonthReport(pipelineId)
+      .then(setMrr)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
   }, [pipelineId]);
 
@@ -355,6 +361,42 @@ function ForecastSection() {
                   <td>{formatMoney(c.totalValue, baseCurrency)}</td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {mrr && (
+        <>
+          <h4>MRR / ARR by month</h4>
+          <p className="nova-hint">
+            Recurring revenue from closed-won deals only - a deal counts from its close date until it's marked
+            inactive (or forever, if it never is). Distinct from the one-off deal value above.
+          </p>
+          <BreakdownChart breakdown={mrr.months.map((m) => ({ group: m.month, value: m.mrr }))} chartType="LINE" />
+          <table>
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th>Active deals</th>
+                <th>MRR</th>
+                <th>ARR</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mrr.months.map((m) => (
+                <tr key={m.month}>
+                  <td>{m.month}</td>
+                  <td>{m.count}</td>
+                  <td>{formatMoney(m.mrr, baseCurrency)}</td>
+                  <td>{formatMoney(m.arr, baseCurrency)}</td>
+                </tr>
+              ))}
+              {mrr.months.length === 0 && (
+                <tr>
+                  <td colSpan={4}>No closed-won deals with recurring revenue set yet.</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </>

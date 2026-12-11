@@ -183,6 +183,30 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       // this feature, or by a tenant that never configures currencies at
       // all, keeps behaving exactly as before.
       { name: "currency", label: "Currency", fieldType: "TEXT", group: "Deal information", isPinned: true },
+      // Recurring revenue / MRR tracking (added 2026-12-11, HubSpot Sales
+      // Hub Enterprise parity) - distinct from one-off `amount`: a deal
+      // selling a subscription sets `recurring_revenue_amount` to its
+      // per-month value, which pipelinesService.ts's getMrrByMonthReport
+      // treats as active (counted toward MRR) every month from this
+      // deal's `close_date` onward, until `recurring_revenue_inactive_date`
+      // if the subscription is later cancelled/downgraded to zero - same
+      // "skip, don't guess" posture as forecast_category above: only
+      // closed-won deals with an amount actually set count toward any
+      // month.
+      { name: "recurring_revenue_amount", label: "Recurring revenue amount", fieldType: "NUMBER", group: "Deal information" },
+      {
+        name: "recurring_revenue_type",
+        label: "Recurring revenue type",
+        fieldType: "ENUM",
+        options: { choices: ["new_business", "expansion", "renewal"] },
+        group: "Deal information",
+      },
+      {
+        name: "recurring_revenue_inactive_date",
+        label: "Recurring revenue inactive date",
+        fieldType: "DATE",
+        group: "Deal information",
+      },
     ],
   },
   {

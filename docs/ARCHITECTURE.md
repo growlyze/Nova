@@ -1261,6 +1261,34 @@ one once there's a real stage-change trigger to use.
 Surfaced on the Reports page as "By forecast category" (`Reports.tsx`'s
 `ForecastSection`), alongside the month x probability table above it.
 
+### Recurring revenue / MRR tracking (added 2026-12-11)
+
+A third `pipelinesService.ts` report, `getMrrByMonthReport`, for
+HubSpot Sales Hub Enterprise-parity recurring-revenue reporting -
+distinct from both reports above it, which cover one-off deal `amount`.
+Three new seed-only Deal properties: `recurring_revenue_amount`
+(NUMBER), `recurring_revenue_type` (ENUM: `new_business` / `expansion` /
+`renewal`), `recurring_revenue_inactive_date` (DATE) - no migration,
+same `backfillObjectTypesForTenant`-at-boot path as every other seeded
+property.
+
+Only **closed-won** deals count (recurring revenue that hasn't actually
+closed isn't real revenue yet) - unlike `getForecastReport`, which
+includes every open deal weighted by probability. A closed-won deal
+with `recurring_revenue_amount` set contributes that amount to every
+month from its `close_date`'s month through either the current month
+(still active, the default) or the month before
+`recurring_revenue_inactive_date` if one is set - whichever is sooner.
+Capped at 36 months per deal so one old deal with no inactive date set
+can't make the report iterate unboundedly. Same "skip, don't guess"
+posture as the rest of this file: a deal missing `close_date` or
+`recurring_revenue_amount` contributes nothing.
+
+Surfaced on the Reports page as "MRR / ARR by month" (`Reports.tsx`'s
+`ForecastSection`, a line chart plus a table), below the forecast
+sections above it - `arr` is simply `mrr * 12`, computed on the way out
+rather than stored.
+
 ## Lead scoring
 
 `modules/scoring/` - point-based rules (`ScoringRule`: property + operator

@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Recurring revenue on Deals (MRR/ARR tracking)
+
+Second item from the fresh HubSpot-gap audit (after "Rotate record to
+owner"). Three new seed-only Deal properties: `recurring_revenue_amount`,
+`recurring_revenue_type` (new business/expansion/renewal),
+`recurring_revenue_inactive_date`. New `getMrrByMonthReport` /
+`GET /pipelines/:pipelineId/mrr-by-month` - only closed-won deals count,
+contributing their recurring amount to every month from close date
+through either now or (one month before) their inactive date, capped at
+36 months per deal. Surfaced on the Reports page as "MRR / ARR by month"
+next to the existing forecast sections. New integration tests covering
+the active-range, inactive-cutoff, and exclusion (open/closed-lost/
+no-recurring-revenue) cases.
+
 ## 2026-12-11 - Record owner property + "Rotate record to owner" workflow action
 
 Contact/Company/Deal now have a standard `owner_id` ("Owner") property -

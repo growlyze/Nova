@@ -7,6 +7,7 @@ import {
   createPipeline,
   getForecastByCategoryReport,
   getForecastReport,
+  getMrrByMonthReport,
   getPipelineReport,
   listPipelines,
   moveRecordToStage,
@@ -77,6 +78,12 @@ export async function pipelinesRoutes(app: FastifyInstance) {
     return withTenant(session.tenantId, (db) =>
       getForecastByCategoryReport(db, { tenantId: session.tenantId, pipelineId, valueProperty }),
     );
+  });
+
+  app.get("/pipelines/:pipelineId/mrr-by-month", async (req) => {
+    const session = requireSession(req);
+    const { pipelineId } = req.params as { pipelineId: string };
+    return withTenant(session.tenantId, (db) => getMrrByMonthReport(db, { tenantId: session.tenantId, pipelineId }));
   });
 
   app.patch("/records/:objectTypeName/:id/stage", async (req) => {

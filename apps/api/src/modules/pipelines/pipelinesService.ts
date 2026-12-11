@@ -306,6 +306,91 @@ export async function getForecastByCategoryReport(
   };
 }
 
+/** One deal's recurring revenue can't stay active forever in this report -
+ * caps how many months a single deal with no inactive date set contributes
+ * to (36, i.e. 3 years), so one old test/demo deal can't make this report's
+ * iteration unbounded. */
+const MAX_MRR_MONTHS_PER_DEAL = 36;
+
+function monthIndex(date: Date): number {
+  return date.getUTCFullYear() * 12 + date.getUTCMonth();
+}
+
+function monthKeyFromIndex(index: number): string {
+  const year = Math.floor(index / 12);
+  const month = index - year * 12;
+  return `${year}-${String(month + 1).padStart(2, "0")}`;
+}
+
+/**
+ * MRR/ARR by month (added 2026-12-11, HubSpot Sales Hub Enterprise
+ * parity - see seedDefaults.ts's `recurring_revenue_*` Deal properties).
+ * Distinct from getForecastReport above, which covers one-off `amount` on
+ * OPEN deals weighted by stage probability: this only counts CLOSED-WON
+ * deals (recurring revenue that hasn't actually closed isn't real revenue
+ * yet) with a `recurring_revenue_amount` set, and a closed-won deal
+ * contributes that amount to every month from its `close_date`'s month
+ * through either the current month (still active) or the month before its
+ * `recurring_revenue_inactive_date` (cancelled/downgraded), whichever is
+ * sooner - same "skip, don't guess" posture as the rest of this file: a
+ * deal missing `close_date` or `recurring_revenue_amount` contributes
+ * nothing rather than being estimated.
+ */
+export async function getMrrByMonthReport(db: TenantDb, params: { tenantId: string; pipelineId: string }) {
+  const pipeline = await db.pipeline.findFirstOrThrow({
+    where: { id: params.pipelineId, tenantId: params.tenantId },
+    include: { stages: { orderBy: { order: "asc" } } },
+  });
+  const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
+  const currencies = await listCurrencies(db, params.tenantId);
+
+  const buckets = new Map<string, { month: string; mrr: number; count: number }>();
+  const nowIndex = monthIndex(new Date());
+
+  for (const stage of pipeline.stages) {
+    if (!stage.isClosedWon) continue;
+    const records = await db.crmRecord.findMany({
+      where: { tenantId: params.tenantId, objectTypeId: objectType.id, properties: { path: ["stage_id"], equals: stage.id } },
+    });
+
+    for (const record of records) {
+      const props = record.properties as Record<string, unknown>;
+      const raw = props.recurring_revenue_amount;
+      const rawNum = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(rawNum) || rawNum === 0) continue;
+      if (!props.close_date) continue;
+      const closeDate = new Date(String(props.close_date));
+      if (Number.isNaN(closeDate.getTime())) continue;
+      const amount = convertToBase(currencies, rawNum, props.currency as string | undefined);
+
+      const startIndex = monthIndex(closeDate);
+      let endIndexExclusive = nowIndex + 1; // active through the current month, by default
+      if (props.recurring_revenue_inactive_date) {
+        const inactiveDate = new Date(String(props.recurring_revenue_inactive_date));
+        if (!Number.isNaN(inactiveDate.getTime())) {
+          endIndexExclusive = Math.min(endIndexExclusive, monthIndex(inactiveDate));
+        }
+      }
+      endIndexExclusive = Math.min(endIndexExclusive, startIndex + MAX_MRR_MONTHS_PER_DEAL);
+      if (endIndexExclusive <= startIndex) continue; // already inactive at or before its own close month
+
+      for (let index = startIndex; index < endIndexExclusive; index++) {
+        const key = monthKeyFromIndex(index);
+        const bucket = buckets.get(key) ?? { month: key, mrr: 0, count: 0 };
+        bucket.mrr += amount;
+        bucket.count += 1;
+        buckets.set(key, bucket);
+      }
+    }
+  }
+
+  const months = Array.from(buckets.values())
+    .map((bucket) => ({ ...bucket, arr: bucket.mrr * 12 }))
+    .sort((a, b) => a.month.localeCompare(b.month));
+
+  return { pipelineId: pipeline.id, pipelineName: pipeline.name, months };
+}
+
 /** Validates the stage actually belongs to a pipeline for this record's
  * object type before delegating to the generic property-update path - a
  * safety check the plain PATCH /records endpoint doesn't have. */

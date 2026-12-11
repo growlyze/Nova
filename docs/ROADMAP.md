@@ -713,10 +713,20 @@ part of that explicit list.
   manager; the record sidebar's "+ Add" form offers a picklist once any
   exist for that exact pair, with a "★ Primary"/"Make primary"
   affordance per associated record. New integration tests covering
-  auto-primary, reassignment, and definition CRUD. The last candidate
-  from this audit (Marketing Events/webinars) remains queued below. See
+  auto-primary, reassignment, and definition CRUD. See
   `docs/ARCHITECTURE.md` -> "Primary company / structured association
   labels" and `docs/CHANGELOG.md` 2026-12-11.
+- **Marketing Events / webinar registration tracking** (2026-12-12) -
+  fourth and last item from the second audit, closing it out entirely.
+  New seed-only `marketing_event`/`event_registration` object types (no
+  migration), same join-record pattern as quote line items/deal splits.
+  New `register_for_marketing_event` workflow action (idempotent, same
+  as `enroll_in_sequence`). New `/marketing-events` page
+  (list + per-event registrant management with a status dropdown), new
+  builder UI. New integration tests covering registration, idempotent
+  re-registration, status updates/rejection, and the workflow action's
+  success/failure paths. See `docs/ARCHITECTURE.md` -> "Marketing Events
+  / webinar registration tracking" and `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -929,12 +939,9 @@ part of that explicit list.
     2026-12-11**. See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Primary company / structured association
     labels".
-25. **Marketing Events (webinar/event registration tracking)** - from the
-    same audit. HubSpot's CRM object for webinars/in-person events:
-    create an event, register contacts, track per-registrant status
-    (registered/attended/no-show/cancelled), report attendance.
-    Seed-only - new `marketing_event` object type plus an
-    `event_registration` join object (same generic-object-type +
-    join-record pattern already used for quote line items and deal
-    splits), and a "Register for marketing event" workflow action
-    alongside `enroll_in_sequence`.
+25. ~~Marketing Events (webinar/event registration tracking)~~ - **done
+    2026-12-12**. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Marketing Events / webinar registration
+    tracking". This closes out every item from the second HubSpot-gap
+    audit (rotate-owner, recurring revenue, primary company/association
+    labels, marketing events).

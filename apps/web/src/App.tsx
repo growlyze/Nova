@@ -20,6 +20,7 @@ import { DataQuality } from "./DataQuality.js";
 import { MyTasks } from "./MyTasks.js";
 import { Conversations } from "./Conversations.js";
 import { Quotes } from "./Quotes.js";
+import { MarketingEvents } from "./MarketingEvents.js";
 import { PriceBooks } from "./PriceBooks.js";
 import { Currencies } from "./Currencies.js";
 import { Goals } from "./Goals.js";
@@ -119,6 +120,7 @@ export default function App() {
               <Route path="conversations" element={<Conversations />} />
               <Route path="chatflows" element={<Chatflows />} />
               <Route path="quotes" element={<Quotes />} />
+              <Route path="marketing-events" element={<MarketingEvents />} />
               <Route path="price-books" element={<PriceBooks />} />
               <Route path="currencies" element={<Currencies />} />
               <Route path="goals" element={<Goals />} />

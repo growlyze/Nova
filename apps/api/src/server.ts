@@ -38,6 +38,7 @@ import { chatflowsRoutes } from "./modules/conversations/chatflowsRoutes.js";
 import { inboundEmailRoutes } from "./modules/conversations/inboundEmailRoutes.js";
 import { ChatflowStateError, VisitorTokenMismatchError } from "./modules/conversations/conversationsService.js";
 import { quotesRoutes } from "./modules/quotes/quotesRoutes.js";
+import { marketingEventsRoutes } from "./modules/marketingEvents/marketingEventsRoutes.js";
 import { dealSplitsRoutes } from "./modules/deals/dealSplitsRoutes.js";
 import { priceBooksRoutes } from "./modules/priceBooks/priceBooksRoutes.js";
 import { searchRoutes } from "./modules/search/searchRoutes.js";
@@ -355,6 +356,7 @@ export async function buildServer() {
   await app.register(publicConversationsRoutes);
   await app.register(chatflowsRoutes);
   await app.register(quotesRoutes);
+  await app.register(marketingEventsRoutes);
   await app.register(dealSplitsRoutes);
   await app.register(publicQuoteRoutes);
   await app.register(priceBooksRoutes);

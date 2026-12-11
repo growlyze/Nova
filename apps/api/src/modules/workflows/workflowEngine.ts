@@ -12,6 +12,7 @@ import { runSandboxedCode } from "../../lib/sandboxedCodeRunner.js";
 import { getDecryptedSlackWebhookUrl, SlackNotConnectedError, SlackRequestFailedError } from "../slack/slackIntegrationService.js";
 import { sendSms } from "../sms/smsService.js";
 import { enrollRecord } from "../email/sequencesService.js";
+import { registerContact } from "../marketingEvents/marketingEventsService.js";
 import {
   recordWorkflowRun,
   summarizeSkipReason,
@@ -511,6 +512,25 @@ export async function runAction(
 
       if (strategy === "round_robin") {
         await db.workflowAction.update({ where: { id: action.id }, data: { config: { ...config, lastAssignedIndex: nextIndex } } });
+      }
+      return;
+    }
+
+    case "register_for_marketing_event": {
+      const config = action.config as { eventId?: string };
+      if (!config.eventId) throw new Error('register_for_marketing_event action is missing "eventId"');
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+      for (const targetId of targetIds) {
+        // registerContact is itself idempotent (a re-triggered workflow
+        // re-running this for an already-registered contact is a no-op,
+        // not a failure) - same posture as enroll_in_sequence above.
+        await registerContact(db, {
+          tenantId: ctx.tenantId,
+          eventId: config.eventId,
+          contactId: targetId,
+          actorType: "SYSTEM",
+          actorId: `workflow-action:${action.id}`,
+        });
       }
       return;
     }

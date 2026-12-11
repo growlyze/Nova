@@ -2,6 +2,21 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Marketing Events / webinar registration tracking
+
+Last item from the second HubSpot-gap audit. New seed-only
+`marketing_event`/`event_registration` object types, no migration -
+same generic-object-type + join-record pattern already used for quote
+line items and deal splits. A registration is associated to its event
+via label "registration_of"; which contact registered is a plain
+`contact_id` property. New `register_for_marketing_event` workflow
+action (idempotent, same no-op-on-repeat posture as
+`enroll_in_sequence`). New dedicated `/marketing-events` page
+(list + per-event registrant management), new builder UI in
+WorkflowBuilder.tsx. New integration tests covering registration,
+idempotent re-registration, status updates, invalid-status rejection,
+and the workflow action's success/failure paths.
+
 ## 2026-12-11 - Primary company + structured association labels
 
 Third item from the second HubSpot-gap audit. New `Association.isPrimary`

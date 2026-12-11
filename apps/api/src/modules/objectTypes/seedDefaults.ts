@@ -277,6 +277,57 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     ],
   },
   {
+    // Marketing Events (added 2026-12-12) - HubSpot's CRM object for
+    // webinars/in-person events: create an event, register contacts
+    // (manually or via the "Register for marketing event" workflow
+    // action, workflowEngine.ts), track per-registrant status, report
+    // attendance. Same generic object-type machinery as campaign above -
+    // no new infrastructure.
+    name: "marketing_event",
+    label: "Marketing event",
+    pluralLabel: "Marketing events",
+    properties: [
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Event information", isPinned: true },
+      {
+        name: "event_type",
+        label: "Event type",
+        fieldType: "ENUM",
+        options: { choices: ["webinar", "in_person", "other"] },
+        group: "Event information",
+        isPinned: true,
+      },
+      { name: "start_time", label: "Start time", fieldType: "DATETIME", group: "Event information", isPinned: true },
+      { name: "end_time", label: "End time", fieldType: "DATETIME", group: "Event information" },
+      { name: "url", label: "URL", fieldType: "URL", group: "Event information" },
+    ],
+  },
+  {
+    // A marketing_event's registrant list - its own object type rather
+    // than a list-valued field on marketing_event, same "a list needs an
+    // association, not a property" reasoning as quote_line_item/
+    // deal_split above. Associated to its event via label
+    // "registration_of" (marketingEventsService.ts); which CONTACT
+    // registered is a plain id property, same "a single other record
+    // reference" pattern as meeting.host_user_id, not a second
+    // association - there's only ever one registrant per registration
+    // row, so a full Association round-trip buys nothing here.
+    name: "event_registration",
+    label: "Event registration",
+    pluralLabel: "Event registrations",
+    properties: [
+      { name: "contact_id", label: "Contact", fieldType: "TEXT", isRequired: true, group: "Registration", isPinned: true },
+      {
+        name: "status",
+        label: "Status",
+        fieldType: "ENUM",
+        options: { choices: ["registered", "attended", "no_show", "cancelled"] },
+        isRequired: true,
+        group: "Registration",
+        isPinned: true,
+      },
+    ],
+  },
+  {
     // The help desk agent workflow (added 2026-12-03) builds on this with
     // no new object-level infrastructure, same as meetings: a ticket
     // pipeline (New / Open / Waiting on customer / Closed) uses the exact

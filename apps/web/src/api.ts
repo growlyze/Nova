@@ -779,6 +779,13 @@ export interface QuoteWithLineItemsDto {
   lineItems: CrmRecordDto[];
 }
 
+export type RegistrationStatus = "registered" | "attended" | "no_show" | "cancelled";
+
+export interface EventWithRegistrationsDto {
+  event: CrmRecordDto;
+  registrations: CrmRecordDto[];
+}
+
 export interface BookingPageDto {
   id: string;
   name: string;
@@ -1326,6 +1333,11 @@ export const api = {
     request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
   removeQuoteLineItem: (quoteId: string, lineItemId: string) =>
     request<void>(`/quotes/${quoteId}/line-items/${lineItemId}`, { method: "DELETE" }),
+  getMarketingEvent: (eventId: string) => request<EventWithRegistrationsDto>(`/marketing-events/${eventId}`),
+  registerEventContact: (eventId: string, contactId: string) =>
+    request<CrmRecordDto>(`/marketing-events/${eventId}/registrations`, { method: "POST", body: JSON.stringify({ contactId }) }),
+  setRegistrationStatus: (registrationId: string, status: RegistrationStatus) =>
+    request<CrmRecordDto>(`/marketing-events/registrations/${registrationId}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   listDealSplits: (dealId: string) => request<CrmRecordDto[]>(`/deals/${dealId}/splits`),
   addDealSplit: (dealId: string, data: { repUserId: string; percent: number }) =>
     request<CrmRecordDto>(`/deals/${dealId}/splits`, { method: "POST", body: JSON.stringify(data) }),

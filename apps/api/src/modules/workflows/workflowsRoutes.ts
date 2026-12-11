@@ -63,6 +63,7 @@ const AddActionBody = z.object({
     "branch",
     "enroll_in_sequence",
     "rotate_owner",
+    "register_for_marketing_event",
   ]),
   config: z.unknown(),
   scopeConfig: ScopeConfig,

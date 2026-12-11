@@ -4418,6 +4418,45 @@ or a "Make primary" button (shown only once there's more than one in
 that card, since a single association is trivially already primary) -
 clicking it calls `setAssociationPrimary` and refreshes.
 
+## Marketing Events / webinar registration tracking (added 2026-12-12)
+
+HubSpot's CRM object for webinars/in-person events: create an event,
+register contacts, track per-registrant status, report attendance. The
+fourth and last item from the second HubSpot-gap audit this session ran
+(alongside "Rotate record to owner", recurring revenue on Deals, and
+primary company/structured association labels).
+
+Built entirely on the generic object model, same as Quotes/deal splits -
+`marketing_event` and `event_registration` are ordinary seeded object
+types (`seedDefaults.ts`), no new Prisma model/migration. A registration
+is its own record (not a list-valued field on the event, since the
+generic model has no list-valued property), associated to its event via
+label `"registration_of"` - the exact same "join object + label"
+pattern `quotesService.ts`'s `LINE_ITEM_LABEL` uses for quote line
+items. Which contact registered is a plain `contact_id` property on the
+registration (same "a single other record reference" shape as
+`meeting.host_user_id`), not a second association - there's only ever
+one registrant per registration row, so a full `Association` round trip
+for that side buys nothing.
+
+`marketingEventsService.ts`: `registerContact` is idempotent - the same
+"re-registering an already-registered record is a no-op, not a failure"
+posture `enroll_in_sequence`'s workflow action already applies, since the
+new `register_for_marketing_event` workflow action (`workflowEngine.ts`,
+a twelfth action type, same shape as the rest - no migration) calls it
+directly and a re-triggered workflow re-running it for an
+already-registered contact is an expected case. `setRegistrationStatus`
+validates against the four seeded statuses (`registered`/`attended`/
+`no_show`/`cancelled`).
+
+New dedicated page `MarketingEvents.tsx` (`/marketing-events`, under
+Marketing in the nav) - list events, create one, and a per-event detail
+view (registrant list + status dropdown + a "register a contact" form),
+same list+detail-with-join-records shape `Quotes.tsx` already uses for
+quotes/line items rather than the generic `ObjectWorkspace`.
+`event_registration` itself is never browsed directly (added to
+`KNOWN_OBJECT_TYPES` with no nav entry, same as `quote_line_item`).
+
 ## Pre-built report/dashboard templates (added 2026-12-09)
 
 `CustomReports.tsx`'s manual builder (object type + group-by property +

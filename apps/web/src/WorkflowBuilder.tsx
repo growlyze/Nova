@@ -34,6 +34,7 @@ const ACTION_TYPES = [
   "branch",
   "enroll_in_sequence",
   "rotate_owner",
+  "register_for_marketing_event",
 ] as const;
 type ActionType = (typeof ACTION_TYPES)[number];
 
@@ -68,6 +69,11 @@ const ACTION_META: Record<ActionType, { label: string; icon: string; description
     label: "Rotate record to owner",
     icon: "\u{1F3AF}",
     description: "Assign this record's owner from a team or a list of people, round robin, random, or by whoever has the fewest.",
+  },
+  register_for_marketing_event: {
+    label: "Register for marketing event",
+    icon: "\u{1F39F}\u{FE0F}",
+    description: "Register this contact for one of your marketing events (webinars, in-person events).",
   },
 };
 
@@ -126,6 +132,8 @@ function describeConfig(actionType: string, config: Record<string, unknown>): st
       const poolLabel = config.teamName ? `team "${String(config.teamName)}"` : `${(config.userNames as string[] | undefined)?.length ?? 0} people`;
       return `Rotate owner (${strategyLabel}) across ${poolLabel}`;
     }
+    case "register_for_marketing_event":
+      return `Register for event "${config.eventName ?? config.eventId}"`;
     default:
       return actionType;
   }
@@ -792,6 +800,9 @@ function ActionEditorPanel({
   );
   const [rotateFallbackUserId, setRotateFallbackUserId] = useState(String(existingConfig.fallbackUserId ?? ""));
 
+  const [marketingEvents, setMarketingEvents] = useState<CrmRecordDto[]>([]);
+  const [registerEventId, setRegisterEventId] = useState(String(existingConfig.eventId ?? ""));
+
   const existingArms = (existingConfig.arms as WorkflowBranchArmDto[] | undefined) ?? [];
   const [arms, setArms] = useState<
     { id: string; label: string; isDefault: boolean; condProperty: string; condOperator: ListOperator; condValue: string }[]
@@ -827,6 +838,7 @@ function ActionEditorPanel({
     api.listSequences().then(setSequences).catch(() => setSequences([]));
     api.listTeams().then(setTeams).catch(() => setTeams([]));
     api.listUsers().then(setUsers).catch(() => setUsers([]));
+    api.listRecords("marketing_event").then(setMarketingEvents).catch(() => setMarketingEvents([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -890,6 +902,8 @@ function ActionEditorPanel({
               strategy: rotateStrategy,
               fallbackUserId: rotateFallbackUserId || undefined,
             };
+      case "register_for_marketing_event":
+        return { eventId: registerEventId, eventName: marketingEvents.find((e) => e.id === registerEventId)?.primaryLabel };
     }
   }
 
@@ -918,6 +932,8 @@ function ActionEditorPanel({
         return !!enrollSequenceId;
       case "rotate_owner":
         return (rotatePoolType === "team" ? !!rotateTeamId : rotateUserIds.length > 0) && !!rotateFallbackUserId;
+      case "register_for_marketing_event":
+        return !!registerEventId;
     }
   }
 
@@ -1152,6 +1168,22 @@ function ActionEditorPanel({
               ))}
             </select>
           </label>
+        </div>
+      )}
+
+      {pickedType === "register_for_marketing_event" && (
+        <div>
+          <p className="nova-hint">
+            Registers this contact for one of your marketing events (manage events from the Marketing area first).
+          </p>
+          <select value={registerEventId} onChange={(e) => setRegisterEventId(e.target.value)}>
+            <option value="">Select an event...</option>
+            {marketingEvents.map((ev) => (
+              <option key={ev.id} value={ev.id}>
+                {ev.primaryLabel ?? ev.id}
+              </option>
+            ))}
+          </select>
         </div>
       )}
 

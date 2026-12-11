@@ -639,10 +639,29 @@ part of that explicit list.
   one off of. New integration tests covering the independence-from-
   stage-probability case, the not_set bucket, and closed-lost exclusion.
   See `docs/ARCHITECTURE.md` -> "Forecast categories" and
-  `docs/CHANGELOG.md` 2026-12-11. Two related gaps from the same audit
-  pass remain open: a rule-based branching chatbot distinct from the AI
-  assistant and human live chat, and a reusable email template library
-  distinct from Snippets.
+  `docs/CHANGELOG.md` 2026-12-11.
+- **Reusable email template library** (2026-12-11) - the last of the
+  small gaps from the same audit pass. New `email_template` object type
+  (`name`/`subject`/`body`/`category`), seed-only, same pattern as
+  `canned_reply`/Snippets but with its own subject - distinct from a
+  Snippet, which has no subject and is only ever pasted into a reply
+  being composed. New dedicated management page (`/email-templates`,
+  under Marketing), and a "Use template..." picker added to the one-off
+  email composer, Email blasts, and Sequences' EMAIL step editor - all
+  three reuse the existing `renderTemplate()` merge-field engine with
+  zero new code. No new Prisma model/migration, no new frontend
+  dependency (stays a plain textarea). Researched against the other
+  remaining gap (a rule-based chatflow bot) first - chatflows would need
+  >= 3 new Prisma models, new `Conversation` state, and nontrivial public
+  widget-JS changes (buttons, not just free text), so this, the
+  materially lighter and lower-risk build, went first. See
+  `docs/ARCHITECTURE.md` -> "Reusable email templates" and
+  `docs/CHANGELOG.md` 2026-12-11. One related gap from the same audit
+  pass remains open: a rule-based branching chatbot ("chatflow") distinct
+  from both the AI assistant and the human live-chat inbox - see the
+  research notes above for its rough shape (`Chatflow`/`ChatflowNode`/
+  `ChatflowOption` models, new `Conversation.chatflowId`/`currentNodeId`/
+  `botActive` fields, and public-widget support for clickable options).
 
 ## Next (in rough priority order)
 

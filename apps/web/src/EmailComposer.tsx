@@ -35,6 +35,7 @@ export function EmailComposer({
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [cannedReplies, setCannedReplies] = useState<CrmRecordDto[]>([]);
+  const [templates, setTemplates] = useState<CrmRecordDto[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -57,11 +58,29 @@ export function EmailComposer({
       .catch(() => {}); // snippet prefill is a convenience, not essential - fail silently
   }, [open, cannedReplies.length]);
 
+  useEffect(() => {
+    if (!open || templates.length > 0) return;
+    api
+      .listRecords("email_template")
+      .then(setTemplates)
+      .catch(() => {}); // template prefill is a convenience, not essential - fail silently
+  }, [open, templates.length]);
+
   function insertSnippet(cannedReplyId: string) {
     const reply = cannedReplies.find((r) => r.id === cannedReplyId);
     if (!reply) return;
     if (!subject && reply.primaryLabel) setSubject(reply.primaryLabel);
     setBody(String(reply.properties.body ?? ""));
+  }
+
+  function insertTemplate(templateId: string) {
+    const template = templates.find((t) => t.id === templateId);
+    if (!template) return;
+    // Unlike a snippet, a template's own subject always wins - that's the
+    // whole point of a template carrying one.
+    const templateSubject = template.properties.subject;
+    if (typeof templateSubject === "string" && templateSubject) setSubject(templateSubject);
+    setBody(String(template.properties.body ?? ""));
   }
 
   async function send(e: FormEvent) {
@@ -103,6 +122,18 @@ export function EmailComposer({
             required
           />
           <input placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+          {templates.length > 0 && (
+            <select defaultValue="" onChange={(e) => insertTemplate(e.target.value)}>
+              <option value="" disabled>
+                Use template...
+              </option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {String(t.properties.name ?? "Untitled")}
+                </option>
+              ))}
+            </select>
+          )}
           {cannedReplies.length > 0 && (
             <select defaultValue="" onChange={(e) => insertSnippet(e.target.value)}>
               <option value="" disabled>

@@ -24,6 +24,7 @@ export const KNOWN_OBJECT_TYPES = new Set([
   "quote",
   "quote_line_item",
   "canned_reply",
+  "email_template",
 ]);
 
 // The AI assistant and Settings/Billing are deliberately NOT nav items here
@@ -61,6 +62,7 @@ export const BASE_GROUPS: NavGroup[] = [
       { to: "/ab-tests", label: "A/B tests" },
       { to: "/forms", label: "Forms" },
       { to: "/email-blasts", label: "Email blasts" },
+      { to: "/email-templates", label: "Email templates" },
       { to: "/social-posts", label: "Social posts" },
       { to: "/lists", label: "Lists" },
       { to: "/tracking", label: "Website tracking" },

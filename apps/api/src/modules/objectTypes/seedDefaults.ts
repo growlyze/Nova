@@ -539,6 +539,26 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "body", label: "Body", fieldType: "TEXT", isRequired: true, group: "Reply" },
     ],
   },
+  {
+    // Reusable email templates (added 2026-12-11) - distinct from
+    // canned_reply above: a template carries its own `subject` and is
+    // meant to be reused across one-off emails, blasts, and sequence
+    // steps, not just pasted into a reply body. Same generic-object-type
+    // trick as canned_reply (no dedicated routes, no new Prisma model) -
+    // managed through /records/email_template CRUD, and its subject/body
+    // run through the exact same renderTemplate() merge-field engine
+    // (emailSender.ts) that sequence steps already use, with zero new
+    // code there.
+    name: "email_template",
+    label: "Email template",
+    pluralLabel: "Email templates",
+    properties: [
+      { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Template", isPinned: true },
+      { name: "subject", label: "Subject", fieldType: "TEXT", group: "Template" },
+      { name: "body", label: "Body", fieldType: "TEXT", isRequired: true, group: "Template" },
+      { name: "category", label: "Category", fieldType: "TEXT", group: "Template" },
+    ],
+  },
 ];
 
 export async function createObjectTypeFromDef(db: TenantDb, tenantId: string, def: ObjectTypeDef) {

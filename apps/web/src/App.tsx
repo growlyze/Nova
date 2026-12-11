@@ -29,6 +29,7 @@ import { SlaRules } from "./SlaRules.js";
 import { HelpDesk } from "./HelpDesk.js";
 import { Surveys } from "./Surveys.js";
 import { EmailBlasts } from "./EmailBlasts.js";
+import { EmailTemplates } from "./EmailTemplates.js";
 import { AbTests } from "./AbTests.js";
 import { Calendar } from "./Calendar.js";
 import { Assistant } from "./Assistant.js";
@@ -127,6 +128,7 @@ export default function App() {
               <Route path="help-desk" element={<HelpDesk />} />
               <Route path="surveys" element={<Surveys />} />
               <Route path="email-blasts" element={<EmailBlasts />} />
+              <Route path="email-templates" element={<EmailTemplates />} />
               <Route path="ab-tests" element={<AbTests />} />
               <Route path="calendar" element={<Calendar />} />
               <Route path="assistant" element={<Assistant />} />

@@ -2,6 +2,21 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Reusable email template library
+
+New `email_template` object type (seed-only, same generic-object-type
+trick as `canned_reply`/Snippets) - distinct from Snippets in that a
+template carries its own subject, not just a body blob to paste into a
+reply. Manageable through a small dedicated page (`/email-templates`,
+under Marketing) rather than the generic "Custom objects" nav, same
+reasoning as `canned_reply`. A "Use template..." picker now appears in
+the one-off email composer, Email blasts, and Sequences' EMAIL step
+editor, each filling both subject and body - reusing `renderTemplate`'s
+existing `{{property}}` merge-field engine with zero new code there. No
+new Prisma model, no migration, no new rich-text editor dependency
+(stays a plain textarea, consistent with every other email body field in
+this app).
+
 ## 2026-12-11 - Deal forecast categories (Pipeline/Best case/Most likely/Commit)
 
 A new rep-set `forecast_category` picklist on Deal (seed-only, no

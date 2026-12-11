@@ -4815,6 +4815,41 @@ New integration tests (`sequenceTaskSteps.integration.test.ts`) cover
 both the immediate-advance and pause/resume paths, including a tick while
 the task is still open confirming it does NOT resume early.
 
+## Reusable email templates (added 2026-12-11)
+
+A new `email_template` object type (`name`, `subject`, `body`, `category`)
+- the same generic-object-type/seed-only trick `canned_reply` ("Canned
+replies"/Snippets) above already uses, and deliberately distinct from
+it: a Snippet is a short text blob pasted into a reply body being
+composed, with no subject of its own; a template carries its own subject
+and is meant to be picked wholesale into a brand-new email (one-off
+send, blast, or sequence step), not edited into an existing one.
+
+Like `canned_reply`, it's added to `KNOWN_OBJECT_TYPES` (`navGroups.ts`)
+so it doesn't also show up in the generic "Custom objects" nav group -
+instead it gets its own small dedicated management page
+(`EmailTemplates.tsx`, `/email-templates`, under Marketing next to Email
+blasts), following the exact same list/create/delete shape as
+`HelpDesk.tsx`'s `CannedReplies` component, just against
+`/records/email_template` instead of `/records/canned_reply`.
+
+A "Use template..." picker (same shape as the existing snippet picker)
+was added to three existing subject+body UIs: the one-off record email
+composer (`EmailComposer.tsx`), Email blasts (`EmailBlasts.tsx`), and
+Sequences' EMAIL step editor (`Sequences.tsx`) - each fills both
+`subject` and `body` from the chosen template (overwriting subject,
+unlike a snippet, which only fills subject if empty - the template's own
+subject is the whole point of picking it). No new merge-field code was
+needed: a template's `{{property}}` placeholders render through the
+exact same `renderTemplate()` (`emailSender.ts`) every one of those three
+send paths already calls.
+
+No new Prisma model, no migration (seed-only, backfilled to existing
+tenants by `backfillObjectTypesForTenant` at boot like every other
+seeded property), and no new frontend dependency - the template body
+stays a plain `<textarea>`, consistent with every other email body field
+in this app (there is no rich-text editor anywhere in it today).
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

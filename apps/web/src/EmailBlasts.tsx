@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { api, type EmailBlastDto, type EmailBlastVariantStatsDto, type ListDto } from "./api.js";
+import { api, type CrmRecordDto, type EmailBlastDto, type EmailBlastVariantStatsDto, type ListDto } from "./api.js";
 
 /** Live standings for a blast currently running an A/B test (or already
  * finished one) - fetched on demand via a refresh button, not polled on an
@@ -73,6 +73,7 @@ export function EmailBlasts() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [expandedStatsFor, setExpandedStatsFor] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<CrmRecordDto[]>([]);
 
   async function refresh() {
     try {
@@ -87,7 +88,19 @@ export function EmailBlasts() {
 
   useEffect(() => {
     refresh();
+    api
+      .listRecords("email_template")
+      .then(setTemplates)
+      .catch(() => {}); // template prefill is a convenience, not essential - fail silently
   }, []);
+
+  function insertTemplate(templateId: string) {
+    const template = templates.find((t) => t.id === templateId);
+    if (!template) return;
+    const templateSubject = template.properties.subject;
+    if (typeof templateSubject === "string" && templateSubject) setSubject(templateSubject);
+    setBody(String(template.properties.body ?? ""));
+  }
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -168,6 +181,18 @@ export function EmailBlasts() {
           ))}
         </select>
         <input placeholder="Internal name" value={name} onChange={(e) => setName(e.target.value)} required />
+        {templates.length > 0 && (
+          <select defaultValue="" onChange={(e) => insertTemplate(e.target.value)}>
+            <option value="" disabled>
+              Use template...
+            </option>
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {String(t.properties.name ?? "Untitled")}
+              </option>
+            ))}
+          </select>
+        )}
         <input placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} required />
         <input placeholder="Body" value={body} onChange={(e) => setBody(e.target.value)} required />
         <label>

@@ -140,10 +140,26 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
   const [records, setRecords] = useState<CrmRecordDto[]>([]);
   const [enrollRecordId, setEnrollRecordId] = useState("");
   const [enrollNotice, setEnrollNotice] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<CrmRecordDto[]>([]);
 
   useEffect(() => {
     api.listRecords(sequence.objectType).then(setRecords).catch(() => setRecords([]));
   }, [sequence.objectType]);
+
+  useEffect(() => {
+    api
+      .listRecords("email_template")
+      .then(setTemplates)
+      .catch(() => {}); // template prefill is a convenience, not essential - fail silently
+  }, []);
+
+  function insertTemplate(templateId: string) {
+    const template = templates.find((t) => t.id === templateId);
+    if (!template) return;
+    const templateSubject = template.properties.subject;
+    if (typeof templateSubject === "string" && templateSubject) setSubject(templateSubject);
+    setBody(String(template.properties.body ?? ""));
+  }
 
   async function addStep(e: FormEvent) {
     e.preventDefault();
@@ -226,6 +242,18 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
       <form className="inline-form" onSubmit={addStep}>
         {stepType === "EMAIL" ? (
           <>
+            {templates.length > 0 && (
+              <select defaultValue="" onChange={(e) => insertTemplate(e.target.value)}>
+                <option value="" disabled>
+                  Use template...
+                </option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {String(t.properties.name ?? "Untitled")}
+                  </option>
+                ))}
+              </select>
+            )}
             <input placeholder="subject ({{property}} ok)" value={subject} onChange={(e) => setSubject(e.target.value)} required />
             <input placeholder="body ({{property}} ok)" value={body} onChange={(e) => setBody(e.target.value)} required />
           </>

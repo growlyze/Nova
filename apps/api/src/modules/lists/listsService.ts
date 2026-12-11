@@ -3,6 +3,7 @@ import { recordAudit } from "../audit/auditService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { matchesFilter, type FilterCondition, type FilterConfig } from "../../lib/conditionMatching.js";
 import type { RecordViewer } from "../records/recordsService.js";
+import { evaluateTriggers } from "../workflows/workflowEngine.js";
 
 export class ListTypeError extends Error {}
 
@@ -132,6 +133,20 @@ export async function addToStaticList(
     after: { listId: params.listId, recordId: params.recordId },
   });
 
+  // Workflow "Memberships" trigger (added 2026-12-10) - a STATIC list's
+  // membership is an explicit write (unlike a DYNAMIC list's, which is only
+  // ever detected as a side effect - see workflowEngine.ts's
+  // detectDynamicListTransitions), so this fires the synthetic
+  // "list_membership_changed" event directly rather than needing detection.
+  await evaluateTriggers(db, "list_membership_changed", {
+    tenantId: params.tenantId,
+    objectTypeId: list.objectTypeId,
+    recordId: params.recordId,
+    after: { listId: params.listId, direction: "entered" },
+    actorType: "USER",
+    actorId: params.actorId,
+  });
+
   return membership;
 }
 
@@ -155,5 +170,14 @@ export async function removeFromStaticList(
     actorId: params.actorId,
     action: "list.member.remove",
     after: { listId: params.listId, recordId: params.recordId },
+  });
+
+  await evaluateTriggers(db, "list_membership_changed", {
+    tenantId: params.tenantId,
+    objectTypeId: list.objectTypeId,
+    recordId: params.recordId,
+    after: { listId: params.listId, direction: "exited" },
+    actorType: "USER",
+    actorId: params.actorId,
   });
 }

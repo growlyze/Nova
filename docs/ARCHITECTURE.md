@@ -4640,6 +4640,47 @@ that transaction outright, failing every later statement in the same run
 transaction is aborted", not just this one action - found live while
 writing this feature's own integration test.
 
+## Workflow trigger: list membership changes (added 2026-12-11)
+
+Closes the "Memberships" tab gap from HubSpot's own trigger picker: a new
+`triggerEvent: "list_membership_changed"` (joining `record_created` /
+`property_changed` / `association_created`) lets a workflow fire when a
+record enters or exits a List (`modules/lists/listsService.ts`'s existing
+STATIC/DYNAMIC model - see "Lists" elsewhere in this doc). `triggerConfig`
+is `{listId, direction: "entered" | "exited"}`; an empty `direction` in
+`triggerConfig` matches either direction (same "no filter configured"
+convention `property_changed`'s `propertyName` already uses).
+
+**Two different firing paths, matching how each list type's membership
+already works**:
+
+- **STATIC** list membership is an explicit write
+  (`addToStaticList`/`removeFromStaticList`), so each of those now calls
+  `evaluateTriggers(db, "list_membership_changed", ...)` directly right
+  after its own `recordAudit` call, with `ctx.after` carrying the
+  synthetic `{listId, direction}` payload (not record properties - `after`
+  is reused loosely here rather than widening `TriggerContext` with a new
+  field, matching its existing `Record<string, unknown>` typing).
+- **DYNAMIC** list membership is never stored - it's computed live from
+  `filterConfig` on every read (same "never a stale cached counter"
+  philosophy as rollups) - so there's nothing to write to and nothing to
+  hook. Instead, a new `detectDynamicListTransitions` helper runs as a
+  side effect at the END of every `record_created`/`property_changed`
+  `evaluateTriggers` call: for every DYNAMIC list on that record's object
+  type, it diffs `matchesFilter(ctx.before, filter)` against
+  `matchesFilter(ctx.after, filter)`, and for each list whose membership
+  actually flipped, recurses into `evaluateTriggers` with the synthetic
+  `list_membership_changed` event (incrementing `depth`, so this still
+  counts against the existing `MAX_TRIGGER_DEPTH` cascade guard rather
+  than being a second, unbounded recursion path).
+
+`WEBHOOK_EVENT_MAP` (bridges internal trigger names to public webhook
+event names) is now a `Partial<Record<...>>` instead of a full `Record` -
+`list_membership_changed` is a synthetic, internally-derived event with
+no corresponding `PublicWebhookEvent`; adding one is a separate,
+orthogonal feature (the outbound webhook subscription surface), not
+needed to close this gap.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

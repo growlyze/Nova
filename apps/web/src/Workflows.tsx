@@ -6,6 +6,7 @@ const TRIGGER_EVENT_LABELS: Record<string, string> = {
   record_created: "Record is created",
   property_changed: "Property changes",
   association_created: "Association is created",
+  list_membership_changed: "List membership changes",
 };
 
 /**

@@ -19,7 +19,7 @@ import {
 import { getWorkflowRun, listWorkflowRuns } from "./workflowRunsService.js";
 import { FilterConfigSchema } from "../../lib/conditionMatching.js";
 
-const TriggerEventEnum = z.enum(["record_created", "property_changed", "association_created"]);
+const TriggerEventEnum = z.enum(["record_created", "property_changed", "association_created", "list_membership_changed"]);
 
 const CreateWorkflowBody = z.object({
   name: z.string().min(1),

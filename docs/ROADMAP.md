@@ -589,6 +589,19 @@ part of that explicit list.
   re-enrollment path; verified live via curl and a Puppeteer UI pass. See
   `docs/ARCHITECTURE.md` -> "'Enroll in a sequence' workflow action" and
   `docs/CHANGELOG.md` 2026-12-10.
+- **Workflow trigger: list membership changes** (2026-12-11) - closes the
+  "Memberships" tab gap from HubSpot's own trigger picker (alongside
+  "Enroll in a sequence" from the same side-by-side screenshot review).
+  Fires on both STATIC lists (direct call from the explicit
+  add/remove-member write) and DYNAMIC lists (detected as a side effect
+  of `record_created`/`property_changed`, since DYNAMIC membership is
+  never stored). New integration tests covering a STATIC list's
+  enter/exit and a DYNAMIC list's filter-boundary crossing; wired into
+  the "Create workflow" wizard. See `docs/ARCHITECTURE.md` -> "Workflow
+  trigger: list membership changes" and `docs/CHANGELOG.md` 2026-12-11.
+  The "Events" tab (email opened/clicked, call logged, SMS received as
+  workflow triggers) from the same HubSpot screenshots is still open -
+  deferred as a separate increment.
 
 ## Next (in rough priority order)
 

@@ -5,6 +5,7 @@ import {
   LIST_OPERATORS,
   type CrmRecordDto,
   type EmailSequenceDto,
+  type ListDto,
   type ListFilterCondition,
   type ListFilterConfig,
   type ListOperator,
@@ -80,6 +81,7 @@ const TRIGGER_EVENT_LABELS: Record<string, string> = {
   record_created: "a record is created",
   property_changed: "a property changes",
   association_created: "an association is created",
+  list_membership_changed: "list membership changes",
 };
 
 function describeConfig(actionType: string, config: Record<string, unknown>): string {
@@ -150,6 +152,11 @@ export function WorkflowBuilder() {
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
+  const [lists, setLists] = useState<ListDto[]>([]);
+
+  useEffect(() => {
+    api.listLists().then(setLists).catch(() => setLists([]));
+  }, []);
 
   async function refresh() {
     if (!workflowId) return;
@@ -269,10 +276,21 @@ export function WorkflowBuilder() {
           <div>
             <strong>Trigger</strong>
             <p>
-              When {TRIGGER_EVENT_LABELS[workflow.triggerEvent] ?? workflow.triggerEvent} on a {triggerType?.label ?? workflow.triggerObjectType}
-              {workflow.triggerEvent === "property_changed" && workflow.triggerConfig.propertyName
-                ? ` (specifically "${workflow.triggerConfig.propertyName}")`
-                : ""}
+              {workflow.triggerEvent === "list_membership_changed" ? (
+                <>
+                  When a record {String(workflow.triggerConfig.direction ?? "entered")} the list &quot;
+                  {lists.find((l) => l.id === workflow.triggerConfig.listId)?.name ?? String(workflow.triggerConfig.listId ?? "")}
+                  &quot;
+                </>
+              ) : (
+                <>
+                  When {TRIGGER_EVENT_LABELS[workflow.triggerEvent] ?? workflow.triggerEvent} on a{" "}
+                  {triggerType?.label ?? workflow.triggerObjectType}
+                  {workflow.triggerEvent === "property_changed" && workflow.triggerConfig.propertyName
+                    ? ` (specifically "${workflow.triggerConfig.propertyName}")`
+                    : ""}
+                </>
+              )}
             </p>
           </div>
         </div>

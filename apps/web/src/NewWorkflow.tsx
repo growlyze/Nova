@@ -1,15 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "./api.js";
+import { api, type ListDto } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
-const TRIGGER_EVENTS = ["record_created", "property_changed", "association_created"] as const;
+const TRIGGER_EVENTS = ["record_created", "property_changed", "association_created", "list_membership_changed"] as const;
 type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
 
 const TRIGGER_EVENT_LABELS: Record<TriggerEvent, string> = {
   record_created: "Record is created",
   property_changed: "Property changes",
   association_created: "Association is created",
+  list_membership_changed: "List membership changes",
 };
 
 const TRIGGER_EVENT_META: Record<TriggerEvent, { icon: string; description: string }> = {
@@ -19,6 +20,10 @@ const TRIGGER_EVENT_META: Record<TriggerEvent, { icon: string; description: stri
     description: "Fires whenever a property on this record type is updated - optionally only one specific property.",
   },
   association_created: { icon: "\u{1F517}", description: "Fires when this record type gets linked to another record." },
+  list_membership_changed: {
+    icon: "\u{1F4CB}",
+    description: "Fires when a record enters or exits one of your lists (static or dynamic).",
+  },
 };
 
 /**
@@ -39,10 +44,18 @@ export function NewWorkflow() {
   const [triggerEvent, setTriggerEvent] = useState<TriggerEvent | null>(null);
   const [objectType, setObjectType] = useState("");
   const [propertyName, setPropertyName] = useState("");
+  const [lists, setLists] = useState<ListDto[]>([]);
+  const [listId, setListId] = useState("");
+  const [direction, setDirection] = useState<"entered" | "exited">("entered");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    api.listLists().then(setLists).catch(() => setLists([]));
+  }, []);
+
   const objectTypeDef = objectTypes.find((t) => t.name === objectType);
+  const selectedList = lists.find((l) => l.id === listId);
 
   async function createWorkflow(e: FormEvent) {
     e.preventDefault();
@@ -50,7 +63,12 @@ export function NewWorkflow() {
     setError(null);
     setCreating(true);
     try {
-      const triggerConfig = triggerEvent === "property_changed" && propertyName ? { propertyName } : undefined;
+      const triggerConfig =
+        triggerEvent === "property_changed" && propertyName
+          ? { propertyName }
+          : triggerEvent === "list_membership_changed" && listId
+            ? { listId, direction }
+            : undefined;
       const created = await api.createWorkflow({
         name: name.trim(),
         triggerObjectType: objectType,
@@ -112,7 +130,35 @@ export function NewWorkflow() {
             ))}
           </div>
 
-          {triggerEvent && (
+          {triggerEvent === "list_membership_changed" && (
+            <>
+              <select
+                value={listId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setListId(next);
+                  const list = lists.find((l) => l.id === next);
+                  setObjectType(list?.objectTypeName ?? "");
+                }}
+              >
+                <option value="">Trigger list...</option>
+                {lists.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} ({l.objectTypeLabel})
+                  </option>
+                ))}
+              </select>
+
+              {listId && (
+                <select value={direction} onChange={(e) => setDirection(e.target.value as "entered" | "exited")}>
+                  <option value="entered">Record enters the list</option>
+                  <option value="exited">Record exits the list</option>
+                </select>
+              )}
+            </>
+          )}
+
+          {triggerEvent && triggerEvent !== "list_membership_changed" && (
             <>
               <select
                 value={objectType}
@@ -161,12 +207,21 @@ export function NewWorkflow() {
           <span className="workflow-wizard-step">Step 3 of 3: Review</span>
           <strong>Ready to create</strong>
           <p>
-            New workflow &quot;{name}&quot; - triggers when {TRIGGER_EVENT_LABELS[triggerEvent].toLowerCase()} on a{" "}
-            {objectTypeDef?.label ?? objectType}
-            {triggerEvent === "property_changed" && propertyName
-              ? ` (specifically "${objectTypeDef?.properties.find((p) => p.name === propertyName)?.label ?? propertyName}")`
-              : ""}
-            . You&apos;ll add its steps next.
+            {triggerEvent === "list_membership_changed" ? (
+              <>
+                New workflow &quot;{name}&quot; - triggers when a record {direction} the list &quot;
+                {selectedList?.name ?? listId}&quot;. You&apos;ll add its steps next.
+              </>
+            ) : (
+              <>
+                New workflow &quot;{name}&quot; - triggers when {TRIGGER_EVENT_LABELS[triggerEvent].toLowerCase()} on a{" "}
+                {objectTypeDef?.label ?? objectType}
+                {triggerEvent === "property_changed" && propertyName
+                  ? ` (specifically "${objectTypeDef?.properties.find((p) => p.name === propertyName)?.label ?? propertyName}")`
+                  : ""}
+                . You&apos;ll add its steps next.
+              </>
+            )}
           </p>
           <div className="inline-form">
             <button type="button" onClick={() => setStep(2)}>

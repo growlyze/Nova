@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Workflow trigger: list membership changes
+
+New `list_membership_changed` workflow trigger - closes the
+"Memberships" tab gap from HubSpot's trigger picker. Fires when a record
+enters or exits a List: directly from the explicit write for STATIC
+lists, and detected as a side effect of `record_created`/
+`property_changed` (diffing filter-match before vs. after) for DYNAMIC
+lists, whose membership is never stored. Wired into the "Create
+workflow" wizard with a list + enter/exit picker.
+
 ## 2026-12-10 - "Enroll in a sequence" workflow action
 
 New `enroll_in_sequence` workflow action type, directly reusing the

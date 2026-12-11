@@ -20,12 +20,17 @@ import {
   type WorkflowRunStepInput,
 } from "./workflowRunsService.js";
 
-export type TriggerEvent = "record_created" | "property_changed" | "association_created";
+export type TriggerEvent = "record_created" | "property_changed" | "association_created" | "list_membership_changed";
 
 /** Bridges this engine's internal trigger names to the public webhook event
  * names a tenant subscribes to - kept distinct so the public API surface
- * doesn't have to change if internal trigger naming ever does. */
-const WEBHOOK_EVENT_MAP: Record<TriggerEvent, PublicWebhookEvent> = {
+ * doesn't have to change if internal trigger naming ever does. Partial, not
+ * a full Record: "list_membership_changed" (added 2026-12-10) is a
+ * synthetic, internally-derived event (see detectDynamicListTransitions
+ * below) with no corresponding PublicWebhookEvent - adding one is a
+ * separate, orthogonal feature (the outbound webhook subscription surface)
+ * not needed to close the HubSpot "Memberships" trigger gap this closes. */
+const WEBHOOK_EVENT_MAP: Partial<Record<TriggerEvent, PublicWebhookEvent>> = {
   record_created: "record.created",
   property_changed: "record.updated",
   association_created: "association.created",
@@ -51,11 +56,27 @@ interface PropertyChangedTriggerConfig {
   toValue?: unknown;
 }
 
+interface ListMembershipTriggerConfig {
+  listId?: string;
+  direction?: "entered" | "exited";
+}
+
 function matchesTriggerConfig(
   event: TriggerEvent,
   triggerConfig: unknown,
   ctx: TriggerContext,
 ): boolean {
+  if (event === "list_membership_changed") {
+    const config = (triggerConfig ?? {}) as ListMembershipTriggerConfig;
+    // `ctx.after` here isn't record properties (unlike every other event) -
+    // it's the synthetic {listId, direction} payload detectDynamicListTransitions
+    // / listsService.ts's addToStaticList/removeFromStaticList build for
+    // this event specifically.
+    const after = ctx.after as { listId?: string; direction?: string } | undefined;
+    if (!config.listId || !after?.listId || config.listId !== after.listId) return false;
+    if (config.direction && config.direction !== after.direction) return false;
+    return true;
+  }
   if (event !== "property_changed") return true;
   const config = (triggerConfig ?? {}) as PropertyChangedTriggerConfig;
   if (!config.propertyName) return true; // no filter configured -> any property change matches
@@ -599,6 +620,35 @@ export async function executeActionsFrom(
 }
 
 /**
+ * DYNAMIC lists (lists/listsService.ts) have no stored membership - it's
+ * recomputed from filterConfig on every read, same "never a stale cached
+ * counter" philosophy as rollups. So unlike a STATIC list (whose
+ * enter/exit is an explicit write - see addToStaticList/removeFromStaticList
+ * below), a DYNAMIC list's membership can only change as a SIDE EFFECT of a
+ * record being created or having a property changed - this diffs
+ * "would this record have matched before" vs "does it match now" for every
+ * DYNAMIC list on the record's object type, right after evaluateTriggers'
+ * own direct-match workflows have run for the real event. A record with no
+ * `before` (record_created) is treated as not-a-member beforehand, same
+ * "didn't exist yet" reasoning as a brand-new row having no prior state.
+ */
+async function detectDynamicListTransitions(
+  db: TenantDb,
+  ctx: TriggerContext,
+): Promise<{ listId: string; direction: "entered" | "exited" }[]> {
+  const lists = await db.list.findMany({ where: { tenantId: ctx.tenantId, objectTypeId: ctx.objectTypeId, type: "DYNAMIC" } });
+  const transitions: { listId: string; direction: "entered" | "exited" }[] = [];
+  for (const list of lists) {
+    const filter = list.filterConfig as unknown as FilterConfig;
+    const wasMember = ctx.before ? matchesFilter(ctx.before, filter) : false;
+    const isMember = ctx.after ? matchesFilter(ctx.after, filter) : false;
+    if (wasMember === isMember) continue;
+    transitions.push({ listId: list.id, direction: isMember ? "entered" : "exited" });
+  }
+  return transitions;
+}
+
+/**
  * Finds every active workflow matching this event on this object type, and
  * runs each one's actions in order. Called from inside the same transaction
  * as the mutation that triggered it (records/associations services), so a
@@ -626,16 +676,19 @@ export async function evaluateTriggers(
 
   const objectType = await db.objectTypeDefinition.findUniqueOrThrow({ where: { id: ctx.objectTypeId } });
 
-  await dispatchWebhookEvent(db, {
-    tenantId: ctx.tenantId,
-    eventType: WEBHOOK_EVENT_MAP[event],
-    payload: {
-      objectType: objectType.name,
-      recordId: ctx.recordId,
-      before: ctx.before,
-      after: ctx.after,
-    },
-  });
+  const webhookEventType = WEBHOOK_EVENT_MAP[event];
+  if (webhookEventType) {
+    await dispatchWebhookEvent(db, {
+      tenantId: ctx.tenantId,
+      eventType: webhookEventType,
+      payload: {
+        objectType: objectType.name,
+        recordId: ctx.recordId,
+        before: ctx.before,
+        after: ctx.after,
+      },
+    });
+  }
 
   const workflows = await db.workflowDefinition.findMany({
     where: {
@@ -689,5 +742,25 @@ export async function evaluateTriggers(
       waitingAt: pausedAt ? { ...pausedAt, resumeDepth: depth } : undefined,
       resolvedArmIds,
     });
+  }
+
+  // DYNAMIC list membership (added 2026-12-10) - a derived side effect of
+  // this same event, not a new entry point: a record creation/update can
+  // silently cross a DYNAMIC list's filter boundary, so every such event
+  // re-checks for that here and recurses into this same function with a
+  // synthetic "list_membership_changed" event per list actually crossed.
+  // STATIC list membership instead fires directly from
+  // listsService.ts's addToStaticList/removeFromStaticList, since that's
+  // an explicit write, not something to detect.
+  if (event === "record_created" || event === "property_changed") {
+    const transitions = await detectDynamicListTransitions(db, ctx);
+    for (const transition of transitions) {
+      await evaluateTriggers(
+        db,
+        "list_membership_changed",
+        { ...ctx, after: { listId: transition.listId, direction: transition.direction } },
+        depth + 1,
+      );
+    }
   }
 }

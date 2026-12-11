@@ -32,8 +32,9 @@ describe.skipIf(!dbAvailable)("marketingEventsService", () => {
     const registration = await withTenant(tenantId, (db) =>
       registerContact(db, { tenantId, eventId: event.id, contactId: contact.id, actorType: "USER", actorId: "test" }),
     );
-    expect(registration.properties.status).toBe("registered");
-    expect(registration.properties.contact_id).toBe(contact.id);
+    const props = registration.properties as Record<string, unknown>;
+    expect(props.status).toBe("registered");
+    expect(props.contact_id).toBe(contact.id);
 
     const { registrations } = await withTenant(tenantId, (db) => getEventWithRegistrations(db, tenantId, event.id));
     expect(registrations).toHaveLength(1);
@@ -66,7 +67,7 @@ describe.skipIf(!dbAvailable)("marketingEventsService", () => {
     const updated = await withTenant(tenantId, (db) =>
       setRegistrationStatus(db, { tenantId, registrationId: registration.id, status: "attended", actorId: "test" }),
     );
-    expect(updated.properties.status).toBe("attended");
+    expect((updated.properties as Record<string, unknown>).status).toBe("attended");
   });
 
   it("rejects an invalid status", async () => {

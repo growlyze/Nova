@@ -64,8 +64,9 @@ describe.skipIf(!dbAvailable)("workflow action: register_for_marketing_event", (
 
     const { registrations } = await withTenant(tenantId, (db) => getEventWithRegistrations(db, tenantId, eventId));
     expect(registrations).toHaveLength(1);
-    expect(registrations[0].properties.contact_id).toBe(contactId);
-    expect(registrations[0].properties.status).toBe("registered");
+    const regProps = registrations[0].properties as Record<string, unknown>;
+    expect(regProps.contact_id).toBe(contactId);
+    expect(regProps.status).toBe("registered");
   });
 
   it("fails the step with a clear error when eventId is missing", async () => {

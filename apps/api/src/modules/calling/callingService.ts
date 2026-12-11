@@ -6,6 +6,7 @@ import { recordAudit } from "../audit/auditService.js";
 import { decryptSecret, encryptSecret } from "../../lib/crypto.js";
 import { fetchWithTimeout } from "../../lib/fetchWithTimeout.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { evaluateTriggersForRecord } from "../workflows/workflowEngine.js";
 
 export class TwilioNotConnectedError extends Error {}
 /** The calling rep hasn't set their own phone number yet - real
@@ -258,6 +259,16 @@ export async function placeCall(
       createdBy: params.actorId,
     },
   });
+  // "call_logged" workflow trigger (added 2026-12-11) - fires the moment
+  // the call is logged, same as HubSpot's own "Call" event, not on a later
+  // status transition (completed/failed) - see workflowEngine.ts's
+  // evaluateTriggersForRecord doc comment.
+  await evaluateTriggersForRecord(db, "call_logged", {
+    tenantId: params.tenantId,
+    recordId: call.recordId,
+    actorType: "USER",
+    actorId: params.actorId,
+  });
 
   try {
     const authToken = decryptSecret(connection.authTokenEnc);
@@ -447,7 +458,7 @@ export async function recordInboundCall(
   params: { tenantId: string; fromNumber: string; toNumber: string; callSid: string },
 ) {
   const recordId = await findContactByPhone(db, params.tenantId, params.fromNumber).catch(() => null);
-  return db.callActivity.create({
+  const call = await db.callActivity.create({
     data: {
       tenantId: params.tenantId,
       recordId: recordId ?? undefined,
@@ -459,4 +470,11 @@ export async function recordInboundCall(
       createdBy: "system:inbound_call",
     },
   });
+  await evaluateTriggersForRecord(db, "call_logged", {
+    tenantId: params.tenantId,
+    recordId: call.recordId,
+    actorType: "SYSTEM",
+    actorId: "system:inbound_call",
+  });
+  return call;
 }

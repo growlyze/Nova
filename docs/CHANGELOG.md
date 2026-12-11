@@ -2,6 +2,17 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Workflow triggers: email opened/clicked, call logged, SMS received
+
+Closes the "Events" tab gap from HubSpot's trigger picker (the other half
+of the previous entry's "Memberships" gap, from the same screenshot
+review). Four new triggers - `email_opened`, `email_clicked`,
+`call_logged`, `sms_received` - firing from the email open/click tracking
+routes, all three call-logging paths, and inbound SMS, via a new
+`evaluateTriggersForRecord` helper that resolves a trigger's object type
+from just a `recordId` (these models don't store one directly). No-ops
+for an unattributed inbound call/text, same as HubSpot's own behavior.
+
 ## 2026-12-11 - Workflow trigger: list membership changes
 
 New `list_membership_changed` workflow trigger - closes the

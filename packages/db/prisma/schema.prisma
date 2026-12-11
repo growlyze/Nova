@@ -504,7 +504,7 @@ model WorkflowDefinition {
   tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name             String
   triggerObjectType String
-  triggerEvent     String   // record_created | property_changed | association_created | list_membership_changed
+  triggerEvent     String   // record_created | property_changed | association_created | list_membership_changed | email_opened | email_clicked | call_logged | sms_received
   triggerConfig    Json     @default("{}")
   isActive         Boolean  @default(false)
   createdAt        DateTime @default(now())

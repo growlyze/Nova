@@ -4681,6 +4681,71 @@ no corresponding `PublicWebhookEvent`; adding one is a separate,
 orthogonal feature (the outbound webhook subscription surface), not
 needed to close this gap.
 
+## Workflow triggers: the "Events" tab - email opened/clicked, call logged, SMS received (added 2026-12-11)
+
+Closes the other half of HubSpot's trigger picker gap (the "Events" tab,
+alongside "Memberships" above): four new `TriggerEvent` variants -
+`email_opened`, `email_clicked`, `call_logged`, `sms_received`.
+
+**The shared problem these all have, and its one fix**: `evaluateTriggers`
+needs a resolved `objectTypeId`, but the models behind these events -
+`EmailSendLog`, `CallActivity`, `SmsMessage` - only carry an optional
+`recordId`, never an `objectTypeId` of their own (unlike
+`record_created`/`property_changed`/`association_created`, fired from
+`recordsService.ts`/`associationsService.ts`, which already have the
+object type resolved in hand). A new exported helper,
+`evaluateTriggersForRecord` (`workflowEngine.ts`), takes just `recordId`,
+looks its `objectTypeId` up via `crmRecord.findUnique`, and no-ops when
+`recordId` is null/undefined or doesn't resolve - the same "skip, don't
+guess" rule every other trigger already applies implicitly by requiring a
+real record. This is also why an unattributed inbound call/text (no
+contact matched by phone number - see `findContactByPhone`'s documented
+limitations) or an email sent with no linked record silently doesn't fire
+these triggers at all, same as HubSpot's own behavior for an event with no
+associated contact.
+
+**Where each one fires**, right after its row is created/updated, inside
+the same transaction as that write:
+
+- `email_opened` / `email_clicked` - `publicEmailTrackingRoutes.ts`'s pixel
+  and click-redirect handlers, each ONLY on the first open/click (the same
+  `updateMany` + null-guard `openedAt`/`firstClickedAt` already used to
+  track "time of first" - see "Email open/click tracking" above) -
+  otherwise an email client prefetching the same pixel, or a recipient
+  clicking the same link twice, would re-enroll a workflow every time.
+- `call_logged` - fires once, at `CallActivity` creation, from all three
+  places one gets created: `placeCall` (real outbound), `recordInboundCall`
+  (real inbound, Twilio's VoiceUrl webhook), and `logEngagement`'s "call"
+  branch (manual log). Matches HubSpot's own "Call" event firing on
+  logging, not on a later status transition (completed/failed) - no
+  separate trigger for that in this pass.
+- `sms_received` - fires once, at `SmsMessage` creation, from
+  `recordInboundSms` (Twilio's SmsUrl webhook) - for every inbound text,
+  including a STOP/START/HELP compliance keyword (it IS a received
+  message), before smsService.ts's keyword-specific opt-out/opt-in
+  handling runs.
+
+**A real circular import, left in place deliberately**: `smsService.ts`
+and `callingService.ts` now both import `evaluateTriggersForRecord` from
+`workflowEngine.ts`, which already imports `sendSms` from `smsService.ts`
+(for the `send_sms` workflow action) - so the module graph is cyclic
+(`workflowEngine.ts` -> `smsService.ts` -> `callingService.ts` ->
+`workflowEngine.ts`, plus a direct `workflowEngine.ts` -> `smsService.ts`
+edge). This resolves cleanly under Node's native ESM: every symbol
+involved is an `export async function` declaration (hoisted, and ESM
+bindings are live references resolved at call time, not import time), and
+none of these functions are invoked at module top-level - only later,
+during request handling, by which point the whole module graph has
+finished loading. Verified live via this feature's own integration tests
+(`workflowEventsTriggers.integration.test.ts`), not just by reasoning
+about it.
+
+No `triggerConfig` filtering for these four (e.g. "only this specific
+email template," which HubSpot's own email-event trigger offers) - out of
+scope for this pass, same "no filter configured -> matches anything"
+default `property_changed`'s optional `propertyName` already uses when
+unset.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -5,6 +5,7 @@ import { createRecord } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createAssociation } from "../associations/associationsService.js";
 import { createEvent, CalendarNotConnectedError } from "../calendar/calendarService.js";
+import { evaluateTriggersForRecord } from "../workflows/workflowEngine.js";
 
 export type EngagementInput =
   | { type: "note"; body: string }
@@ -77,7 +78,7 @@ export async function logEngagement(
   }
 
   if (input.type === "call") {
-    return db.callActivity.create({
+    const call = await db.callActivity.create({
       data: {
         tenantId,
         recordId,
@@ -94,6 +95,8 @@ export async function logEngagement(
         createdBy: actorId,
       },
     });
+    await evaluateTriggersForRecord(db, "call_logged", { tenantId, recordId: call.recordId, actorType, actorId });
+    return call;
   }
 
   // task / meeting: create the record the normal way, associate it back to

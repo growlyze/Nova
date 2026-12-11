@@ -4,6 +4,7 @@ import { brand } from "@nova/config";
 import { recordAudit } from "../audit/auditService.js";
 import { decryptSecret } from "../../lib/crypto.js";
 import { findContactByPhone, normalizePhone, twilioApi, TwilioNotConnectedError } from "../calling/callingService.js";
+import { evaluateTriggersForRecord } from "../workflows/workflowEngine.js";
 
 /** A recipient has texted STOP and not since re-opted in - blocks sendSms
  * entirely, before any row is created. This is the real compliance
@@ -132,6 +133,15 @@ export async function recordInboundSms(
       externalMessageSid: params.messageSid,
       createdBy: "system:inbound_sms",
     },
+  });
+  // "sms_received" workflow trigger (added 2026-12-11) - fires for every
+  // inbound text, including a STOP/START/HELP compliance keyword (it IS a
+  // received message), before the keyword-specific branches below.
+  await evaluateTriggersForRecord(db, "sms_received", {
+    tenantId: params.tenantId,
+    recordId: message.recordId,
+    actorType: "SYSTEM",
+    actorId: "system:inbound_sms",
   });
 
   if (STOP_KEYWORDS.has(normalizedBody)) {

@@ -3,7 +3,16 @@ import { useNavigate } from "react-router-dom";
 import { api, type ListDto } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
-const TRIGGER_EVENTS = ["record_created", "property_changed", "association_created", "list_membership_changed"] as const;
+const TRIGGER_EVENTS = [
+  "record_created",
+  "property_changed",
+  "association_created",
+  "list_membership_changed",
+  "email_opened",
+  "email_clicked",
+  "call_logged",
+  "sms_received",
+] as const;
 type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
 
 const TRIGGER_EVENT_LABELS: Record<TriggerEvent, string> = {
@@ -11,6 +20,10 @@ const TRIGGER_EVENT_LABELS: Record<TriggerEvent, string> = {
   property_changed: "Property changes",
   association_created: "Association is created",
   list_membership_changed: "List membership changes",
+  email_opened: "Email is opened",
+  email_clicked: "Email link is clicked",
+  call_logged: "Call is logged",
+  sms_received: "SMS is received",
 };
 
 const TRIGGER_EVENT_META: Record<TriggerEvent, { icon: string; description: string }> = {
@@ -24,6 +37,10 @@ const TRIGGER_EVENT_META: Record<TriggerEvent, { icon: string; description: stri
     icon: "\u{1F4CB}",
     description: "Fires when a record enters or exits one of your lists (static or dynamic).",
   },
+  email_opened: { icon: "\u{1F4E7}", description: "Fires the first time this record opens an email sent to them." },
+  email_clicked: { icon: "\u{1F5B1}\u{FE0F}", description: "Fires the first time this record clicks a link in an email sent to them." },
+  call_logged: { icon: "\u{1F4DE}", description: "Fires when a call - real or manually logged - is recorded for this record." },
+  sms_received: { icon: "\u{1F4AC}", description: "Fires when this record texts your connected number." },
 };
 
 /**

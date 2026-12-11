@@ -82,6 +82,10 @@ const TRIGGER_EVENT_LABELS: Record<string, string> = {
   property_changed: "a property changes",
   association_created: "an association is created",
   list_membership_changed: "list membership changes",
+  email_opened: "an email is opened",
+  email_clicked: "an email link is clicked",
+  call_logged: "a call is logged",
+  sms_received: "an SMS is received",
 };
 
 function describeConfig(actionType: string, config: Record<string, unknown>): string {

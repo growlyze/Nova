@@ -599,9 +599,20 @@ part of that explicit list.
   enter/exit and a DYNAMIC list's filter-boundary crossing; wired into
   the "Create workflow" wizard. See `docs/ARCHITECTURE.md` -> "Workflow
   trigger: list membership changes" and `docs/CHANGELOG.md` 2026-12-11.
-  The "Events" tab (email opened/clicked, call logged, SMS received as
-  workflow triggers) from the same HubSpot screenshots is still open -
-  deferred as a separate increment.
+- **Workflow triggers: the "Events" tab** (2026-12-11) - closes the other
+  half of the same HubSpot trigger-picker gap: `email_opened`,
+  `email_clicked`, `call_logged`, `sms_received`. A new
+  `evaluateTriggersForRecord` helper resolves a trigger's object type from
+  just a `recordId`, since `EmailSendLog`/`CallActivity`/`SmsMessage`
+  don't store one directly; no-ops for an unattributed inbound call/text,
+  same as HubSpot's own behavior. New integration tests covering all
+  four (including the first-open/first-click-only and
+  attributed-vs-unattributed-inbound-call cases); verified live via the
+  full workflows/email/calling/sms/engagements/records/lists suite with
+  no regressions. See `docs/ARCHITECTURE.md` -> "Workflow triggers: the
+  'Events' tab" and `docs/CHANGELOG.md` 2026-12-11. HubSpot's own trigger
+  picker's remaining tabs (page views/forms, which need a visitor-identity
+  system this app doesn't have) stay out of scope.
 
 ## Next (in rough priority order)
 

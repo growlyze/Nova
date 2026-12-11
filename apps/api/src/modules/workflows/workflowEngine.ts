@@ -20,7 +20,15 @@ import {
   type WorkflowRunStepInput,
 } from "./workflowRunsService.js";
 
-export type TriggerEvent = "record_created" | "property_changed" | "association_created" | "list_membership_changed";
+export type TriggerEvent =
+  | "record_created"
+  | "property_changed"
+  | "association_created"
+  | "list_membership_changed"
+  | "email_opened"
+  | "email_clicked"
+  | "call_logged"
+  | "sms_received";
 
 /** Bridges this engine's internal trigger names to the public webhook event
  * names a tenant subscribes to - kept distinct so the public API surface
@@ -763,4 +771,34 @@ export async function evaluateTriggers(
       );
     }
   }
+}
+
+/**
+ * Closes the "Events" tab gap from HubSpot's own trigger picker (added
+ * 2026-12-11): email opened/clicked, a call logged, an SMS received. Unlike
+ * record_created/property_changed/association_created (fired from
+ * recordsService.ts/associationsService.ts, which already have a resolved
+ * ObjectTypeDefinition in hand), the models behind these three events -
+ * EmailSendLog, CallActivity, SmsMessage - carry only an optional `recordId`
+ * and no `objectTypeId` of their own, so this resolves it by looking the
+ * record up. No-ops when `recordId` is null/undefined (an unattributed
+ * inbound call/text, or an email sent with no linked record) or doesn't
+ * resolve to a real record - same "skip, don't guess" rule record_created
+ * already applies implicitly by requiring a real record to begin with.
+ */
+export async function evaluateTriggersForRecord(
+  db: TenantDb,
+  event: TriggerEvent,
+  params: { tenantId: string; recordId: string | null | undefined; actorType: ActorType; actorId: string },
+): Promise<void> {
+  if (!params.recordId) return;
+  const record = await db.crmRecord.findUnique({ where: { id: params.recordId }, select: { objectTypeId: true } });
+  if (!record) return;
+  await evaluateTriggers(db, event, {
+    tenantId: params.tenantId,
+    objectTypeId: record.objectTypeId,
+    recordId: params.recordId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+  });
 }

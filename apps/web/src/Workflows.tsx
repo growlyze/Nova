@@ -7,6 +7,10 @@ const TRIGGER_EVENT_LABELS: Record<string, string> = {
   property_changed: "Property changes",
   association_created: "Association is created",
   list_membership_changed: "List membership changes",
+  email_opened: "Email is opened",
+  email_clicked: "Email link is clicked",
+  call_logged: "Call is logged",
+  sms_received: "SMS is received",
 };
 
 /**

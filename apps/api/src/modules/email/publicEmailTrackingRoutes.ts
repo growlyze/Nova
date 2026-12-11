@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { withTenant } from "@nova/db";
 import { resolveEmailSendLogTenant } from "./emailSender.js";
+import { evaluateTriggersForRecord } from "../workflows/workflowEngine.js";
 
 // A single transparent 1x1 GIF, reused for every open - this is the actual
 // payload of the tracking pixel emailSender.ts embeds in every HTML email.
@@ -39,10 +40,22 @@ export async function publicEmailTrackingRoutes(app: FastifyInstance) {
         // "time of FIRST open" (see schema.prisma's EmailSendLog comment)
         // without a read-then-write race, and never throws if the row
         // somehow isn't there (an email client prefetching/caching the
-        // pixel must never surface an error image).
-        await withTenant(tenantId, (db) => db.emailSendLog.updateMany({ where: { id: logId, openedAt: null }, data: { openedAt: new Date() } })).catch(
-          (err) => app.log.error({ err }, "email open recording failed"),
-        );
+        // pixel must never surface an error image). The "email_opened"
+        // workflow trigger (added 2026-12-11) fires in that same
+        // transaction, and only on this FIRST open - a prefetching email
+        // client re-fetching the same pixel must not re-enroll a workflow
+        // every time.
+        await withTenant(tenantId, async (db) => {
+          const updated = await db.emailSendLog.updateMany({ where: { id: logId, openedAt: null }, data: { openedAt: new Date() } });
+          if (updated.count === 0) return;
+          const log = await db.emailSendLog.findUnique({ where: { id: logId }, select: { recordId: true } });
+          await evaluateTriggersForRecord(db, "email_opened", {
+            tenantId,
+            recordId: log?.recordId,
+            actorType: "SYSTEM",
+            actorId: "email-tracking",
+          });
+        }).catch((err) => app.log.error({ err }, "email open recording failed"));
       }
 
       reply.type("image/gif");
@@ -79,10 +92,20 @@ export async function publicEmailTrackingRoutes(app: FastifyInstance) {
         // Separate best-effort call for the "first click only" timestamp -
         // same updateMany-with-null-guard shape as the open handler above,
         // kept apart from the unconditional clickCount increment so one
-        // update's failure doesn't lose the other.
-        await withTenant(tenantId, (db) => db.emailSendLog.updateMany({ where: { id: logId, firstClickedAt: null }, data: { firstClickedAt: new Date() } })).catch(
-          () => {},
-        );
+        // update's failure doesn't lose the other. The "email_clicked"
+        // workflow trigger fires only on this first click, same
+        // once-per-email reasoning as "email_opened" above.
+        await withTenant(tenantId, async (db) => {
+          const updated = await db.emailSendLog.updateMany({ where: { id: logId, firstClickedAt: null }, data: { firstClickedAt: new Date() } });
+          if (updated.count === 0) return;
+          const log = await db.emailSendLog.findUnique({ where: { id: logId }, select: { recordId: true } });
+          await evaluateTriggersForRecord(db, "email_clicked", {
+            tenantId,
+            recordId: log?.recordId,
+            actorType: "SYSTEM",
+            actorId: "email-tracking",
+          });
+        }).catch(() => {});
       }
 
       return reply.redirect(target.toString());

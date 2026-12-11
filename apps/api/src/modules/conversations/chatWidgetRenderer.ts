@@ -22,6 +22,9 @@ export function renderChatWidgetHtml(params: { tenantSlug: string }): string {
   .msg { max-width: 80%; padding: 0.5rem 0.75rem; border-radius: 10px; font-size: 0.9rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
   .msg.visitor { align-self: flex-end; background: #1a1a1a; color: #fff; }
   .msg.agent { align-self: flex-start; background: #f0f0f0; }
+  #options { display: flex; flex-direction: column; gap: 0.4rem; align-self: flex-start; max-width: 80%; }
+  #options button { padding: 0.45rem 0.75rem; border: 1px solid #1a1a1a; border-radius: 999px; background: #fff; color: #1a1a1a; font: inherit; font-size: 0.85rem; cursor: pointer; text-align: left; }
+  #options button:hover { background: #1a1a1a; color: #fff; }
   #identify { display: flex; gap: 0.4rem; padding: 0.5rem; border-bottom: 1px solid #eee; }
   #identify input { flex: 1; min-width: 0; padding: 0.4rem; border: 1px solid #ccc; border-radius: 6px; font-size: 0.85rem; }
   #composer { display: flex; gap: 0.4rem; padding: 0.5rem; border-top: 1px solid #eee; }
@@ -59,12 +62,64 @@ export function renderChatWidgetHtml(params: { tenantSlug: string }): string {
   var emailEl = document.getElementById("email");
   var textEl = document.getElementById("text");
 
+  var optionsEl = null;
+
   function renderMessage(m) {
     var div = document.createElement("div");
-    div.className = "msg " + (m.senderType === "AGENT" ? "agent" : "visitor");
+    // BOT reads like an AGENT message (left-aligned, grey bubble) - the
+    // visitor doesn't need the widget to visually distinguish a chatflow
+    // reply from a human one, only the agent-side inbox does that.
+    div.className = "msg " + (m.senderType === "VISITOR" ? "visitor" : "agent");
     div.textContent = m.body;
     messagesEl.appendChild(div);
     lastMessageAt = m.createdAt;
+  }
+
+  function clearOptions() {
+    if (optionsEl) {
+      optionsEl.remove();
+      optionsEl = null;
+    }
+  }
+
+  function renderOptions(options) {
+    clearOptions();
+    if (!options || options.length === 0) return;
+    optionsEl = document.createElement("div");
+    optionsEl.id = "options";
+    options.forEach(function (o) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = o.label;
+      btn.addEventListener("click", function () {
+        selectOption(o.id);
+      });
+      optionsEl.appendChild(btn);
+    });
+    messagesEl.appendChild(optionsEl);
+    scrollToBottom();
+  }
+
+  function selectOption(optionId) {
+    clearOptions();
+    fetch(BASE + "/" + conversationId + "/options", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visitorToken: visitorToken, optionId: optionId }),
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error("option failed");
+        return res.json();
+      })
+      .then(function (data) {
+        renderMessage(data.visitorMessage);
+        if (data.botMessage) renderMessage(data.botMessage);
+        scrollToBottom();
+        renderOptions(data.options);
+      })
+      .catch(function () {
+        setStatus("Could not send - try again.");
+      });
   }
 
   function scrollToBottom() {
@@ -88,6 +143,7 @@ export function renderChatWidgetHtml(params: { tenantSlug: string }): string {
       .then(function (data) {
         conversationId = data.conversation.id;
         data.messages.forEach(renderMessage);
+        renderOptions(data.options);
         scrollToBottom();
         setStatus("");
         poll();
@@ -125,6 +181,10 @@ export function renderChatWidgetHtml(params: { tenantSlug: string }): string {
     if (!conversationId || !textEl.value.trim()) return;
     var body = textEl.value;
     textEl.value = "";
+    // Typing instead of clicking tells the server to stop the chatflow
+    // (see addVisitorMessage) - drop any buttons still shown so the
+    // widget doesn't keep offering choices that no longer do anything.
+    clearOptions();
     fetch(BASE + "/" + conversationId + "/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

@@ -1,6 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { addVisitorMessage, findOrCreateConversation, listMessages, listVisitorMessages, withPublicTenant } from "./conversationsService.js";
+import {
+  addVisitorMessage,
+  findOrCreateConversation,
+  getCurrentChatflowOptions,
+  listMessages,
+  listVisitorMessages,
+  selectChatflowOption,
+  withPublicTenant,
+} from "./conversationsService.js";
 import { renderChatWidgetHtml } from "./chatWidgetRenderer.js";
 
 const StartBody = z.object({
@@ -9,6 +17,7 @@ const StartBody = z.object({
   email: z.string().email().optional().or(z.literal("")),
 });
 const SendBody = z.object({ visitorToken: z.string().min(1), body: z.string().min(1) });
+const OptionBody = z.object({ visitorToken: z.string().min(1), optionId: z.string().uuid() });
 const MessagesQuery = z.object({ visitorToken: z.string().min(1), after: z.string().datetime().optional() });
 
 /**
@@ -38,7 +47,8 @@ export async function publicConversationsRoutes(app: FastifyInstance) {
           visitorEmail: body.email || undefined,
         });
         const messages = await listMessages(db, { tenantId, conversationId: conversation.id });
-        return { conversation, messages };
+        const options = await getCurrentChatflowOptions(db, tenantId, conversation);
+        return { conversation, messages, options };
       });
       if (!result) return reply.code(404).send({ error: "not_found" });
       return reply.send(result);
@@ -53,6 +63,20 @@ export async function publicConversationsRoutes(app: FastifyInstance) {
       const body = SendBody.parse(req.body);
       const result = await withPublicTenant(tenantSlug, (db, tenantId) =>
         addVisitorMessage(db, { tenantId, conversationId, visitorToken: body.visitorToken, body: body.body }),
+      );
+      if (!result) return reply.code(404).send({ error: "not_found" });
+      return reply.code(201).send(result);
+    },
+  );
+
+  app.post(
+    "/public/chat/:tenantSlug/:conversationId/options",
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const { tenantSlug, conversationId } = req.params as { tenantSlug: string; conversationId: string };
+      const body = OptionBody.parse(req.body);
+      const result = await withPublicTenant(tenantSlug, (db, tenantId) =>
+        selectChatflowOption(db, { tenantId, conversationId, visitorToken: body.visitorToken, optionId: body.optionId }),
       );
       if (!result) return reply.code(404).send({ error: "not_found" });
       return reply.code(201).send(result);

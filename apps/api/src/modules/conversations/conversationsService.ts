@@ -4,8 +4,10 @@ import { prisma, withTenant } from "@nova/db";
 import { brand } from "@nova/config";
 import { sendEmail } from "../email/emailSender.js";
 import { createNotification } from "../notifications/notificationsService.js";
+import { getActiveChatflow, getChatflowNodeWithOptions, getChatflowOption } from "./chatflowsService.js";
 
 export class VisitorTokenMismatchError extends Error {}
+export class ChatflowStateError extends Error {}
 
 /** Same tenant-by-slug pattern as getPublicLeadForm/getPublicBookingPage -
  * no session exists yet for a site visitor's browser. */
@@ -19,6 +21,14 @@ export async function resolvePublicTenant(tenantSlug: string) {
  * and keeps in localStorage - same conversation across page reloads
  * without a login. First call for a token creates the conversation;
  * every later call just returns the existing one.
+ *
+ * Chatflows (added 2026-12-11): a brand-new conversation (never an
+ * existing one - a returning visitor resumes exactly where they left
+ * off, never restarted) checks for the tenant's one active chatflow and,
+ * if there is one, starts it - stamping chatflowId/currentChatflowNodeId,
+ * flipping botActive on, and inserting the start node's message as a BOT
+ * ConversationMessage so it's already in the list the widget's /start
+ * response returns, with nothing extra for the route to do.
  */
 export async function findOrCreateConversation(
   db: TenantDb,
@@ -29,7 +39,7 @@ export async function findOrCreateConversation(
   });
   if (existing) return existing;
 
-  return db.conversation.create({
+  const created = await db.conversation.create({
     data: {
       tenantId: params.tenantId,
       visitorToken: params.visitorToken,
@@ -37,6 +47,92 @@ export async function findOrCreateConversation(
       visitorEmail: params.visitorEmail,
     },
   });
+
+  return startChatflowIfActive(db, params.tenantId, created);
+}
+
+/** Lands `conversation` on `node`, inserting its message as BOT. A node
+ * with no options is itself a flow-ender (same as an option whose
+ * `nextNodeId` is null) - there's nothing left to click, so the visitor
+ * should be free to type instead of waiting on a bot that has nothing
+ * left to say. */
+async function enterChatflowNode(
+  db: TenantDb,
+  tenantId: string,
+  conversation: { id: string },
+  node: { id: string; body: string; options: { id: string }[] },
+) {
+  await db.conversation.update({
+    where: { id: conversation.id },
+    data: {
+      currentChatflowNodeId: node.options.length > 0 ? node.id : null,
+      botActive: node.options.length > 0,
+    },
+  });
+  return addMessage(db, { tenantId, conversationId: conversation.id, senderType: "BOT", body: node.body });
+}
+
+async function startChatflowIfActive<T extends { id: string }>(db: TenantDb, tenantId: string, conversation: T): Promise<T> {
+  const flow = await getActiveChatflow(db, tenantId);
+  if (!flow || !flow.startNodeId) return conversation;
+  const startNode = await getChatflowNodeWithOptions(db, tenantId, flow.startNodeId);
+  if (!startNode) return conversation;
+
+  await db.conversation.update({ where: { id: conversation.id }, data: { chatflowId: flow.id } });
+  await enterChatflowNode(db, tenantId, conversation, startNode);
+  return { ...conversation, chatflowId: flow.id, currentChatflowNodeId: startNode.options.length > 0 ? startNode.id : null, botActive: startNode.options.length > 0 };
+}
+
+/**
+ * A visitor picking a button rather than typing - advances to the
+ * option's `nextNodeId`, or hands off to a human/free-text (botActive:
+ * false) if it has none. The option's own label is recorded as a VISITOR
+ * message first, same as if they'd typed it, so the transcript reads
+ * naturally and the agent inbox needs no special rendering for it.
+ */
+export async function selectChatflowOption(
+  db: TenantDb,
+  params: { tenantId: string; conversationId: string; visitorToken: string; optionId: string },
+) {
+  const conversation = await requireOwnConversation(db, params.tenantId, params.conversationId, params.visitorToken);
+  if (!conversation.botActive || !conversation.currentChatflowNodeId) {
+    throw new ChatflowStateError("This conversation isn't waiting on a chatflow option right now");
+  }
+  const option = await getChatflowOption(db, params.tenantId, params.optionId);
+  if (!option || option.nodeId !== conversation.currentChatflowNodeId) {
+    throw new ChatflowStateError("That option doesn't belong to the current chatflow step");
+  }
+
+  const visitorMessage = await addMessage(db, {
+    tenantId: params.tenantId,
+    conversationId: params.conversationId,
+    senderType: "VISITOR",
+    body: option.label,
+  });
+
+  if (!option.nextNodeId) {
+    await db.conversation.update({ where: { id: params.conversationId }, data: { botActive: false, currentChatflowNodeId: null } });
+    return { visitorMessage, botMessage: null, options: [] };
+  }
+
+  const nextNode = await getChatflowNodeWithOptions(db, params.tenantId, option.nextNodeId);
+  if (!nextNode) {
+    await db.conversation.update({ where: { id: params.conversationId }, data: { botActive: false, currentChatflowNodeId: null } });
+    return { visitorMessage, botMessage: null, options: [] };
+  }
+
+  const botMessage = await enterChatflowNode(db, params.tenantId, conversation, nextNode);
+  return { visitorMessage, botMessage, options: nextNode.options.length > 0 ? nextNode.options : [] };
+}
+
+/** Used by the public /start route to tell the widget what buttons (if
+ * any) to render for a conversation that just started or resumed under an
+ * active chatflow - findOrCreateConversation itself returns only the
+ * conversation row, not its current node's options. */
+export async function getCurrentChatflowOptions(db: TenantDb, tenantId: string, conversation: { botActive: boolean; currentChatflowNodeId: string | null }) {
+  if (!conversation.botActive || !conversation.currentChatflowNodeId) return [];
+  const node = await getChatflowNodeWithOptions(db, tenantId, conversation.currentChatflowNodeId);
+  return node?.options ?? [];
 }
 
 async function requireConversation(db: TenantDb, tenantId: string, conversationId: string) {
@@ -58,7 +154,14 @@ export async function addVisitorMessage(
   db: TenantDb,
   params: { tenantId: string; conversationId: string; visitorToken: string; body: string },
 ) {
-  await requireOwnConversation(db, params.tenantId, params.conversationId, params.visitorToken);
+  const conversation = await requireOwnConversation(db, params.tenantId, params.conversationId, params.visitorToken);
+  // A visitor typing free text instead of clicking a chatflow option is
+  // asking for a human (or just to say something the flow didn't offer a
+  // button for) - stop the bot rather than silently ignoring the message
+  // or leaving it waiting on a click that's never coming.
+  if (conversation.botActive) {
+    await db.conversation.update({ where: { id: params.conversationId }, data: { botActive: false, currentChatflowNodeId: null } });
+  }
   return addMessage(db, { tenantId: params.tenantId, conversationId: params.conversationId, senderType: "VISITOR", body: params.body });
 }
 
@@ -122,7 +225,7 @@ async function addMessage(
   params: {
     tenantId: string;
     conversationId: string;
-    senderType: "VISITOR" | "AGENT";
+    senderType: "VISITOR" | "AGENT" | "BOT";
     senderId?: string;
     body: string;
     messageId?: string;

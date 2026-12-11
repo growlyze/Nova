@@ -2,6 +2,30 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Chatflows: a rule-based branching bot for the chat widget
+
+New `Chatflow`/`ChatflowNode`/`ChatflowOption` models (real schema, with a
+migration - this is runtime conversation state, not CRM record data, so
+the usual seed-only PropertyDefinition trick didn't fit) power a fixed
+decision-tree bot on the public chat widget: a node's message, with
+buttons leading to other nodes. Deliberately distinct from both the
+session-gated AI assistant and a human agent's reply in Conversations -
+no model call involved anywhere in it. Only one chatflow can be active
+per tenant at a time (the widget isn't page-targeted). A brand-new
+widget conversation auto-starts the active flow; clicking a button
+echoes its label as a VISITOR message then advances to the next node (or
+hands off to a human/free-text if the option has no next node, or the
+landed-on node has no buttons of its own); typing free text instead of
+clicking always hands off immediately, same idea. New `BOT` sender type
+on `ConversationMessage`, styled like an agent message to the visitor but
+flagged "Bot:" in the agent inbox. Builder at `/chatflows`
+(`Chatflows.tsx`), same flat list-of-steps editing shape as Sequences,
+not a node-graph canvas. New integration tests covering start, both ways
+a flow can end, the free-text handoff, option/node validation, and node
+deletion cleanup (an option pointing at a deleted node is cleared to
+null, not left dangling, since `nextNodeId` is a plain id rather than an
+enforced foreign key).
+
 ## 2026-12-11 - Reusable email template library
 
 New `email_template` object type (seed-only, same generic-object-type

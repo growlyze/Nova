@@ -184,6 +184,9 @@ model Tenant {
   trackingEvents         TrackingEvent[]
   leadFormViews          LeadFormView[]
   notifications          Notification[]
+  chatflows              Chatflow[]
+  chatflowNodes          ChatflowNode[]
+  chatflowOptions        ChatflowOption[]
 }
 
 /// A tenant-defined, named checklist of capabilities - the customizable
@@ -1852,6 +1855,11 @@ model BookingPage {
 enum ConversationSenderType {
   VISITOR
   AGENT
+  // Automated chatflow message (added 2026-12-11, see chatflowsService.ts)
+  // - rendered like an AGENT message in the widget but with no senderId,
+  // and flagged distinctly in the agent inbox so a human can tell a reply
+  // was automated rather than typed by a teammate.
+  BOT
 }
 
 enum ConversationStatus {
@@ -1898,6 +1906,20 @@ model Conversation {
   lastMessageAt   DateTime @default(now())
   createdAt       DateTime @default(now())
 
+  // Chatflows (added 2026-12-11, see chatflowsService.ts) - set when this
+  // CHAT_WIDGET conversation started under the tenant's active chatflow.
+  // `botActive` is the on/off switch the engine checks before advancing on
+  // an option click or a free-text message; it turns false (handing off to
+  // a human/free-text) once the flow reaches a node with no options, or the
+  // moment a visitor types free text instead of clicking an option -
+  // chatflowId/currentChatflowNodeId are left in place even then, purely
+  // as a record of which flow (and how far into it) this conversation came
+  // through, never read again once botActive is false.
+  chatflowId            String?
+  chatflow              Chatflow? @relation(fields: [chatflowId], references: [id], onDelete: SetNull)
+  currentChatflowNodeId String?
+  botActive             Boolean  @default(false)
+
   messages ConversationMessage[]
 
   @@unique([tenantId, visitorToken])
@@ -1923,6 +1945,71 @@ model ConversationMessage {
 
   @@index([tenantId, conversationId, createdAt])
   @@index([tenantId, messageId])
+}
+
+/// A rule-based, if/then branching bot (HubSpot "chatflow") for the public
+/// chat widget - deliberately NOT the AI assistant (apps/api/src/ai/, a
+/// session-gated internal tool) and NOT a replacement for the human
+/// live-chat inbox above: it's a fixed decision tree a tenant authors
+/// ("show this message -> offer these buttons -> each button goes to
+/// another message"), with no LLM involved. Only one chatflow can be
+/// `isActive` per tenant at a time (this app's widget isn't page-targeted,
+/// so there's no concept of "which flow for which page" to pick between) -
+/// chatflowsService.ts's setActive enforces that by deactivating any other
+/// active flow for the tenant in the same write.
+model Chatflow {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  isActive    Boolean  @default(false)
+  // Which node a fresh conversation starts on. Plain id, not a Prisma
+  // relation (self-referential through a child model otherwise), set by
+  // chatflowsService.ts the moment a flow's first node is created, and
+  // explicitly reassignable afterward.
+  startNodeId String?
+  createdAt   DateTime @default(now())
+
+  nodes         ChatflowNode[]
+  conversations Conversation[]
+
+  @@index([tenantId, isActive])
+}
+
+model ChatflowNode {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  chatflowId String
+  chatflow   Chatflow @relation(fields: [chatflowId], references: [id], onDelete: Cascade)
+  // What the bot says when a visitor lands on this node.
+  body       String
+  createdAt  DateTime @default(now())
+
+  options ChatflowOption[]
+
+  @@index([tenantId, chatflowId])
+}
+
+model ChatflowOption {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  nodeId     String
+  node       ChatflowNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  label      String
+  order      Int      @default(0)
+  // Which node clicking this button leads to. Null means "end the flow
+  // here" - the engine hands the conversation to botActive: false (free
+  // text / a human) the moment this option is picked, same as landing on
+  // any node that itself has zero options. Plain id, not a relation, for
+  // the same self-reference reason as Chatflow.startNodeId -
+  // chatflowsService.ts clears this (to null) on every option pointing at
+  // a node that gets deleted, rather than leaving a dangling id.
+  nextNodeId String?
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, nodeId])
 }
 
 /// Lead scoring: a point-based rule ("property X matches condition Y" ->

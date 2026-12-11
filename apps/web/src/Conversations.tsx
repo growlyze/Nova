@@ -94,7 +94,8 @@ function ThreadView({ conversation, onChanged }: { conversation: ConversationDto
       {error && <p className="error">{error}</p>}
       <div className="conversation-messages">
         {messages.map((m) => (
-          <div key={m.id} className={m.senderType === "AGENT" ? "conversation-msg agent" : "conversation-msg visitor"}>
+          <div key={m.id} className={m.senderType === "VISITOR" ? "conversation-msg visitor" : "conversation-msg agent"}>
+            {m.senderType === "BOT" && <span className="nova-hint">Bot: </span>}
             {m.body}
           </div>
         ))}

@@ -34,8 +34,9 @@ import { bookingPagesRoutes } from "./modules/meetings/bookingPagesRoutes.js";
 import { publicBookingPageRoutes } from "./modules/meetings/publicBookingPageRoutes.js";
 import { conversationsRoutes } from "./modules/conversations/conversationsRoutes.js";
 import { publicConversationsRoutes } from "./modules/conversations/publicConversationsRoutes.js";
+import { chatflowsRoutes } from "./modules/conversations/chatflowsRoutes.js";
 import { inboundEmailRoutes } from "./modules/conversations/inboundEmailRoutes.js";
-import { VisitorTokenMismatchError } from "./modules/conversations/conversationsService.js";
+import { ChatflowStateError, VisitorTokenMismatchError } from "./modules/conversations/conversationsService.js";
 import { quotesRoutes } from "./modules/quotes/quotesRoutes.js";
 import { dealSplitsRoutes } from "./modules/deals/dealSplitsRoutes.js";
 import { priceBooksRoutes } from "./modules/priceBooks/priceBooksRoutes.js";
@@ -169,7 +170,8 @@ export async function buildServer() {
       error instanceof InvalidScheduleError ||
       error instanceof InvalidParentCompanyError ||
       error instanceof InvalidCallOutcomeError ||
-      error instanceof InvalidCurrentPasswordError
+      error instanceof InvalidCurrentPasswordError ||
+      error instanceof ChatflowStateError
     ) {
       return reply.code(400).send({ error: error.message });
     }
@@ -351,6 +353,7 @@ export async function buildServer() {
   await app.register(publicBookingPageRoutes);
   await app.register(conversationsRoutes);
   await app.register(publicConversationsRoutes);
+  await app.register(chatflowsRoutes);
   await app.register(quotesRoutes);
   await app.register(dealSplitsRoutes);
   await app.register(publicQuoteRoutes);

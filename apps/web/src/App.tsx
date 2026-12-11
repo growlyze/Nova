@@ -30,6 +30,7 @@ import { HelpDesk } from "./HelpDesk.js";
 import { Surveys } from "./Surveys.js";
 import { EmailBlasts } from "./EmailBlasts.js";
 import { EmailTemplates } from "./EmailTemplates.js";
+import { Chatflows } from "./Chatflows.js";
 import { AbTests } from "./AbTests.js";
 import { Calendar } from "./Calendar.js";
 import { Assistant } from "./Assistant.js";
@@ -116,6 +117,7 @@ export default function App() {
               <Route path="data-quality" element={<DataQuality />} />
               <Route path="my-tasks" element={<MyTasks />} />
               <Route path="conversations" element={<Conversations />} />
+              <Route path="chatflows" element={<Chatflows />} />
               <Route path="quotes" element={<Quotes />} />
               <Route path="price-books" element={<PriceBooks />} />
               <Route path="currencies" element={<Currencies />} />

@@ -589,7 +589,7 @@ export interface DuplicateGroupDto {
 export interface ConversationMessageDto {
   id: string;
   conversationId: string;
-  senderType: "VISITOR" | "AGENT";
+  senderType: "VISITOR" | "AGENT" | "BOT";
   senderId: string | null;
   body: string;
   messageId: string | null;
@@ -608,6 +608,29 @@ export interface ConversationDto {
   lastMessageAt: string;
   createdAt: string;
   lastMessage: ConversationMessageDto | null;
+}
+
+export interface ChatflowOptionDto {
+  id: string;
+  nodeId: string;
+  label: string;
+  order: number;
+  nextNodeId: string | null;
+}
+
+export interface ChatflowNodeDto {
+  id: string;
+  chatflowId: string;
+  body: string;
+  options: ChatflowOptionDto[];
+}
+
+export interface ChatflowDto {
+  id: string;
+  name: string;
+  isActive: boolean;
+  startNodeId: string | null;
+  nodes: ChatflowNodeDto[];
 }
 
 export type SurveyQuestionType = "text" | "rating" | "choice" | "nps";
@@ -1262,6 +1285,24 @@ export const api = {
     request<ConversationMessageDto>(`/conversations/${conversationId}/messages`, { method: "POST", body: JSON.stringify({ body }) }),
   updateConversation: (conversationId: string, data: { status?: "OPEN" | "CLOSED"; assignedToUserId?: string | null }) =>
     request<ConversationDto>(`/conversations/${conversationId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  listChatflows: () => request<ChatflowDto[]>("/chatflows"),
+  createChatflow: (name: string) => request<ChatflowDto>("/chatflows", { method: "POST", body: JSON.stringify({ name }) }),
+  renameChatflow: (chatflowId: string, name: string) =>
+    request<ChatflowDto>(`/chatflows/${chatflowId}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  setChatflowActive: (chatflowId: string, isActive: boolean) =>
+    request<ChatflowDto>(`/chatflows/${chatflowId}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
+  setChatflowStartNode: (chatflowId: string, nodeId: string) =>
+    request<ChatflowDto>(`/chatflows/${chatflowId}/start-node`, { method: "PATCH", body: JSON.stringify({ nodeId }) }),
+  addChatflowNode: (chatflowId: string, body: string) =>
+    request<ChatflowNodeDto>(`/chatflows/${chatflowId}/nodes`, { method: "POST", body: JSON.stringify({ body }) }),
+  updateChatflowNode: (nodeId: string, body: string) =>
+    request<ChatflowNodeDto>(`/chatflows/nodes/${nodeId}`, { method: "PATCH", body: JSON.stringify({ body }) }),
+  deleteChatflowNode: (nodeId: string) => request<void>(`/chatflows/nodes/${nodeId}`, { method: "DELETE" }),
+  addChatflowOption: (nodeId: string, data: { label: string; nextNodeId?: string | null }) =>
+    request<ChatflowOptionDto>(`/chatflows/nodes/${nodeId}/options`, { method: "POST", body: JSON.stringify(data) }),
+  updateChatflowOption: (optionId: string, data: { label?: string; nextNodeId?: string | null }) =>
+    request<ChatflowOptionDto>(`/chatflows/options/${optionId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteChatflowOption: (optionId: string) => request<void>(`/chatflows/options/${optionId}`, { method: "DELETE" }),
   getQuote: (quoteId: string) => request<QuoteWithLineItemsDto>(`/quotes/${quoteId}`),
   addQuoteLineItem: (quoteId: string, data: { productName: string; quantity: number; unitPrice: number; productId?: string }) =>
     request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),

@@ -656,12 +656,26 @@ part of that explicit list.
   widget-JS changes (buttons, not just free text), so this, the
   materially lighter and lower-risk build, went first. See
   `docs/ARCHITECTURE.md` -> "Reusable email templates" and
-  `docs/CHANGELOG.md` 2026-12-11. One related gap from the same audit
-  pass remains open: a rule-based branching chatbot ("chatflow") distinct
-  from both the AI assistant and the human live-chat inbox - see the
-  research notes above for its rough shape (`Chatflow`/`ChatflowNode`/
-  `ChatflowOption` models, new `Conversation.chatflowId`/`currentNodeId`/
-  `botActive` fields, and public-widget support for clickable options).
+  `docs/CHANGELOG.md` 2026-12-11.
+- **Chatflows** (2026-12-11) - the last gap from the same audit pass, and
+  the one genuine new-Prisma-model build among the four (`Chatflow`/
+  `ChatflowNode`/`ChatflowOption`, plus `Conversation.chatflowId`/
+  `currentChatflowNodeId`/`botActive` and a new `BOT` sender type - real
+  conversation-flow state, not CRM record data, so the usual seed-only
+  property trick didn't apply). A rule-based, if/then branching bot for
+  the public chat widget, distinct from both the AI assistant and a
+  human agent's reply - a fixed decision tree with buttons, no model call
+  involved. Only one chatflow active per tenant at a time. The widget
+  (previously free-text-only) now renders clickable option buttons; a
+  visitor typing free text instead of clicking always hands off to a
+  human, same as reaching a node with no buttons. Builder at
+  `/chatflows`, same flat step-list shape as Sequences. New integration
+  tests covering the start, both ways a flow can end, the free-text
+  handoff, cross-node option validation, and node-deletion cleanup. This
+  closes out every item from the fresh HubSpot-gap audit run earlier in
+  this pass (task steps, list-membership/Events triggers, forecast
+  categories, email templates, chatflows). See `docs/ARCHITECTURE.md` ->
+  "Chatflows" and `docs/CHANGELOG.md` 2026-12-11.
 
 ## Next (in rough priority order)
 

@@ -48,6 +48,7 @@ export const BASE_GROUPS: NavGroup[] = [
       { to: "/deals", label: "Deals" },
       { to: "/objects/ticket", label: "Tickets" },
       { to: "/conversations", label: "Conversations" },
+      { to: "/chatflows", label: "Chatflows" },
       { to: "/objects/meeting", label: "Meetings" },
       { to: "/objects/task", label: "Tasks" },
     ],

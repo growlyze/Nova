@@ -4850,6 +4850,79 @@ seeded property), and no new frontend dependency - the template body
 stays a plain `<textarea>`, consistent with every other email body field
 in this app (there is no rich-text editor anywhere in it today).
 
+## Chatflows (added 2026-12-11)
+
+A rule-based, if/then branching bot ("chatflow") for the public chat
+widget - the last of the items from the HubSpot-gap audit that produced
+the forecast-categories and email-template entries above. Deliberately a
+THIRD, separate surface from the other two chat-shaped features already
+in this app: not the AI assistant (`apps/api/src/ai/`, session-gated,
+LLM-driven, reachable only inside the authenticated app) and not a human
+agent's reply in Conversations (`conversationsService.ts`'s
+`addAgentMessage`) - a chatflow is a fixed decision tree a tenant
+authors ahead of time, with no model call anywhere in its path.
+
+**Data model** (`schema.prisma`): `Chatflow` (name, `isActive`,
+`startNodeId`), `ChatflowNode` (`body` - what the bot says), `ChatflowOption`
+(`label`, `nextNodeId`). This is the one HubSpot-gap feature in this
+session's run that genuinely needed a real migration rather than the
+usual seed-only `PropertyDefinition` trick - a chatflow is runtime
+conversation-flow state, not CRM record data, so the generic object-type
+model doesn't fit it. `startNodeId`/`nextNodeId` are plain ids, not
+Prisma relations - both are self-referential through a model that
+already has an FK back the other way (node -> chatflow, option -> node),
+and application code already validates them belonging to the right flow
+before trusting them, same posture as `WorkflowAction.branchArmId`
+elsewhere in this app. Only one chatflow can be `isActive` per tenant at
+a time (`chatflowsService.ts`'s `setChatflowActive` deactivates whichever
+one was active in the same call) - the widget isn't page-targeted, so
+there's no "which flow for which page" concept to pick between, unlike
+real HubSpot chatflows.
+
+**Engine** (`conversationsService.ts`, kept separate from the admin CRUD
+in `chatflowsService.ts` on purpose - one-directional import, so the
+admin builder module never needs to import back from the engine module):
+- `findOrCreateConversation` now starts the tenant's active chatflow the
+  moment a brand-new CHAT_WIDGET conversation is created (never on an
+  existing one - a returning visitor resumes exactly where they left
+  off) - stamping `chatflowId`/`currentChatflowNodeId`, flipping
+  `botActive` on, and inserting the start node's message as a `BOT`
+  `ConversationMessage` so it's already in `/start`'s first response.
+- `selectChatflowOption` (new public route,
+  `POST /public/chat/:tenantSlug/:conversationId/options`) - a visitor
+  clicking a button. Records the option's own label as a VISITOR message
+  first (so the transcript reads exactly as if they'd typed it - the
+  agent inbox needs no special rendering for a chatflow-driven reply),
+  then advances to `nextNodeId`. A node with **zero options** is itself a
+  flow-ender, the same as an option whose `nextNodeId` is null - there's
+  nothing left to click, so the visitor should be free to type rather
+  than stuck waiting on a bot with nothing further to say.
+- `addVisitorMessage` gained one hook: a visitor typing free text while
+  `botActive` is true immediately flips it false. Typing instead of
+  clicking is read as "I want a human" (or "the flow didn't offer a
+  button for what I need") - same outcome as reaching a flow-ender, just
+  triggered by the visitor's own choice instead of the flow's shape.
+
+**Widget** (`chatWidgetRenderer.ts`): previously free-text-only. Now
+renders clickable option buttons (a new `#options` block, cleared and
+re-rendered after every `/start`/`/options` response) alongside the
+existing composer - the free-text input is never disabled, so a visitor
+can always bypass the buttons and ask for a human instead, which is
+exactly the hand-off path above. A `BOT` message renders with the same
+styling as an `AGENT` one in the widget (the visitor doesn't need to
+visually distinguish them); the agent-side inbox (`Conversations.tsx`)
+does distinguish them, with a small "Bot:" prefix, since a human agent
+cares whether a given line in the transcript was automated.
+
+**Builder** (`Chatflows.tsx`, `/chatflows`): a flat list of nodes, each
+with its own list of option buttons and a next-node dropdown (listing
+every node in the flow, including itself - a self-loop is a valid "try
+again" pattern) or "End flow (hand off)" - the same structural shape as
+Sequences' step list, not a free node-graph canvas. Deleting a node
+clears (not cascades) any option elsewhere in the flow that pointed at
+it, via `chatflowsService.ts`'s `deleteChatflowNode`, since `nextNodeId`
+isn't a real foreign key Postgres would cascade on its own.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

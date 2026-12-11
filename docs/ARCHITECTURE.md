@@ -4923,6 +4923,54 @@ clears (not cascades) any option elsewhere in the flow that pointed at
 it, via `chatflowsService.ts`'s `deleteChatflowNode`, since `nextNodeId`
 isn't a real foreign key Postgres would cascade on its own.
 
+## Record owner property + "Rotate record to owner" workflow action (added 2026-12-11)
+
+HubSpot gives every default object (Contact, Company, Deal) a standard
+"owner" property, and a Sales Hub workflow action that assigns it via
+round robin, random, or load-balanced distribution across a team or a
+hand-picked list of people, with a required fallback owner. Nova had
+`owner_id` only on Ticket (helpdesk) and the meeting-booking-page
+round-robin concept (`bookingPagesService.ts`'s `assignHost`) - general
+CRM records had no owner property at all, let alone an automated
+rotation path.
+
+**Owner property**: seeded `owner_id` (label "Contact/Company/Deal
+owner") as an ordinary `USER`-typed `PropertyDefinition` on `contact`,
+`company`, and `deal` in `seedDefaults.ts` - `propertyFields.tsx` already
+renders any `USER` property as a user picker, so this needed no new UI
+concept, just the property existing. Ticket's own pre-existing `owner_id`
+(`TEXT`-typed, set manually) is left untouched to avoid disturbing
+existing ticket data/UI.
+
+**`rotate_owner` workflow action** (`workflowEngine.ts`): a twelfth
+action type alongside `update_property`/`enroll_in_sequence`/etc., same
+shape as the rest - no new model or migration. `config`: `teamId` OR
+`userIds` (the candidate pool - resolved from `TeamMembership` rows when
+`teamId` is set), `strategy` (`round_robin` | `random` | `load_balanced`,
+default `round_robin`), `fallbackUserId` (used when the pool resolves
+empty, e.g. a team with no members - throws if also unset, same
+clear-error posture as every other misconfigured action here).
+- `round_robin` persists `lastAssignedIndex` back onto the action's own
+  `config` JSON after each run (via `db.workflowAction.update` -
+  `TenantDb` has no `$transaction`, so this is a second, separate
+  statement, same constraint every other multi-step write in this
+  codebase already works within) so the next trigger continues from
+  where the last one left off, rather than always restarting at the
+  first candidate.
+- `load_balanced` counts each candidate's current `crmRecord` count for
+  the triggering object type (`properties: {path: ["owner_id"], equals:
+  candidateId}`) and picks the least-loaded one - tenant-wide load, not
+  just this run's targets, so a single workflow run still spreads evenly
+  against whatever a candidate was already carrying.
+- `random` picks uniformly from the pool each time, no persisted state.
+
+**Builder UI** (`WorkflowBuilder.tsx`): "Rotate record to owner" joins
+the action-type picker - choose a team or check off specific people,
+pick a distribution strategy, and a required fallback owner. Follows the
+same `sequenceName`/`teamName`/`userNames` convention `enroll_in_sequence`
+already uses for its human-readable step summary - the display name is
+captured in `config` at save time rather than looked up again later.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

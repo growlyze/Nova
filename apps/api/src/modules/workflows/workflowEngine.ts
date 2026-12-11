@@ -426,6 +426,95 @@ export async function runAction(
       return;
     }
 
+    case "rotate_owner": {
+      const config = action.config as {
+        teamId?: string;
+        userIds?: string[];
+        strategy?: "round_robin" | "random" | "load_balanced";
+        fallbackUserId?: string;
+        lastAssignedIndex?: number;
+      };
+      if (!config.teamId && (!config.userIds || config.userIds.length === 0)) {
+        throw new Error('rotate_owner action requires either "teamId" or a non-empty "userIds"');
+      }
+      const strategy = config.strategy ?? "round_robin";
+
+      const candidates = config.teamId
+        ? (await db.teamMembership.findMany({ where: { tenantId: ctx.tenantId, teamId: config.teamId }, select: { userId: true } })).map(
+            (m) => m.userId,
+          )
+        : config.userIds!;
+
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+
+      // Empty pool (e.g. a team with no members) falls back to the
+      // required fallback owner for every target - same shape as
+      // HubSpot's own "pool unavailable" behavior, just without an
+      // availability concept to model here.
+      if (candidates.length === 0) {
+        if (!config.fallbackUserId) {
+          throw new Error('rotate_owner action\'s pool is empty and no "fallbackUserId" is configured');
+        }
+        for (const targetId of targetIds) {
+          await updateRecord(db, {
+            tenantId: ctx.tenantId,
+            recordId: targetId,
+            properties: { owner_id: config.fallbackUserId },
+            actorType: "SYSTEM",
+            actorId: `workflow-action:${action.id}`,
+            triggerChainDepth: depth + 1,
+          });
+        }
+        return;
+      }
+
+      // round_robin's position is persisted onto the action's own config
+      // (same JSON column every other action type's config already lives
+      // in - no new model/migration needed) so the next run continues
+      // where this one left off, rather than always starting at index 0.
+      let nextIndex = typeof config.lastAssignedIndex === "number" ? config.lastAssignedIndex : -1;
+      for (const targetId of targetIds) {
+        let ownerId: string;
+        if (strategy === "random") {
+          ownerId = candidates[Math.floor(Math.random() * candidates.length)];
+        } else if (strategy === "load_balanced") {
+          // "Load" = how many records of this object type each candidate
+          // already owns, tenant-wide - not just among this run's
+          // targets, so a fresh workflow run still spreads evenly against
+          // whatever a candidate was already carrying.
+          const counts = await Promise.all(
+            candidates.map((candidateId) =>
+              db.crmRecord.count({
+                where: { tenantId: ctx.tenantId, objectTypeId: ctx.objectTypeId, properties: { path: ["owner_id"], equals: candidateId } },
+              }),
+            ),
+          );
+          let bestIndex = 0;
+          for (let i = 1; i < counts.length; i++) {
+            if (counts[i] < counts[bestIndex]) bestIndex = i;
+          }
+          ownerId = candidates[bestIndex];
+        } else {
+          nextIndex = (nextIndex + 1) % candidates.length;
+          ownerId = candidates[nextIndex];
+        }
+
+        await updateRecord(db, {
+          tenantId: ctx.tenantId,
+          recordId: targetId,
+          properties: { owner_id: ownerId },
+          actorType: "SYSTEM",
+          actorId: `workflow-action:${action.id}`,
+          triggerChainDepth: depth + 1,
+        });
+      }
+
+      if (strategy === "round_robin") {
+        await db.workflowAction.update({ where: { id: action.id }, data: { config: { ...config, lastAssignedIndex: nextIndex } } });
+      }
+      return;
+    }
+
     default:
       throw new Error(`Unknown action type "${action.actionType}"`);
   }

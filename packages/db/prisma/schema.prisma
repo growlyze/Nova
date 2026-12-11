@@ -540,7 +540,7 @@ model WorkflowAction {
   workflowId  String
   workflow    WorkflowDefinition @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   order       Int
-  actionType  String   // update_property | create_record | create_association | send_email | call_webhook | run_code | send_slack_message | send_sms | delay | branch | enroll_in_sequence
+  actionType  String   // update_property | create_record | create_association | send_email | call_webhook | run_code | send_slack_message | send_sms | delay | branch | enroll_in_sequence | rotate_owner
   config      Json     @default("{}")
   scopeConfig Json     @default("{}") // required: which association label / record(s) this targets
   /// Optional if/then gate (added 2026-11-30): {property, operator, value?},

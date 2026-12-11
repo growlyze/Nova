@@ -62,6 +62,7 @@ const AddActionBody = z.object({
     "delay",
     "branch",
     "enroll_in_sequence",
+    "rotate_owner",
   ]),
   config: z.unknown(),
   scopeConfig: ScopeConfig,

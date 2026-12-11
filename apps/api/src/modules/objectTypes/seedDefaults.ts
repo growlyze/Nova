@@ -39,6 +39,12 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "email", label: "Email", fieldType: "EMAIL", isUnique: true, group: "Contact information", isPinned: true },
       { name: "phone", label: "Phone", fieldType: "PHONE", group: "Contact information", isPinned: true },
       { name: "job_title", label: "Job title", fieldType: "TEXT", group: "Contact information" },
+      // Contact owner (added 2026-12-11, see "Rotate record to owner"
+      // workflow action in docs/ARCHITECTURE.md) - HubSpot-parity standard
+      // "Contact owner" property, a USER-typed field (propertyFields.tsx
+      // already renders a user-picker for any "USER" property) rather than
+      // a bespoke ownership concept.
+      { name: "owner_id", label: "Contact owner", fieldType: "USER", group: "Contact information", isPinned: true },
       // Lifecycle stage / lead status (added 2026-12-07) - HubSpot-parity
       // default properties (`lifecyclestage`/`hs_lead_status`), seeded as
       // ordinary ENUM PropertyDefinition rows like any other picklist here -
@@ -93,6 +99,9 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
     properties: [
       { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Company information", isPinned: true },
       { name: "domain", label: "Domain", fieldType: "TEXT", isUnique: true, group: "Company information" },
+      // Company owner (added 2026-12-11) - same HubSpot-parity "owner"
+      // property as Contact.owner_id above.
+      { name: "owner_id", label: "Company owner", fieldType: "USER", group: "Company information", isPinned: true },
       // HubSpot-parity default Company properties (added 2026-12-07) - plain
       // TEXT/NUMBER/URL properties, no new fieldType or per-object-type
       // branching. `annual_revenue` is NUMBER rather than a dedicated
@@ -127,6 +136,9 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "name", label: "Name", fieldType: "TEXT", isRequired: true, group: "Deal information", isPinned: true },
       { name: "amount", label: "Amount", fieldType: "NUMBER", group: "Deal information", isPinned: true },
       { name: "close_date", label: "Close date", fieldType: "DATE", group: "Deal information", isPinned: true },
+      // Deal owner (added 2026-12-11) - same HubSpot-parity "owner"
+      // property as Contact.owner_id above.
+      { name: "owner_id", label: "Deal owner", fieldType: "USER", group: "Deal information", isPinned: true },
       // HubSpot-parity default Deal properties (added 2026-12-07).
       // `forecast_amount` is the same NUMBER type as `amount` (no
       // FieldType.CURRENCY exists here - see note on Company.annual_revenue

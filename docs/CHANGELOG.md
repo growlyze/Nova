@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Record owner property + "Rotate record to owner" workflow action
+
+Contact/Company/Deal now have a standard `owner_id` ("Owner") property -
+a seed-only `USER`-typed `PropertyDefinition`, same pattern as every
+other default property, rendered as a user picker by the existing
+`propertyFields.tsx` logic. Ticket's own pre-existing owner property is
+unchanged. New `rotate_owner` workflow action assigns that owner from a
+team or a hand-picked list of people, distributed round robin (persists
+its position onto the action's own config between runs), randomly, or
+to whoever currently has the fewest records of that type - with a
+required fallback owner for when the pool is empty. New builder UI in
+WorkflowBuilder.tsx; new integration tests covering all three
+strategies, the team-membership pool, and the fallback/error paths.
+
 ## 2026-12-11 - Chatflows: a rule-based branching bot for the chat widget
 
 New `Chatflow`/`ChatflowNode`/`ChatflowOption` models (real schema, with a

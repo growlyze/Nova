@@ -676,6 +676,22 @@ part of that explicit list.
   this pass (task steps, list-membership/Events triggers, forecast
   categories, email templates, chatflows). See `docs/ARCHITECTURE.md` ->
   "Chatflows" and `docs/CHANGELOG.md` 2026-12-11.
+- **Record owner property + "Rotate record to owner" workflow action**
+  (2026-12-11) - first item from a SECOND fresh HubSpot-gap audit (ran
+  after the five items above all shipped). Contact/Company/Deal gained a
+  standard `owner_id` ("Owner") property, seed-only `USER`-typed, same
+  pattern as every other default property; Ticket's own pre-existing one
+  is untouched. New `rotate_owner` workflow action distributes that
+  owner across a team or a hand-picked list of people - round robin
+  (persists its position on the action's own config between runs),
+  random, or load-balanced (fewest existing records of that type) - with
+  a required fallback owner for an empty pool. New builder UI; new
+  integration tests covering all three strategies, team membership, and
+  the fallback/error paths. The other three candidates from this same
+  audit (recurring revenue on Deals, primary company + structured
+  association labels, Marketing Events/webinars) remain queued below.
+  See `docs/ARCHITECTURE.md` -> "Record owner property + 'Rotate record
+  to owner' workflow action" and `docs/CHANGELOG.md` 2026-12-11.
 
 ## Next (in rough priority order)
 
@@ -881,3 +897,30 @@ part of that explicit list.
     to `require`/`process`/`fetch`, and a memory-limit overrun surfaces
     its real error message (a disposal-error-masking bug found and
     fixed along the way - see `docs/CHANGELOG.md`).
+23. **Recurring revenue on Deals (MRR/ARR tracking)** - from the second
+    HubSpot-gap audit (2026-12-11, alongside "Rotate record to owner"
+    above). HubSpot Sales Hub Enterprise's recurring-revenue deal fields
+    (amount, type: new business/expansion/renewal, inactive date)
+    feeding MRR reporting, distinct from one-off deal `amount`. Seed-only
+    - 3 new Deal properties (NUMBER + ENUM + DATE, same shape as
+    `forecast_category`) plus an "MRR by month" rollup report next to
+    the existing forecast-by-category report.
+24. **Primary company + structured association labels** - from the same
+    audit. HubSpot requires exactly one "primary company" per contact
+    (auto-set with one association, reassignable with several) and lets
+    admins pre-define a reusable picklist of association labels per
+    object-type pair instead of free-typing one each time.
+    `AssociationDefinition` already models per-pair labels server-side;
+    the UI (`RecordSidebar.tsx`) only exposes a freeform text box. Needs
+    a small migration (`isPrimary` boolean on `Association`) plus a
+    Settings UI to manage `AssociationDefinition` labels and a sidebar
+    dropdown in place of the text input.
+25. **Marketing Events (webinar/event registration tracking)** - from the
+    same audit. HubSpot's CRM object for webinars/in-person events:
+    create an event, register contacts, track per-registrant status
+    (registered/attended/no-show/cancelled), report attendance.
+    Seed-only - new `marketing_event` object type plus an
+    `event_registration` join object (same generic-object-type +
+    join-record pattern already used for quote line items and deal
+    splits), and a "Register for marketing event" workflow action
+    alongside `enroll_in_sequence`.

@@ -10,6 +10,8 @@ import {
   type ListFilterConfig,
   type ListOperator,
   type ScopeConfigDto,
+  type TeamDto,
+  type UserDto,
   type WorkflowActionDto,
   type WorkflowBranchArmDto,
   type WorkflowDto,
@@ -31,6 +33,7 @@ const ACTION_TYPES = [
   "delay",
   "branch",
   "enroll_in_sequence",
+  "rotate_owner",
 ] as const;
 type ActionType = (typeof ACTION_TYPES)[number];
 
@@ -60,6 +63,11 @@ const ACTION_META: Record<ActionType, { label: string; icon: string; description
     label: "Enroll in a sequence",
     icon: "\u{1F4E7}",
     description: "Enroll this record in one of your active email sequences.",
+  },
+  rotate_owner: {
+    label: "Rotate record to owner",
+    icon: "\u{1F3AF}",
+    description: "Assign this record's owner from a team or a list of people, round robin, random, or by whoever has the fewest.",
   },
 };
 
@@ -112,6 +120,12 @@ function describeConfig(actionType: string, config: Record<string, unknown>): st
     }
     case "enroll_in_sequence":
       return `Enroll in sequence "${config.sequenceName ?? config.sequenceId}"`;
+    case "rotate_owner": {
+      const strategyLabel =
+        config.strategy === "random" ? "randomly" : config.strategy === "load_balanced" ? "to whoever has the fewest" : "round robin";
+      const poolLabel = config.teamName ? `team "${String(config.teamName)}"` : `${(config.userNames as string[] | undefined)?.length ?? 0} people`;
+      return `Rotate owner (${strategyLabel}) across ${poolLabel}`;
+    }
     default:
       return actionType;
   }
@@ -768,6 +782,16 @@ function ActionEditorPanel({
   const [sequences, setSequences] = useState<EmailSequenceDto[]>([]);
   const [enrollSequenceId, setEnrollSequenceId] = useState(String(existingConfig.sequenceId ?? ""));
 
+  const [teams, setTeams] = useState<TeamDto[]>([]);
+  const [users, setUsers] = useState<UserDto[]>([]);
+  const [rotatePoolType, setRotatePoolType] = useState<"team" | "people">(existingConfig.teamId ? "team" : "people");
+  const [rotateTeamId, setRotateTeamId] = useState(String(existingConfig.teamId ?? ""));
+  const [rotateUserIds, setRotateUserIds] = useState<string[]>((existingConfig.userIds as string[] | undefined) ?? []);
+  const [rotateStrategy, setRotateStrategy] = useState<"round_robin" | "random" | "load_balanced">(
+    (existingConfig.strategy as "round_robin" | "random" | "load_balanced" | undefined) ?? "round_robin",
+  );
+  const [rotateFallbackUserId, setRotateFallbackUserId] = useState(String(existingConfig.fallbackUserId ?? ""));
+
   const existingArms = (existingConfig.arms as WorkflowBranchArmDto[] | undefined) ?? [];
   const [arms, setArms] = useState<
     { id: string; label: string; isDefault: boolean; condProperty: string; condOperator: ListOperator; condValue: string }[]
@@ -801,8 +825,14 @@ function ActionEditorPanel({
   useEffect(() => {
     if (assocObjType) api.listRecords(assocObjType).then(setAssocRecordOptions).catch(() => setAssocRecordOptions([]));
     api.listSequences().then(setSequences).catch(() => setSequences([]));
+    api.listTeams().then(setTeams).catch(() => setTeams([]));
+    api.listUsers().then(setUsers).catch(() => setUsers([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function toggleRotateUser(userId: string) {
+    setRotateUserIds((ids) => (ids.includes(userId) ? ids.filter((id) => id !== userId) : [...ids, userId]));
+  }
 
   async function onPickAssocObjType(name: string) {
     setAssocObjType(name);
@@ -851,6 +881,15 @@ function ActionEditorPanel({
         };
       case "enroll_in_sequence":
         return { sequenceId: enrollSequenceId, sequenceName: sequences.find((s) => s.id === enrollSequenceId)?.name };
+      case "rotate_owner":
+        return rotatePoolType === "team"
+          ? { teamId: rotateTeamId, teamName: teams.find((t) => t.id === rotateTeamId)?.name, strategy: rotateStrategy, fallbackUserId: rotateFallbackUserId || undefined }
+          : {
+              userIds: rotateUserIds,
+              userNames: rotateUserIds.map((id) => users.find((u) => u.id === id)?.name ?? id),
+              strategy: rotateStrategy,
+              fallbackUserId: rotateFallbackUserId || undefined,
+            };
     }
   }
 
@@ -877,6 +916,8 @@ function ActionEditorPanel({
         return arms.length > 0 && arms.every((a) => a.label.trim() && (a.isDefault || a.condProperty.trim()));
       case "enroll_in_sequence":
         return !!enrollSequenceId;
+      case "rotate_owner":
+        return (rotatePoolType === "team" ? !!rotateTeamId : rotateUserIds.length > 0) && !!rotateFallbackUserId;
     }
   }
 
@@ -1061,6 +1102,56 @@ function ActionEditorPanel({
           {sequences.length > 0 && sequences.every((s) => !s.isActive) && (
             <p className="nova-hint">None of your sequences are active yet - activate one before using this action.</p>
           )}
+        </div>
+      )}
+
+      {pickedType === "rotate_owner" && (
+        <div>
+          <p className="nova-hint">Sets this record's "Owner" property - distributed across a team or a hand-picked list of people.</p>
+          <label className="workflow-condition-toggle">
+            <input type="radio" checked={rotatePoolType === "team"} onChange={() => setRotatePoolType("team")} /> A team
+          </label>
+          {rotatePoolType === "team" && (
+            <select value={rotateTeamId} onChange={(e) => setRotateTeamId(e.target.value)}>
+              <option value="">Select a team...</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.members.length} {t.members.length === 1 ? "member" : "members"})
+                </option>
+              ))}
+            </select>
+          )}
+          <label className="workflow-condition-toggle">
+            <input type="radio" checked={rotatePoolType === "people"} onChange={() => setRotatePoolType("people")} /> Specific people
+          </label>
+          {rotatePoolType === "people" && (
+            <div className="workflow-branch-arm-row">
+              {users.map((u) => (
+                <label key={u.id} className="workflow-condition-toggle">
+                  <input type="checkbox" checked={rotateUserIds.includes(u.id)} onChange={() => toggleRotateUser(u.id)} /> {u.name}
+                </label>
+              ))}
+            </div>
+          )}
+          <label className="workflow-scope-label">
+            Distribute
+            <select value={rotateStrategy} onChange={(e) => setRotateStrategy(e.target.value as typeof rotateStrategy)}>
+              <option value="round_robin">Round robin</option>
+              <option value="random">Randomly</option>
+              <option value="load_balanced">To whoever has the fewest</option>
+            </select>
+          </label>
+          <label className="workflow-scope-label">
+            Fallback owner (used if the pool above is empty)
+            <select value={rotateFallbackUserId} onChange={(e) => setRotateFallbackUserId(e.target.value)}>
+              <option value="">Select a person...</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       )}
 

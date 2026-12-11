@@ -4746,6 +4746,48 @@ scope for this pass, same "no filter configured -> matches anything"
 default `property_changed`'s optional `propertyName` already uses when
 unset.
 
+## Sequences: task steps (added 2026-12-11)
+
+HubSpot's sequences aren't email-only - a step can be a "Call"/"Manual
+email"/"To-do" reminder task instead, and the sequence can optionally
+pause until a rep marks that task done before continuing. `EmailSequenceStep`
+gained `stepType` (`EMAIL` | `TASK`, default `EMAIL`), with `subject`/`body`
+now nullable (EMAIL-only) alongside new TASK-only `taskType` (reuses the
+`task` object type's own `task_type` choices - `call`/`email`/`todo` -
+directly rather than inventing a parallel vocabulary), `taskSubject`
+(same `{{property}}` templating as an email subject), and
+`pauseUntilDone`.
+
+**No new infrastructure** - `sequencesService.ts`'s processor
+(`processTaskStep`) creates a real `task` CrmRecord exactly the way
+`engagementsService.ts`'s manual call/task logging already does
+(`createRecord` + `createAssociation` under the same "Task" label), then
+either advances immediately (same `advanceOrComplete` call the EMAIL
+path's success case uses) or, if `pauseUntilDone`, sets the enrollment to
+`PAUSED` (an enum value that already existed but was never actually set
+by anything until now) with a new `pendingTaskRecordId` pointing at the
+created task. No assignee is set on the task - same as a manually-logged
+task via `logEngagement` - this app has no universal "owner" property to
+pull one from across arbitrary object types.
+
+**Resuming a paused enrollment**: a new `resumePausedEnrollments`, called
+on every processor tick right after the normal due-ACTIVE-enrollments
+loop, claims PAUSED enrollments with a `pendingTaskRecordId` (same
+`FOR UPDATE SKIP LOCKED` row-lock concurrency pattern as the main claim
+query) and checks whether that task's `status` property now reads
+"completed" - if so, advances past the TASK step and clears
+`pendingTaskRecordId`. **Bug found and fixed while testing this**: the
+main claim query's `if (claimed.length === 0) return;` early-exit, needed
+when there's nothing due, was ALSO skipping the `resumePausedEnrollments`
+call placed after the main loop - a tenant with zero due ACTIVE
+enrollments but a real PAUSED one waiting on a just-completed task would
+never resume. Fixed by only skipping the `findMany`/loop when nothing's
+claimed, not the whole function.
+
+New integration tests (`sequenceTaskSteps.integration.test.ts`) cover
+both the immediate-advance and pause/resume paths, including a tick while
+the task is still open confirming it does NOT resume early.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

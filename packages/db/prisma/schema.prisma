@@ -74,6 +74,11 @@ enum EmailEnrollmentStatus {
   COMPLETED
 }
 
+enum SequenceStepType {
+  EMAIL
+  TASK
+}
+
 enum LandingPageStatus {
   DRAFT
   PUBLISHED
@@ -707,13 +712,22 @@ model EmailSequence {
 }
 
 model EmailSequenceStep {
-  id         String        @id @default(uuid())
+  id         String           @id @default(uuid())
   sequenceId String
-  sequence   EmailSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  sequence   EmailSequence    @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
   order      Int
-  subject    String        // supports {{property_name}} placeholders
-  body       String        // supports {{property_name}} placeholders
-  delayHours Int           @default(0) // hours after the previous step (or enrollment) before sending
+  stepType   SequenceStepType @default(EMAIL)
+  subject    String?          // EMAIL steps only; supports {{property_name}} placeholders
+  body       String?          // EMAIL steps only; supports {{property_name}} placeholders
+  /// TASK steps (added 2026-12-11, see docs/ARCHITECTURE.md -> "Sequences:
+  /// task steps") - HubSpot's "Call"/"Manual email"/"To-do" reminder steps,
+  /// alongside this app's existing automatic EMAIL steps. taskType reuses
+  /// the `task` object type's own `task_type` choices (call|email|todo)
+  /// directly rather than inventing a parallel vocabulary.
+  taskType       String?  // TASK steps only: call | email | todo
+  taskSubject    String?  // TASK steps only; supports {{property_name}} placeholders
+  pauseUntilDone Boolean  @default(false) // TASK steps only - pauses the enrollment until the created task is marked "completed"
+  delayHours Int           @default(0) // hours after the previous step (or enrollment) before sending/creating
 
   @@unique([sequenceId, order])
 }
@@ -730,6 +744,12 @@ model EmailSequenceEnrollment {
   status           EmailEnrollmentStatus @default(ACTIVE)
   nextSendAt       DateTime              @default(now())
   createdAt        DateTime              @default(now())
+  /// Set while PAUSED by a `pauseUntilDone` TASK step - the created task's
+  /// CrmRecord id, polled by the same processor tick until its `status`
+  /// property reads "completed" (see sequencesService.ts's
+  /// resumePausedEnrollments). Null whenever status isn't PAUSED for this
+  /// reason.
+  pendingTaskRecordId String?
 
   @@unique([sequenceId, recordId])
   @@index([tenantId, status, nextSendAt])

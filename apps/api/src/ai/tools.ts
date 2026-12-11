@@ -442,7 +442,9 @@ export function buildAssistantTools(session: SessionClaims, actorId: string) {
         'Add a step (one email) to a sequence, appended in order. subject/body support {{property_name}} placeholders filled from the enrolled record\'s properties (e.g. "Hi {{first_name}}"). delayHours is hours after the previous step (or enrollment) before this one sends.',
       inputSchema: z.object({ sequenceId: z.string().uuid(), subject: z.string(), body: z.string(), delayHours: z.number().int().min(0).optional() }),
       run: async (input) =>
-        safely(() => withTenant(session.tenantId, (db) => addSequenceStep(db, { tenantId: session.tenantId, ...input }))),
+        safely(() =>
+          withTenant(session.tenantId, (db) => addSequenceStep(db, { tenantId: session.tenantId, stepType: "EMAIL", ...input })),
+        ),
     }),
 
     betaZodTool({

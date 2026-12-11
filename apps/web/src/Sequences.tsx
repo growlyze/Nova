@@ -125,9 +125,15 @@ export function Sequences() {
   );
 }
 
+const TASK_TYPE_LABELS: Record<string, string> = { call: "Call", email: "Manual email", todo: "To-do" };
+
 function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; onChanged: () => void }) {
+  const [stepType, setStepType] = useState<"EMAIL" | "TASK">("EMAIL");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [taskType, setTaskType] = useState<"call" | "email" | "todo">("call");
+  const [taskSubject, setTaskSubject] = useState("");
+  const [pauseUntilDone, setPauseUntilDone] = useState(false);
   const [delayHours, setDelayHours] = useState("0");
   const [error, setError] = useState<string | null>(null);
 
@@ -143,9 +149,17 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
     e.preventDefault();
     setError(null);
     try {
-      await api.addSequenceStep(sequence.id, { subject, body, delayHours: Number(delayHours) || 0 });
+      const delay = Number(delayHours) || 0;
+      await api.addSequenceStep(
+        sequence.id,
+        stepType === "EMAIL"
+          ? { stepType: "EMAIL", subject, body, delayHours: delay }
+          : { stepType: "TASK", taskType, taskSubject, pauseUntilDone, delayHours: delay },
+      );
       setSubject("");
       setBody("");
+      setTaskSubject("");
+      setPauseUntilDone(false);
       setDelayHours("0");
       onChanged();
     } catch (err) {
@@ -173,24 +187,69 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
 
   return (
     <div className="sequence-detail">
-      <h4>Steps (sent in order, delay counted from the previous step)</h4>
+      <h4>Steps (run in order, delay counted from the previous step)</h4>
       <ol>
-        {sequence.steps.map((step) => (
-          <li key={step.id}>
-            <strong>{step.subject}</strong> - +{step.delayHours}h
-            <div className="step-body-preview">{step.body}</div>
-            <button type="button" onClick={() => removeStep(step.id)}>
-              Remove
-            </button>
-          </li>
-        ))}
+        {sequence.steps.map((step) =>
+          step.stepType === "TASK" ? (
+            <li key={step.id}>
+              <strong>
+                Task ({TASK_TYPE_LABELS[step.taskType ?? "todo"] ?? step.taskType}): {step.taskSubject}
+              </strong>{" "}
+              - +{step.delayHours}h
+              {step.pauseUntilDone && <div className="nova-hint">Sequence pauses here until this task is marked done.</div>}
+              <button type="button" onClick={() => removeStep(step.id)}>
+                Remove
+              </button>
+            </li>
+          ) : (
+            <li key={step.id}>
+              <strong>{step.subject}</strong> - +{step.delayHours}h
+              <div className="step-body-preview">{step.body}</div>
+              <button type="button" onClick={() => removeStep(step.id)}>
+                Remove
+              </button>
+            </li>
+          ),
+        )}
         {sequence.steps.length === 0 && <li>No steps yet.</li>}
       </ol>
 
       <h4>Add step</h4>
+      <div className="inline-form">
+        <label className="button-like-label">
+          <input type="radio" checked={stepType === "EMAIL"} onChange={() => setStepType("EMAIL")} /> Email
+        </label>
+        <label className="button-like-label">
+          <input type="radio" checked={stepType === "TASK"} onChange={() => setStepType("TASK")} /> Task
+        </label>
+      </div>
       <form className="inline-form" onSubmit={addStep}>
-        <input placeholder="subject ({{property}} ok)" value={subject} onChange={(e) => setSubject(e.target.value)} required />
-        <input placeholder="body ({{property}} ok)" value={body} onChange={(e) => setBody(e.target.value)} required />
+        {stepType === "EMAIL" ? (
+          <>
+            <input placeholder="subject ({{property}} ok)" value={subject} onChange={(e) => setSubject(e.target.value)} required />
+            <input placeholder="body ({{property}} ok)" value={body} onChange={(e) => setBody(e.target.value)} required />
+          </>
+        ) : (
+          <>
+            <select value={taskType} onChange={(e) => setTaskType(e.target.value as "call" | "email" | "todo")}>
+              {Object.entries(TASK_TYPE_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <input
+              placeholder="task subject ({{property}} ok)"
+              value={taskSubject}
+              onChange={(e) => setTaskSubject(e.target.value)}
+              required
+            />
+            <label className="checkbox-field">
+              <input type="checkbox" checked={pauseUntilDone} onChange={(e) => setPauseUntilDone(e.target.checked)} />
+              Pause sequence until this task is marked done
+            </label>
+          </>
+        )}
         <input
           type="number"
           min={0}

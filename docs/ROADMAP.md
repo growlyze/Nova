@@ -613,6 +613,21 @@ part of that explicit list.
   'Events' tab" and `docs/CHANGELOG.md` 2026-12-11. HubSpot's own trigger
   picker's remaining tabs (page views/forms, which need a visitor-identity
   system this app doesn't have) stay out of scope.
+- **Sequences: task steps** (2026-12-11) - found via a fresh HubSpot
+  feature-gap audit (sequences aren't email-only in HubSpot; this app's
+  were). A step can now be a Call/Manual-email/To-do task reminder,
+  optionally pausing the sequence until that task is marked done. No new
+  infrastructure - reuses the existing `task` object type and the same
+  create-record-and-associate pattern manual engagement logging already
+  uses. New integration tests covering immediate-advance and pause/resume
+  (including a tick that must NOT resume early); found and fixed a real
+  bug along the way (the processor's "nothing due" early-exit was also
+  skipping the resume check). See `docs/ARCHITECTURE.md` -> "Sequences:
+  task steps" and `docs/CHANGELOG.md` 2026-12-11. Three related gaps
+  surfaced by the same audit pass remain open: deal forecast categories
+  (Commit/Best Case/Pipeline/Most Likely), a rule-based branching chatbot
+  distinct from the AI assistant and human live chat, and a reusable
+  email template library distinct from Snippets.
 
 ## Next (in rough priority order)
 

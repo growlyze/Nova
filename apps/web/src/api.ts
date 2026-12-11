@@ -1069,10 +1069,18 @@ export interface WorkflowRunDetailDto extends WorkflowRunSummaryDto {
 export interface EmailSequenceStepDto {
   id: string;
   order: number;
-  subject: string;
-  body: string;
+  stepType: "EMAIL" | "TASK";
+  subject: string | null;
+  body: string | null;
+  taskType: string | null;
+  taskSubject: string | null;
+  pauseUntilDone: boolean;
   delayHours: number;
 }
+
+export type AddSequenceStepInput =
+  | { stepType: "EMAIL"; subject: string; body: string; delayHours?: number }
+  | { stepType: "TASK"; taskType: "call" | "email" | "todo"; taskSubject: string; pauseUntilDone?: boolean; delayHours?: number };
 
 export type BillingStatusDto =
   | { status: "none" }
@@ -1591,7 +1599,7 @@ export const api = {
   listSequences: () => request<EmailSequenceDto[]>("/sequences"),
   createSequence: (data: { name: string; objectType: string }) =>
     request<EmailSequenceDto>("/sequences", { method: "POST", body: JSON.stringify(data) }),
-  addSequenceStep: (sequenceId: string, data: { subject: string; body: string; delayHours?: number }) =>
+  addSequenceStep: (sequenceId: string, data: AddSequenceStepInput) =>
     request<EmailSequenceStepDto>(`/sequences/${sequenceId}/steps`, { method: "POST", body: JSON.stringify(data) }),
   removeSequenceStep: (sequenceId: string, stepId: string) =>
     request<void>(`/sequences/${sequenceId}/steps/${stepId}`, { method: "DELETE" }),

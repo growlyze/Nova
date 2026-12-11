@@ -31,7 +31,7 @@ describe.skipIf(!dbAvailable)("email sequence retry/backoff", () => {
       });
 
       const sequence = await createSequence(db, { tenantId, name: "Retry test", objectType: "contact", actorType: "USER", actorId: "test" });
-      await addSequenceStep(db, { tenantId, sequenceId: sequence.id, subject: "Hi", body: "Hello", delayHours: 0 });
+      await addSequenceStep(db, { tenantId, sequenceId: sequence.id, stepType: "EMAIL", subject: "Hi", body: "Hello", delayHours: 0 });
       await setSequenceActive(db, { tenantId, sequenceId: sequence.id, isActive: true, actorType: "USER", actorId: "test" });
       await enrollRecord(db, { tenantId, sequenceId: sequence.id, recordId: record.id, actorType: "USER", actorId: "test" });
 

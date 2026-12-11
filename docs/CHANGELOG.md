@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Sequences: task steps (Call/Manual email/To-do)
+
+A sequence step can now be a task reminder instead of an automatic email -
+HubSpot's own "Call"/"Manual email"/"To-do" step types, with an optional
+"pause until done" toggle. Creates a real `task` CrmRecord (same pattern
+manual engagement logging already uses) and, when paused, resumes once
+that task's status reads "completed," checked on every processor tick.
+Fixed a bug found while testing this: the processor's early-exit for "no
+due enrollments" was also skipping the new resume check for paused ones.
+
 ## 2026-12-11 - Workflow triggers: email opened/clicked, call logged, SMS received
 
 Closes the "Events" tab gap from HubSpot's trigger picker (the other half

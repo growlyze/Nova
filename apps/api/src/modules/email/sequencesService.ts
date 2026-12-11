@@ -3,6 +3,9 @@ import { prisma, withTenant } from "@nova/db";
 import type { ActorType } from "@prisma/client";
 import { recordAudit } from "../audit/auditService.js";
 import { renderTemplate, sendEmail } from "./emailSender.js";
+import { createRecord } from "../records/recordsService.js";
+import { createAssociation } from "../associations/associationsService.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 
 export class SequenceEnrollmentError extends Error {}
 
@@ -24,10 +27,22 @@ export async function createSequence(
   return sequence;
 }
 
+export class InvalidSequenceStepError extends Error {}
+
+export type AddSequenceStepInput =
+  | { stepType: "EMAIL"; subject: string; body: string; delayHours?: number }
+  | { stepType: "TASK"; taskType: string; taskSubject: string; pauseUntilDone?: boolean; delayHours?: number };
+
+const TASK_TYPES = ["call", "email", "todo"] as const;
+
 export async function addSequenceStep(
   db: TenantDb,
-  params: { tenantId: string; sequenceId: string; subject: string; body: string; delayHours?: number },
+  params: { tenantId: string; sequenceId: string } & AddSequenceStepInput,
 ) {
+  if (params.stepType === "TASK" && !TASK_TYPES.includes(params.taskType as (typeof TASK_TYPES)[number])) {
+    throw new InvalidSequenceStepError(`taskType must be one of: ${TASK_TYPES.join(", ")}`);
+  }
+
   // max(order)+1, not a count: once a step can be deleted (see
   // removeSequenceStep below), the count no longer matches the highest
   // order in use, and a count-based number would collide with a surviving
@@ -39,13 +54,25 @@ export async function addSequenceStep(
   const nextOrder = existing.reduce((max, s) => Math.max(max, s.order), -1) + 1;
 
   return db.emailSequenceStep.create({
-    data: {
-      sequenceId: params.sequenceId,
-      order: nextOrder,
-      subject: params.subject,
-      body: params.body,
-      delayHours: params.delayHours ?? 0,
-    },
+    data:
+      params.stepType === "EMAIL"
+        ? {
+            sequenceId: params.sequenceId,
+            order: nextOrder,
+            stepType: "EMAIL",
+            subject: params.subject,
+            body: params.body,
+            delayHours: params.delayHours ?? 0,
+          }
+        : {
+            sequenceId: params.sequenceId,
+            order: nextOrder,
+            stepType: "TASK",
+            taskType: params.taskType,
+            taskSubject: params.taskSubject,
+            pauseUntilDone: params.pauseUntilDone ?? false,
+            delayHours: params.delayHours ?? 0,
+          },
   });
 }
 
@@ -191,17 +218,24 @@ async function processDueEnrollmentsForTenant(db: TenantDb, tenantId: string, no
     ORDER BY "nextSendAt" ASC
     FOR UPDATE SKIP LOCKED
   `;
-  if (claimed.length === 0) return;
 
-  const due = await db.emailSequenceEnrollment.findMany({
-    where: { id: { in: claimed.map((r) => r.id) } },
-    include: { sequence: { include: { steps: { orderBy: { order: "asc" } } } } },
-  });
+  const due =
+    claimed.length === 0
+      ? []
+      : await db.emailSequenceEnrollment.findMany({
+          where: { id: { in: claimed.map((r) => r.id) } },
+          include: { sequence: { include: { steps: { orderBy: { order: "asc" } } } } },
+        });
 
   for (const enrollment of due) {
     const record = await db.crmRecord.findUnique({ where: { id: enrollment.recordId } });
     const step = enrollment.sequence.steps[enrollment.currentStepIndex];
     if (!record || !step) continue;
+
+    if (step.stepType === "TASK") {
+      await processTaskStep(db, tenantId, enrollment, step, record.properties as Record<string, unknown>, now);
+      continue;
+    }
 
     const properties = record.properties as Record<string, unknown>;
     const toAddress = properties[EMAIL_PROPERTY_NAME];
@@ -209,6 +243,12 @@ async function processDueEnrollmentsForTenant(db: TenantDb, tenantId: string, no
     try {
       if (typeof toAddress !== "string" || !toAddress) {
         throw new Error(`Record has no "${EMAIL_PROPERTY_NAME}" property to send to`);
+      }
+      // EMAIL steps always have subject/body (enforced by addSequenceStep at
+      // creation time) - they're nullable at the schema level only because
+      // TASK steps don't use them.
+      if (step.subject === null || step.body === null) {
+        throw new Error("EMAIL step is missing subject/body");
       }
       await sendEmail(db, {
         tenantId,
@@ -274,6 +314,129 @@ async function processDueEnrollmentsForTenant(db: TenantDb, tenantId: string, no
         });
       }
     }
+  }
+
+  await resumePausedEnrollments(db, tenantId, now);
+}
+
+/**
+ * TASK steps (added 2026-12-11, see docs/ARCHITECTURE.md -> "Sequences:
+ * task steps") - creates a real `task` CrmRecord (the same object type
+ * `engagementsService.ts`'s manual call/task logging already uses) instead
+ * of sending an email, associated back to the enrolled record under the
+ * same "Task" label `logEngagement` uses. No assignee is set (same as a
+ * manually-logged task via `logEngagement` - this app has no universal
+ * "owner" property to pull one from across arbitrary object types).
+ * `pauseUntilDone` (HubSpot's own "don't continue until this is marked
+ * done" option) parks the enrollment at PAUSED with `pendingTaskRecordId`
+ * set, instead of advancing immediately - see `resumePausedEnrollments`.
+ */
+async function processTaskStep(
+  db: TenantDb,
+  tenantId: string,
+  enrollment: {
+    id: string;
+    recordId: string;
+    sequenceId: string;
+    currentStepIndex: number;
+    sequence: { objectType: string; steps: { delayHours: number }[] };
+  },
+  step: { taskType: string | null; taskSubject: string | null; pauseUntilDone: boolean },
+  recordProperties: Record<string, unknown>,
+  now: Date,
+) {
+  const originObjectType = await getObjectTypeByName(db, tenantId, enrollment.sequence.objectType);
+  const taskObjectType = await getObjectTypeByName(db, tenantId, "task");
+  const subject = renderTemplate(step.taskSubject ?? "Follow up", recordProperties);
+
+  const task = await createRecord(db, {
+    tenantId,
+    objectTypeId: taskObjectType.id,
+    properties: { subject, task_type: step.taskType ?? "todo", status: "not_started", due_date: now.toISOString() },
+    primaryLabel: subject,
+    actorType: "SYSTEM",
+    actorId: "email-sequence-processor",
+  });
+
+  await createAssociation(db, {
+    tenantId,
+    fromRecordId: enrollment.recordId,
+    toRecordId: task.id,
+    fromObjectType: originObjectType.name,
+    toObjectType: "task",
+    label: "Task",
+    actorType: "SYSTEM",
+    actorId: "email-sequence-processor",
+  });
+
+  await recordAudit(db, {
+    tenantId,
+    actorType: "SYSTEM",
+    actorId: "email-sequence-processor",
+    action: "sequence.step.task_created",
+    recordId: enrollment.recordId,
+    after: { sequenceId: enrollment.sequenceId, stepIndex: enrollment.currentStepIndex, taskId: task.id },
+  });
+
+  if (step.pauseUntilDone) {
+    await db.emailSequenceEnrollment.update({
+      where: { id: enrollment.id },
+      data: { status: "PAUSED", pendingTaskRecordId: task.id },
+    });
+    return;
+  }
+
+  await db.emailSequenceEnrollment.update({
+    where: { id: enrollment.id },
+    data: advanceOrComplete(enrollment, now),
+  });
+}
+
+/**
+ * Resumes any enrollment PAUSED by a `pauseUntilDone` TASK step once that
+ * task's `status` property reads "completed" - polled on the same tick as
+ * due ACTIVE enrollments above, under the same `FOR UPDATE SKIP LOCKED`
+ * claim pattern (row-lock-based concurrency safety, no separate job queue).
+ */
+async function resumePausedEnrollments(db: TenantDb, tenantId: string, now: Date) {
+  const claimed = await db.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "EmailSequenceEnrollment"
+    WHERE "tenantId" = ${tenantId} AND status = 'PAUSED' AND "pendingTaskRecordId" IS NOT NULL
+    FOR UPDATE SKIP LOCKED
+  `;
+  if (claimed.length === 0) return;
+
+  const paused = await db.emailSequenceEnrollment.findMany({
+    where: { id: { in: claimed.map((r) => r.id) } },
+    include: { sequence: { include: { steps: { orderBy: { order: "asc" } } } } },
+  });
+
+  for (const enrollment of paused) {
+    if (!enrollment.pendingTaskRecordId) continue;
+    const task = await db.crmRecord.findUnique({ where: { id: enrollment.pendingTaskRecordId } });
+    const taskStatus = (task?.properties as Record<string, unknown> | undefined)?.status;
+    if (taskStatus !== "completed") continue;
+
+    await recordAudit(db, {
+      tenantId,
+      actorType: "SYSTEM",
+      actorId: "email-sequence-processor",
+      action: "sequence.step.task_completed_resumed",
+      recordId: enrollment.recordId,
+      after: { sequenceId: enrollment.sequenceId, stepIndex: enrollment.currentStepIndex, taskId: enrollment.pendingTaskRecordId },
+    });
+
+    const advance = advanceOrComplete(enrollment, now);
+    await db.emailSequenceEnrollment.update({
+      where: { id: enrollment.id },
+      data: {
+        currentStepIndex: advance.currentStepIndex,
+        retryCount: advance.retryCount,
+        nextSendAt: advance.nextSendAt,
+        status: advance.status ?? "ACTIVE",
+        pendingTaskRecordId: null,
+      },
+    });
   }
 }
 

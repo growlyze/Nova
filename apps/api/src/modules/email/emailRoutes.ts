@@ -25,7 +25,21 @@ const SendEmailBody = z.object({
 });
 
 const CreateSequenceBody = z.object({ name: z.string().min(1), objectType: z.string().min(1) });
-const AddStepBody = z.object({ subject: z.string().min(1), body: z.string().min(1), delayHours: z.number().int().min(0).optional() });
+const AddStepBody = z.discriminatedUnion("stepType", [
+  z.object({
+    stepType: z.literal("EMAIL"),
+    subject: z.string().min(1),
+    body: z.string().min(1),
+    delayHours: z.number().int().min(0).optional(),
+  }),
+  z.object({
+    stepType: z.literal("TASK"),
+    taskType: z.enum(["call", "email", "todo"]),
+    taskSubject: z.string().min(1),
+    pauseUntilDone: z.boolean().optional(),
+    delayHours: z.number().int().min(0).optional(),
+  }),
+]);
 
 export async function emailRoutes(app: FastifyInstance) {
   // Standalone use of the mini-app: send one email with no sequence involved.

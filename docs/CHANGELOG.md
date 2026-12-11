@@ -2,6 +2,23 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Primary company + structured association labels
+
+Third item from the second HubSpot-gap audit. New `Association.isPrimary`
+boolean (small migration) - scoped to (fromRecordId, the other record's
+object type), not label, so only one association to a given object type
+is ever primary at a time. `createAssociation` auto-marks a brand-new
+association primary when it's the only one of that pair; a new
+`setAssociationPrimary` reassigns it later. `AssociationDefinition`
+(per-pair reusable labels) is now exposed explicitly via
+create/list/delete routes and a new Settings "Association labels"
+manager, instead of only being created implicitly on first use. The
+record sidebar's "+ Add" form now offers a label picklist (with a
+"+ New label" fallback) once any definitions exist for that exact pair,
+and shows a "★ Primary" / "Make primary" affordance per associated
+record. New integration tests covering auto-primary-on-first-association,
+reassignment, and definition CRUD.
+
 ## 2026-12-11 - Recurring revenue on Deals (MRR/ARR tracking)
 
 Second item from the fresh HubSpot-gap audit (after "Rotate record to

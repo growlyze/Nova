@@ -4374,6 +4374,50 @@ debounces the query (300ms, same pattern as every other search box in
 this app) and shows a small results list to click from, rather than
 pre-loading anything.
 
+## Primary company / structured association labels (added 2026-12-11)
+
+HubSpot requires exactly one "primary company" per contact (auto-set
+with one association, reassignable with several) and lets admins
+pre-define a reusable picklist of association labels per object-type
+pair instead of free-typing one each time. Third item from the second
+HubSpot-gap audit this session ran (alongside "Rotate record to owner"
+and recurring revenue on Deals).
+
+**`isPrimary`** - a new `Boolean @default(false)` column on `Association`
+(small migration - the one genuine schema change among this session's
+three second-audit items). Scoped to `(fromRecordId, toRecord's object
+type)`, **not** `label` - a record can have several differently-labeled
+associations to the same other object type (e.g. a contact's "employer"
+and "subsidiary" company links), but only one of them is ever primary at
+a time, generalizing HubSpot's contact/company-specific rule to any
+object-type pair rather than hardcoding it. `createAssociation`
+(`associationsService.ts`) auto-marks a brand-new association primary
+the moment it's the only one of that pair that exists; `setAssociationPrimary`
+reassigns it later - unsets any other primary for the same pair first
+(two sequential statements, not a `$transaction` - `TenantDb` doesn't
+expose one), then marks the new one, mirroring HubSpot's
+auto-set-then-reassignable behavior.
+
+**Structured labels** - `AssociationDefinition` already modeled per-pair
+labels server-side (used today only implicitly, via
+`getOrCreateAssociationDefinition`'s silent create-on-first-use inside
+`createAssociation`). New `createAssociationDefinition`/
+`listAssociationDefinitions`/`deleteAssociationDefinition` expose it
+explicitly - pre-defining a label no longer requires actually creating an
+association first. Settings' Objects tab gained an "Association labels"
+manager (`AssociationLabelsSection` in `Settings.tsx`): pick a from/to
+object-type pair, add/remove reusable labels.
+
+**Sidebar** (`RecordSidebar.tsx`'s `SidebarCard`): the "+ Add" form's
+label field fetches `AssociationDefinition` rows for the exact
+`(currentObjectType, objectType)` pair when opened - any found, it's a
+`<select>` of those labels (with a "+ New label" escape hatch back to
+free text); none found, the field is the same free-text input as before,
+unchanged. Each associated record in the list shows a "★ Primary" badge
+or a "Make primary" button (shown only once there's more than one in
+that card, since a single association is trivially already primary) -
+clicking it calls `setAssociationPrimary` and refreshes.
+
 ## Pre-built report/dashboard templates (added 2026-12-09)
 
 `CustomReports.tsx`'s manual builder (object type + group-by property +

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, type AssociationDto, type CrmRecordDto, type ObjectTypeDto } from "./api.js";
+import { api, type AssociationDefinitionDto, type AssociationDto, type CrmRecordDto, type ObjectTypeDto } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
 const MAX_VISIBLE_PER_CARD = 5;
@@ -110,10 +110,26 @@ function SidebarCard({
   const [pickedId, setPickedId] = useState("");
   const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [definitions, setDefinitions] = useState<AssociationDefinitionDto[]>([]);
+  const [useCustomLabel, setUseCustomLabel] = useState(false);
 
   function openAdd() {
     setAdding(true);
     setError(null);
+    // Primary company / structured association labels (added 2026-12-11) -
+    // if an admin has pre-defined any labels for this exact object-type
+    // pair, offer them as a picklist instead of a free-text box; a pair
+    // with no definitions yet keeps the original free-text behavior.
+    api
+      .listAssociationDefinitions({ fromObjectType: currentObjectType.name, toObjectType: objectType.name })
+      .then((defs) => {
+        setDefinitions(defs);
+        setUseCustomLabel(defs.length === 0);
+      })
+      .catch(() => {
+        setDefinitions([]);
+        setUseCustomLabel(true);
+      });
   }
 
   // Record-association type-ahead search (added 2026-12-09, see
@@ -174,6 +190,15 @@ function SidebarCard({
     }
   }
 
+  async function markPrimary(associationId: string) {
+    try {
+      await api.setAssociationPrimary(associationId, true);
+      onAdded();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set primary");
+    }
+  }
+
   const visible = expanded ? items : items.slice(0, MAX_VISIBLE_PER_CARD);
 
   return (
@@ -193,7 +218,23 @@ function SidebarCard({
         {visible.map(({ association, other }) => (
           <li key={association.id} className="sidebar-card-row">
             <Link to={`/objects/${objectType.name}/${other.id}`}>{other.primaryLabel ?? other.id}</Link>
-            <span className="association-label">{association.label}</span>
+            <span className="sidebar-card-row-meta">
+              <span className="association-label">{association.label}</span>
+              {/* Primary company / structured association labels (added
+                  2026-12-11) - only meaningful once there's more than one,
+                  but always shown so it's clear which one already is. */}
+              {association.isPrimary ? (
+                <span className="association-primary-badge" title="Primary">
+                  &#9733; Primary
+                </span>
+              ) : (
+                items.length > 1 && (
+                  <button type="button" className="association-primary-button" onClick={() => markPrimary(association.id)}>
+                    Make primary
+                  </button>
+                )
+              )}
+            </span>
           </li>
         ))}
         {items.length === 0 && <li className="sidebar-card-empty">No {objectType.pluralLabel.toLowerCase()} yet.</li>}
@@ -229,7 +270,23 @@ function SidebarCard({
               </ul>
             )}
           </div>
-          <input placeholder="label (e.g. employer)" value={label} onChange={(e) => setLabel(e.target.value)} />
+          {!useCustomLabel && definitions.length > 0 ? (
+            <>
+              <select value={label} onChange={(e) => setLabel(e.target.value)}>
+                <option value="">label...</option>
+                {definitions.map((d) => (
+                  <option key={d.id} value={d.label}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="link-button" onClick={() => setUseCustomLabel(true)}>
+                + New label
+              </button>
+            </>
+          ) : (
+            <input placeholder="label (e.g. employer)" value={label} onChange={(e) => setLabel(e.target.value)} />
+          )}
           <button type="submit" disabled={!pickedId || !label}>
             Associate
           </button>

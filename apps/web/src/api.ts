@@ -1008,8 +1008,19 @@ export interface AssociationDto {
   label: string;
   fromRecordId: string;
   toRecordId: string;
+  isPrimary: boolean;
   fromRecord: CrmRecordDto & { objectTypeId: string };
   toRecord: CrmRecordDto & { objectTypeId: string };
+}
+
+export type AssociationCardinality = "ONE_TO_ONE" | "ONE_TO_MANY" | "MANY_TO_MANY";
+
+export interface AssociationDefinitionDto {
+  id: string;
+  fromObjectType: string;
+  toObjectType: string;
+  label: string;
+  cardinality: AssociationCardinality;
 }
 
 export interface RecordSidebarPreferenceDto {
@@ -1582,6 +1593,19 @@ export const api = {
     toObjectType: string;
     label: string;
   }) => request<AssociationDto>("/associations", { method: "POST", body: JSON.stringify(data) }),
+  setAssociationPrimary: (associationId: string, isPrimary: boolean) =>
+    request<AssociationDto>(`/associations/${associationId}/primary`, { method: "PATCH", body: JSON.stringify({ isPrimary }) }),
+  listAssociationDefinitions: (params?: { fromObjectType?: string; toObjectType?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.fromObjectType) query.set("fromObjectType", params.fromObjectType);
+    if (params?.toObjectType) query.set("toObjectType", params.toObjectType);
+    const qs = query.toString();
+    return request<AssociationDefinitionDto[]>(`/association-definitions${qs ? `?${qs}` : ""}`);
+  },
+  createAssociationDefinition: (data: { fromObjectType: string; toObjectType: string; label: string; cardinality?: AssociationCardinality }) =>
+    request<AssociationDefinitionDto>("/association-definitions", { method: "POST", body: JSON.stringify(data) }),
+  deleteAssociationDefinition: (definitionId: string) =>
+    request<void>(`/association-definitions/${definitionId}`, { method: "DELETE" }),
   createObjectType: (data: { name: string; label: string; pluralLabel: string }) =>
     request<ObjectTypeDto>("/object-types", { method: "POST", body: JSON.stringify(data) }),
   createProperty: (

@@ -432,6 +432,17 @@ model Association {
   toRecord     CrmRecord @relation("AssociationTo", fields: [toRecordId], references: [id], onDelete: Cascade)
   createdAt    DateTime @default(now())
   createdBy    String?
+  /// Primary company / structured association labels (added 2026-12-11) -
+  /// scoped to (fromRecordId, toRecord's object type), NOT to `label`:
+  /// at most one association from a given record to a given OTHER object
+  /// type is primary at a time, same "one primary company per contact"
+  /// semantics HubSpot enforces, generalized to any object-type pair
+  /// rather than hardcoded to contact/company. Auto-set true by
+  /// createAssociation when it's the only association of that pair that
+  /// exists; reassignable via setAssociationPrimary once there's more
+  /// than one. See docs/ARCHITECTURE.md -> "Primary company / structured
+  /// association labels".
+  isPrimary    Boolean  @default(false)
 
   @@unique([fromRecordId, toRecordId, label])
   @@index([tenantId])

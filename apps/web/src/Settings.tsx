@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import {
   api,
   CAPABILITIES,
+  type AssociationDefinitionDto,
   type Capability,
   type EmailSuppressionDto,
   type FieldPermissionRule,
@@ -922,6 +923,113 @@ function ObjectsTab() {
           {error && <p className="error">{error}</p>}
         </SlideOver>
       )}
+      <AssociationLabelsSection />
+    </div>
+  );
+}
+
+/**
+ * Primary company / structured association labels (added 2026-12-11) -
+ * admin-side manager for pre-defined, reusable AssociationDefinition
+ * labels per object-type pair, so the record sidebar can offer a
+ * picklist instead of free text (see RecordSidebar.tsx's SidebarCard).
+ * Creating/deleting a label here is independent of any actual
+ * association existing - `createAssociationDefinition` doesn't require
+ * one, unlike `getOrCreateAssociationDefinition`'s implicit path.
+ */
+function AssociationLabelsSection() {
+  const { objectTypes } = useObjectTypes();
+  const [definitions, setDefinitions] = useState<AssociationDefinitionDto[]>([]);
+  const [fromObjectType, setFromObjectType] = useState("");
+  const [toObjectType, setToObjectType] = useState("");
+  const [label, setLabel] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function refresh() {
+    api.listAssociationDefinitions().then(setDefinitions).catch(() => setDefinitions([]));
+  }
+
+  useEffect(refresh, []);
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.createAssociationDefinition({ fromObjectType, toObjectType, label });
+      setLabel("");
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add label");
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await api.deleteAssociationDefinition(id);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove label");
+    }
+  }
+
+  const grouped = new Map<string, AssociationDefinitionDto[]>();
+  for (const d of definitions) {
+    const key = `${d.fromObjectType}→${d.toObjectType}`;
+    const list = grouped.get(key);
+    if (list) list.push(d);
+    else grouped.set(key, [d]);
+  }
+  const typeLabel = (name: string) => objectTypes.find((t) => t.name === name)?.label ?? name;
+
+  return (
+    <div className="settings-section">
+      <div className="settings-section-header">
+        <h3>Association labels</h3>
+      </div>
+      <p className="nova-hint">
+        Pre-define a reusable picklist of labels for a pair of object types (e.g. "Decision maker" from Contact to
+        Company) - the record sidebar's "+ Add" form offers these instead of free text once at least one exists for
+        that exact pair.
+      </p>
+      <form className="inline-form" onSubmit={create}>
+        <select value={fromObjectType} onChange={(e) => setFromObjectType(e.target.value)} required>
+          <option value="">From...</option>
+          {objectTypes.map((t) => (
+            <option key={t.name} value={t.name}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        <select value={toObjectType} onChange={(e) => setToObjectType(e.target.value)} required>
+          <option value="">To...</option>
+          {objectTypes.map((t) => (
+            <option key={t.name} value={t.name}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        <input placeholder="Label (e.g. decision_maker)" value={label} onChange={(e) => setLabel(e.target.value)} required />
+        <button type="submit">+ Add label</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+      {[...grouped.entries()].map(([pairKey, defs]) => (
+        <div key={pairKey} className="object-type-card">
+          <strong>
+            {typeLabel(defs[0].fromObjectType)} &rarr; {typeLabel(defs[0].toObjectType)}
+          </strong>
+          <ul className="sidebar-card-list">
+            {defs.map((d) => (
+              <li key={d.id} className="sidebar-card-row">
+                <span>{d.label}</span>
+                <button type="button" className="danger-button" onClick={() => remove(d.id)}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {definitions.length === 0 && <p className="nova-hint">No labels pre-defined yet - every pair still uses free text.</p>}
     </div>
   );
 }

@@ -80,7 +80,7 @@ export async function createAssociation(
     }
   }
 
-  const association = await db.association.create({
+  let association = await db.association.create({
     data: {
       tenantId: params.tenantId,
       label: params.label,
@@ -89,6 +89,26 @@ export async function createAssociation(
       createdBy: params.actorId,
     },
   });
+
+  // Primary company / structured association labels (added 2026-12-11) -
+  // auto-marks this as the "primary" association to this OTHER object
+  // type the moment it's the only one that exists (same "auto-set when
+  // there's only one, reassignable once there are several" rule HubSpot
+  // applies to primary company). Scoped to (fromRecordId, toObjectType),
+  // not `label` - a record can have several differently-labeled
+  // associations to the same other object type, but only one of them is
+  // ever "primary" at a time. A second, separate statement (not folded
+  // into the create's `data` above) since the sibling count can only be
+  // known once this row already exists.
+  const toType = await db.objectTypeDefinition.findUniqueOrThrow({
+    where: { tenantId_name: { tenantId: params.tenantId, name: params.toObjectType } },
+  });
+  const siblingCount = await db.association.count({
+    where: { tenantId: params.tenantId, fromRecordId: params.fromRecordId, toRecord: { objectTypeId: toType.id } },
+  });
+  if (siblingCount === 1) {
+    association = await db.association.update({ where: { id: association.id }, data: { isPrimary: true } });
+  }
 
   await recordAudit(db, {
     tenantId: params.tenantId,
@@ -119,4 +139,78 @@ export async function listAssociationsForRecord(db: TenantDb, tenantId: string, 
     where: { tenantId, OR: [{ fromRecordId: recordId }, { toRecordId: recordId }] },
     include: { fromRecord: true, toRecord: true },
   });
+}
+
+/**
+ * Reassigns which association to a given OTHER object type is "primary"
+ * for its `fromRecord` (see the `isPrimary` doc comment in schema.prisma).
+ * Unsets any other primary for the same (fromRecordId, toObjectType) pair
+ * first - at most one can ever be true at a time - then, when `isPrimary`
+ * is true, marks this one. Two sequential statements, not a `$transaction`
+ * (`TenantDb` doesn't expose one - same constraint every other multi-step
+ * write in this codebase already works within).
+ */
+export async function setAssociationPrimary(
+  db: TenantDb,
+  params: { tenantId: string; associationId: string; isPrimary: boolean; actorType: ActorType; actorId: string },
+) {
+  const association = await db.association.findFirstOrThrow({
+    where: { id: params.associationId, tenantId: params.tenantId },
+    include: { toRecord: true },
+  });
+
+  await db.association.updateMany({
+    where: {
+      tenantId: params.tenantId,
+      fromRecordId: association.fromRecordId,
+      toRecord: { objectTypeId: association.toRecord.objectTypeId },
+      isPrimary: true,
+    },
+    data: { isPrimary: false },
+  });
+
+  const updated = params.isPrimary
+    ? await db.association.update({ where: { id: association.id }, data: { isPrimary: true } })
+    : await db.association.findUniqueOrThrow({ where: { id: association.id } });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "association.set_primary",
+    recordId: association.id,
+    after: { isPrimary: params.isPrimary },
+  });
+
+  return updated;
+}
+
+export async function listAssociationDefinitions(
+  db: TenantDb,
+  tenantId: string,
+  params?: { fromObjectType?: string; toObjectType?: string },
+) {
+  return db.associationDefinition.findMany({
+    where: { tenantId, fromObjectType: params?.fromObjectType, toObjectType: params?.toObjectType },
+    orderBy: [{ fromObjectType: "asc" }, { toObjectType: "asc" }, { label: "asc" }],
+  });
+}
+
+/**
+ * Explicit, admin-driven counterpart to getOrCreateAssociationDefinition
+ * above (which is called implicitly by createAssociation whenever a
+ * tenant free-types a brand-new label) - Settings' "Association labels"
+ * manager uses this one so pre-defining a reusable label doesn't require
+ * actually creating an association first.
+ */
+export async function createAssociationDefinition(
+  db: TenantDb,
+  params: { tenantId: string; fromObjectType: string; toObjectType: string; label: string; cardinality?: AssociationCardinality },
+) {
+  return getOrCreateAssociationDefinition(db, params);
+}
+
+export async function deleteAssociationDefinition(db: TenantDb, params: { tenantId: string; definitionId: string }) {
+  await db.associationDefinition.findFirstOrThrow({ where: { id: params.definitionId, tenantId: params.tenantId } });
+  await db.associationDefinition.delete({ where: { id: params.definitionId } });
 }

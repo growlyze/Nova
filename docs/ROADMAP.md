@@ -700,10 +700,23 @@ part of that explicit list.
   now or their inactive date (capped at 36 months/deal). Surfaced on
   Reports as "MRR / ARR by month". New integration tests covering the
   active range, the inactive cutoff, and exclusion of open/closed-lost/
-  non-recurring deals. The other two candidates from this audit (primary
-  company + structured association labels, Marketing Events/webinars)
-  remain queued below. See `docs/ARCHITECTURE.md` -> "Recurring revenue /
+  non-recurring deals. See `docs/ARCHITECTURE.md` -> "Recurring revenue /
   MRR tracking" and `docs/CHANGELOG.md` 2026-12-11.
+- **Primary company + structured association labels** (2026-12-11) -
+  third item from the same second audit. New `Association.isPrimary`
+  (small migration), scoped to (fromRecord, the other side's object
+  type) rather than `label` - only one association to a given object
+  type is primary at a time, auto-set on the first and reassignable
+  afterward via a new `setAssociationPrimary`. `AssociationDefinition`
+  (per-pair reusable labels) is now exposed explicitly via
+  create/list/delete routes plus a Settings "Association labels"
+  manager; the record sidebar's "+ Add" form offers a picklist once any
+  exist for that exact pair, with a "★ Primary"/"Make primary"
+  affordance per associated record. New integration tests covering
+  auto-primary, reassignment, and definition CRUD. The last candidate
+  from this audit (Marketing Events/webinars) remains queued below. See
+  `docs/ARCHITECTURE.md` -> "Primary company / structured association
+  labels" and `docs/CHANGELOG.md` 2026-12-11.
 
 ## Next (in rough priority order)
 
@@ -912,16 +925,10 @@ part of that explicit list.
 23. ~~Recurring revenue on Deals (MRR/ARR tracking)~~ - **done
     2026-12-11**. See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Recurring revenue / MRR tracking".
-24. **Primary company + structured association labels** - from the same
-    audit. HubSpot requires exactly one "primary company" per contact
-    (auto-set with one association, reassignable with several) and lets
-    admins pre-define a reusable picklist of association labels per
-    object-type pair instead of free-typing one each time.
-    `AssociationDefinition` already models per-pair labels server-side;
-    the UI (`RecordSidebar.tsx`) only exposes a freeform text box. Needs
-    a small migration (`isPrimary` boolean on `Association`) plus a
-    Settings UI to manage `AssociationDefinition` labels and a sidebar
-    dropdown in place of the text input.
+24. ~~Primary company + structured association labels~~ - **done
+    2026-12-11**. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Primary company / structured association
+    labels".
 25. **Marketing Events (webinar/event registration tracking)** - from the
     same audit. HubSpot's CRM object for webinars/in-person events:
     create an event, register contacts, track per-registrant status

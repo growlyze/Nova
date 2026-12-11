@@ -2,7 +2,15 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { addStage, createPipeline, getForecastReport, getPipelineReport, listPipelines, moveRecordToStage } from "./pipelinesService.js";
+import {
+  addStage,
+  createPipeline,
+  getForecastByCategoryReport,
+  getForecastReport,
+  getPipelineReport,
+  listPipelines,
+  moveRecordToStage,
+} from "./pipelinesService.js";
 
 const CreatePipelineBody = z.object({
   objectTypeName: z.string().min(1),
@@ -59,6 +67,15 @@ export async function pipelinesRoutes(app: FastifyInstance) {
     const { valueProperty } = req.query as { valueProperty?: string };
     return withTenant(session.tenantId, (db) =>
       getForecastReport(db, { tenantId: session.tenantId, pipelineId, valueProperty }),
+    );
+  });
+
+  app.get("/pipelines/:pipelineId/forecast-by-category", async (req) => {
+    const session = requireSession(req);
+    const { pipelineId } = req.params as { pipelineId: string };
+    const { valueProperty } = req.query as { valueProperty?: string };
+    return withTenant(session.tenantId, (db) =>
+      getForecastByCategoryReport(db, { tenantId: session.tenantId, pipelineId, valueProperty }),
     );
   });
 

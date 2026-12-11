@@ -5,6 +5,7 @@ import {
   type CampaignAttributionDto,
   type CommunicationsAnalyticsDto,
   type DealSplitAttributionRowDto,
+  type ForecastByCategoryReportDto,
   type ForecastReportDto,
   type ObjectTypeDto,
   type PipelineDto,
@@ -242,10 +243,19 @@ function RepSplitAttributionSection() {
   );
 }
 
+const FORECAST_CATEGORY_LABELS: Record<string, string> = {
+  pipeline: "Pipeline",
+  best_case: "Best case",
+  most_likely: "Most likely",
+  commit: "Commit",
+  not_set: "Not set",
+};
+
 function ForecastSection() {
   const [pipelines, setPipelines] = useState<PipelineDto[]>([]);
   const [pipelineId, setPipelineId] = useState("");
   const [forecast, setForecast] = useState<ForecastReportDto | null>(null);
+  const [byCategory, setByCategory] = useState<ForecastByCategoryReportDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const baseCurrency = useBaseCurrency();
 
@@ -265,6 +275,10 @@ function ForecastSection() {
     api
       .getForecastReport(pipelineId)
       .then(setForecast)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
+    api
+      .getForecastByCategoryReport(pipelineId)
+      .then(setByCategory)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
   }, [pipelineId]);
 
@@ -309,6 +323,41 @@ function ForecastSection() {
             )}
           </tbody>
         </table>
+      )}
+
+      {byCategory && (
+        <>
+          <h4>By forecast category</h4>
+          <p className="nova-hint">
+            A rep's own confidence that a deal closes (Pipeline / Best case / Most likely / Commit) - set on the deal
+            record, independent of the stage-probability weighting above.
+          </p>
+          <BreakdownChart
+            breakdown={byCategory.categories.map((c) => ({
+              group: FORECAST_CATEGORY_LABELS[c.category] ?? c.category,
+              value: c.totalValue,
+            }))}
+            chartType="BAR"
+          />
+          <table>
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Deal count</th>
+                <th>Total value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {byCategory.categories.map((c) => (
+                <tr key={c.category}>
+                  <td>{FORECAST_CATEGORY_LABELS[c.category] ?? c.category}</td>
+                  <td>{c.count}</td>
+                  <td>{formatMoney(c.totalValue, baseCurrency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </>
   );

@@ -229,6 +229,83 @@ export async function getForecastReport(
   };
 }
 
+const FORECAST_CATEGORIES = ["pipeline", "best_case", "most_likely", "commit"] as const;
+const UNSET_FORECAST_CATEGORY = "not_set";
+
+/**
+ * Forecast-by-category breakdown: a second, orthogonal view of the same
+ * open (non-closed-lost) deals getForecastReport covers, grouped by the
+ * rep-set `forecast_category` property (see seedDefaults.ts) instead of by
+ * close-date month. Deliberately NOT derived from stage `probability` -
+ * a rep can mark a deal "Commit" independent of what its stage's weighted
+ * probability says, which is the entire point of having both. A deal with
+ * no `forecast_category` set (every deal created before this feature, or
+ * any tenant that never uses it) buckets into "not_set" rather than being
+ * guessed into one of the four real categories - same "skip, don't guess"
+ * posture evaluateTriggersForRecord takes for a null recordId.
+ *
+ * No auto-set-on-stage-change hook exists (would need a new workflow
+ * trigger for stage transitions, which nothing in workflowEngine.ts has
+ * today - see the research that preceded this function) - left as a
+ * manually-set property for this first pass, same as `priority`/
+ * `deal_type` today.
+ */
+export async function getForecastByCategoryReport(
+  db: TenantDb,
+  params: { tenantId: string; pipelineId: string; valueProperty?: string },
+) {
+  const pipeline = await db.pipeline.findFirstOrThrow({
+    where: { id: params.pipelineId, tenantId: params.tenantId },
+    include: { stages: { orderBy: { order: "asc" } } },
+  });
+  const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
+  const valueProperty = params.valueProperty ?? "amount";
+  const currencies = await listCurrencies(db, params.tenantId);
+
+  const buckets = new Map<string, { category: string; totalValue: number; count: number }>();
+
+  for (const stage of pipeline.stages) {
+    if (stage.isClosedLost) continue;
+    const records = await db.crmRecord.findMany({
+      where: { tenantId: params.tenantId, objectTypeId: objectType.id, properties: { path: ["stage_id"], equals: stage.id } },
+    });
+
+    for (const record of records) {
+      const props = record.properties as Record<string, unknown>;
+      const rawCategory = props.forecast_category;
+      const category =
+        typeof rawCategory === "string" && (FORECAST_CATEGORIES as readonly string[]).includes(rawCategory)
+          ? rawCategory
+          : UNSET_FORECAST_CATEGORY;
+
+      const raw = props[valueProperty];
+      const rawNum = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(rawNum)) continue;
+      const num = convertToBase(currencies, rawNum, props.currency as string | undefined);
+
+      const bucket = buckets.get(category) ?? { category, totalValue: 0, count: 0 };
+      bucket.totalValue += num;
+      bucket.count += 1;
+      buckets.set(category, bucket);
+    }
+  }
+
+  // The four real categories always appear (even at zero) so a rep sees
+  // the full picklist; "not_set" only shows up once something actually
+  // lands there, so a tenant that always categorizes its deals never sees
+  // a noise row.
+  const categories = [...FORECAST_CATEGORIES, UNSET_FORECAST_CATEGORY]
+    .map((category) => buckets.get(category) ?? { category, totalValue: 0, count: 0 })
+    .filter((bucket) => bucket.category !== UNSET_FORECAST_CATEGORY || bucket.count > 0);
+
+  return {
+    pipelineId: pipeline.id,
+    pipelineName: pipeline.name,
+    valueProperty,
+    categories,
+  };
+}
+
 /** Validates the stage actually belongs to a pipeline for this record's
  * object type before delegating to the generic property-update path - a
  * safety check the plain PATCH /records endpoint doesn't have. */

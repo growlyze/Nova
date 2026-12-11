@@ -623,11 +623,26 @@ part of that explicit list.
   (including a tick that must NOT resume early); found and fixed a real
   bug along the way (the processor's "nothing due" early-exit was also
   skipping the resume check). See `docs/ARCHITECTURE.md` -> "Sequences:
-  task steps" and `docs/CHANGELOG.md` 2026-12-11. Three related gaps
-  surfaced by the same audit pass remain open: deal forecast categories
-  (Commit/Best Case/Pipeline/Most Likely), a rule-based branching chatbot
-  distinct from the AI assistant and human live chat, and a reusable
-  email template library distinct from Snippets.
+  task steps" and `docs/CHANGELOG.md` 2026-12-11.
+- **Deal forecast categories** (2026-12-11) - another gap from the same
+  audit pass. New rep-set `forecast_category` picklist on Deal (`pipeline`
+  / `best_case` / `most_likely` / `commit`), seed-only (no migration,
+  backfilled to existing tenants at boot same as `priority`/`deal_type`).
+  Deliberately independent of stage `probability` - a rep can mark a deal
+  "Commit" regardless of what its stage says. New
+  `getForecastByCategoryReport`/`GET /pipelines/:pipelineId/forecast-by-
+  category` breaks down open deals by this property (an "not_set" bucket
+  covers deals created before this feature, omitted once nothing is
+  actually unset), surfaced on the Reports page alongside the existing
+  month x probability forecast table. No auto-set-on-stage-change hook -
+  deferred, since no stage-transition workflow trigger exists yet to hang
+  one off of. New integration tests covering the independence-from-
+  stage-probability case, the not_set bucket, and closed-lost exclusion.
+  See `docs/ARCHITECTURE.md` -> "Forecast categories" and
+  `docs/CHANGELOG.md` 2026-12-11. Two related gaps from the same audit
+  pass remain open: a rule-based branching chatbot distinct from the AI
+  assistant and human live chat, and a reusable email template library
+  distinct from Snippets.
 
 ## Next (in rough priority order)
 

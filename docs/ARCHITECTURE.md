@@ -1234,6 +1234,33 @@ Closed-won deals count at their **full value**, not their stage's
 probability - made explicit here rather than relying on every tenant
 configuring a closed-won stage at exactly 100%.
 
+### Forecast categories (added 2026-12-11)
+
+`getForecastByCategoryReport` (`pipelinesService.ts`, next to
+`getForecastReport`) is a second, orthogonal breakdown of the same open
+deals, grouped by a new rep-set `forecast_category` ENUM property
+(`pipeline` / `best_case` / `most_likely` / `commit`, seeded on Deal in
+`seedDefaults.ts`) instead of by close-date month. Deliberately **not**
+derived from stage `probability` - a rep can mark a deal "Commit" even if
+its stage's weighted probability disagrees, which is the entire point of
+having a separate property. A deal with no `forecast_category` set
+(every deal created before this feature) lands in a `not_set` bucket
+rather than being guessed into one of the four real categories, which
+is omitted entirely once no open deal actually has an unset category.
+
+No schema migration needed - like `priority`/`deal_type` before it, this
+is purely a new seeded `PropertyDefinition` row, backfilled to existing
+tenants by `backfillObjectTypesForTenant` at boot.
+
+No auto-set-on-stage-change hook exists: `workflowEngine.ts` has no
+stage-transition trigger to hang it off, and `moveRecordToStage`
+(`pipelinesService.ts`) has no ad-hoc logic for it either. Left as a
+manually-set property for this first pass - a later increment could add
+one once there's a real stage-change trigger to use.
+
+Surfaced on the Reports page as "By forecast category" (`Reports.tsx`'s
+`ForecastSection`), alongside the month x probability table above it.
+
 ## Lead scoring
 
 `modules/scoring/` - point-based rules (`ScoringRule`: property + operator

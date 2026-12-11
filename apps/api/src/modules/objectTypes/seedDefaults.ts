@@ -146,6 +146,22 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
         group: "Deal information",
       },
       { name: "forecast_amount", label: "Forecast amount", fieldType: "NUMBER", group: "Deal information" },
+      // Forecast category (added 2026-12-11) - HubSpot-parity rep-set
+      // picklist distinct from stage `probability`: a rep can mark a deal
+      // "Commit" even if its stage's weighted probability is lower, to flag
+      // deals they're personally confident will close. Manual-only for this
+      // first pass (no auto-set-on-stage-change hook - see
+      // pipelinesService.ts's getForecastByCategoryReport doc comment).
+      // Unset deals are their own "Not set" bucket in that report rather
+      // than being guessed into one of the four - same "skip, don't guess"
+      // posture as the rest of this codebase.
+      {
+        name: "forecast_category",
+        label: "Forecast category",
+        fieldType: "ENUM",
+        options: { choices: ["pipeline", "best_case", "most_likely", "commit"] },
+        group: "Deal information",
+      },
       // Multi-currency (added 2026-12-10) - which currency `amount`/
       // `forecast_amount` are actually in. A plain TEXT currency code
       // (e.g. "EUR"), not a new FieldType - same convention price_book's

@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-11 - Deal forecast categories (Pipeline/Best case/Most likely/Commit)
+
+A new rep-set `forecast_category` picklist on Deal (seed-only, no
+migration), deliberately independent of stage `probability` - a rep can
+mark a deal "Commit" regardless of what its stage's weighted probability
+says. New `GET /pipelines/:pipelineId/forecast-by-category` groups open
+(non-closed-lost) deals by this property, with an "not_set" bucket for
+deals that predate the feature or never get categorized, shown alongside
+the existing month x stage-probability forecast report on the Reports
+page. No auto-set-on-stage-change hook yet - nothing in `workflowEngine.ts`
+has a stage-transition trigger to hang it off of, so for now this is a
+manually-set property, same as `priority`/`deal_type`.
+
 ## 2026-12-11 - Sequences: task steps (Call/Manual email/To-do)
 
 A sequence step can now be a task reminder instead of an automatic email -

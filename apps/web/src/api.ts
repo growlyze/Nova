@@ -141,6 +141,15 @@ export interface ForecastReportDto {
   months: { month: string; totalValue: number; weightedValue: number; count: number }[];
 }
 
+export type ForecastCategory = "pipeline" | "best_case" | "most_likely" | "commit" | "not_set";
+
+export interface ForecastByCategoryReportDto {
+  pipelineId: string;
+  pipelineName: string;
+  valueProperty: string;
+  categories: { category: ForecastCategory; totalValue: number; count: number }[];
+}
+
 export interface PropertyDefinitionDto {
   id: string;
   name: string;
@@ -1153,6 +1162,10 @@ export const api = {
   getForecastReport: (pipelineId: string, valueProperty?: string) =>
     request<ForecastReportDto>(
       `/pipelines/${pipelineId}/forecast${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
+    ),
+  getForecastByCategoryReport: (pipelineId: string, valueProperty?: string) =>
+    request<ForecastByCategoryReportDto>(
+      `/pipelines/${pipelineId}/forecast-by-category${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
     ),
   getReportOverview: () => request<ReportOverviewRowDto[]>("/reports/overview"),
   getCommunicationsAnalytics: () => request<CommunicationsAnalyticsDto>("/reports/communications"),

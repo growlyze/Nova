@@ -226,6 +226,16 @@ th {
   color: var(--color-danger);
 }
 
+.duplicate-warning {
+  margin: 0.15rem 0 0.5rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.85rem;
+  color: #8a6d1a;
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 4px;
+}
+
 .pipeline-board {
   display: flex;
   gap: 1rem;

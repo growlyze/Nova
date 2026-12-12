@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type ObjectTypeDto, type PropertyDefinitionDto, type UserDto } from "./api.js";
+import { Link } from "react-router-dom";
+import { api, type DuplicateMatchDto, type ObjectTypeDto, type PropertyDefinitionDto, type UserDto } from "./api.js";
 
 /** Shared between ObjectWorkspace.tsx's own record-editing form and
  * PlaybookPanel.tsx's embedded fillable-fields mini-form - both need the
@@ -119,6 +120,72 @@ export function PropertyInput({
       value={value}
       onChange={(e) => onChange(e.target.value)}
     />
+  );
+}
+
+/**
+ * Real-time duplicate warning at record creation (added 2026-12-12, see
+ * docs/ARCHITECTURE.md -> "Real-time duplicate warning at record
+ * creation") - a non-blocking inline warning, debounced 500ms after the
+ * user stops typing, for any `isUnique` property (the same "meaningful
+ * dedup signal" convention DataQuality.tsx's auto-scan already uses).
+ * Deliberately non-blocking: unlike the hard `UniqueConstraintError` a
+ * save already throws for an EXACT duplicate on save, this surfaces the
+ * match BEFORE the user finishes the form, as a heads-up, not a gate -
+ * the save can still go through if the user decides it's a different
+ * record after all (or decides the earlier one was wrong and intends to
+ * fix it later via Data Quality's merge tool).
+ */
+export function DuplicateWarning({
+  objectTypeName,
+  property,
+  value,
+  excludeRecordId,
+}: {
+  objectTypeName: string;
+  property: PropertyDefinitionDto;
+  value: string;
+  excludeRecordId?: string;
+}) {
+  const [matches, setMatches] = useState<DuplicateMatchDto[]>([]);
+
+  useEffect(() => {
+    if (!property.isUnique || !value.trim()) {
+      setMatches([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api
+        .checkDuplicateValue(objectTypeName, property.name, value, excludeRecordId)
+        .then((found) => {
+          if (!cancelled) setMatches(found);
+        })
+        .catch(() => {
+          // A failed check must never block typing/saving - just show nothing.
+          if (!cancelled) setMatches([]);
+        });
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [objectTypeName, property.isUnique, property.name, value, excludeRecordId]);
+
+  if (matches.length === 0) return null;
+
+  return (
+    <p className="duplicate-warning">
+      Possible duplicate - {property.label} already used by{" "}
+      {matches.map((m, i) => (
+        <span key={m.id}>
+          {i > 0 && ", "}
+          <Link to={`/objects/${objectTypeName}/${m.id}`} target="_blank" rel="noreferrer">
+            {m.primaryLabel ?? m.id}
+          </Link>
+        </span>
+      ))}
+    </p>
   );
 }
 

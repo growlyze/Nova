@@ -593,6 +593,12 @@ export interface DuplicateGroupDto {
   records: { id: string; primaryLabel: string | null; properties: Record<string, unknown>; createdAt: string }[];
 }
 
+export interface DuplicateMatchDto {
+  id: string;
+  primaryLabel: string | null;
+  createdAt: string;
+}
+
 export interface ConversationMessageDto {
   id: string;
   conversationId: string;
@@ -1212,6 +1218,12 @@ export const api = {
     }).then((text) => JSON.parse(text) as ImportSummaryDto),
   findDuplicateRecords: (objectType: string, property: string) =>
     request<DuplicateGroupDto[]>(`/records/${objectType}/duplicates?property=${encodeURIComponent(property)}`),
+  checkDuplicateValue: (objectType: string, property: string, value: string, excludeRecordId?: string) =>
+    request<DuplicateMatchDto[]>(
+      `/records/${objectType}/duplicate-check?property=${encodeURIComponent(property)}&value=${encodeURIComponent(value)}${
+        excludeRecordId ? `&excludeRecordId=${encodeURIComponent(excludeRecordId)}` : ""
+      }`,
+    ),
   mergeRecords: (objectType: string, primaryRecordId: string, duplicateRecordId: string) =>
     request<CrmRecordDto>(`/records/${objectType}/merge`, {
       method: "POST",

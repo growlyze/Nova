@@ -804,6 +804,19 @@ part of that explicit list.
   overriding per-type state, and the preference-center round-trip. See
   `docs/ARCHITECTURE.md` -> "Granular email subscription types /
   preference center" and `docs/CHANGELOG.md` 2026-12-12.
+- **Real-time duplicate warning at record creation** (2026-12-12) -
+  fourth and final item from the fourth audit. New
+  `checkDuplicateValue` - the synchronous, single-value counterpart to
+  the existing pull-based `findPotentialDuplicates` scan - and a new
+  `GET /records/:objectTypeName/duplicate-check` route. New
+  `DuplicateWarning` web component, debounced 500ms, wired into both the
+  record create form and the record edit form next to every `isUnique`
+  property, showing a non-blocking inline banner linking to the matching
+  record(s). New integration tests. This closes out every item from the
+  fourth HubSpot-gap audit (recycle bin, quote discounts/tax,
+  subscription types, real-time duplicate warning). See
+  `docs/ARCHITECTURE.md` -> "Real-time duplicate warning at record
+  creation" and `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -1055,11 +1068,10 @@ part of that explicit list.
     2026-12-12**. Third item from the fourth audit. See the shipped-items
     log above and `docs/ARCHITECTURE.md` -> "Granular email subscription
     types / preference center".
-34. **Real-time duplicate warning at record creation** -
-    `dedupService.ts`'s duplicate-matching is pull-based only (a manual
-    `GET .../duplicates` scan); nothing fires when a user actually
-    creates/edits a record with a colliding value. Reuse the existing
-    `findPotentialDuplicates` matching logic as a synchronous check
-    surfaced as a non-blocking inline warning. Fourth item from the
-    fourth audit - the smallest of the four, since the hard part
-    (duplicate-matching) already exists.
+34. ~~Real-time duplicate warning at record creation~~ - **done
+    2026-12-12**. Fourth and final item from the fourth audit - this
+    closes out every item from the fourth HubSpot-gap audit (recycle bin,
+    quote discounts/tax, subscription types, real-time duplicate
+    warning). See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Real-time duplicate warning at record
+    creation".

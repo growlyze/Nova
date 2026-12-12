@@ -2,6 +2,22 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Real-time duplicate warning at record creation
+
+Fourth and final item from a fourth HubSpot-gap audit. New
+`checkDuplicateValue` in `dedupService.ts` - the synchronous,
+single-value counterpart to the existing pull-based
+`findPotentialDuplicates` scan - and a `GET
+/records/:objectTypeName/duplicate-check` route. New `DuplicateWarning`
+web component, debounced 500ms, wired into both the record create form
+and the record edit form next to every `isUnique` property, showing a
+non-blocking inline "possible duplicate" banner linking to the matching
+record(s) instead of a blocking validation error. New integration tests
+covering a matching value, the `excludeRecordId` self-exclusion, and the
+empty-value no-op case. This closes out every item from the fourth
+HubSpot-gap audit (recycle bin, quote discounts/tax, subscription types,
+real-time duplicate warning).
+
 ## 2026-12-12 - Granular email subscription types / preference center
 
 Third item from a fourth HubSpot-gap audit. `EmailSuppression` was a

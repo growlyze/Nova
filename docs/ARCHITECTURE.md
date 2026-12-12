@@ -5389,6 +5389,38 @@ Tenant-side: a simple "Email subscription types" section in Settings ->
 Email (create/list/delete), and a picker in the email-blast creation form
 to tag a new blast with one (optional, defaults to no category).
 
+## Real-time duplicate warning at record creation (added 2026-12-12)
+
+Fourth and final item from the fourth HubSpot-gap audit.
+`findPotentialDuplicates` (`dedupService.ts`) was always pull-based - a
+manual, whole-tenant "scan for duplicates" button on the Data Quality
+page. Nothing surfaced a warning at the moment a user was actually
+creating or editing a record with a colliding value - the only feedback
+was either nothing (for a non-`isUnique` property) or a hard
+`UniqueConstraintError` thrown on save (for an `isUnique` one, and only
+once the form was submitted).
+
+New `checkDuplicateValue(db, {tenantId, objectTypeName, propertyName,
+value, excludeRecordId?})` - the synchronous, single-value counterpart to
+`findPotentialDuplicates`, same trimmed/lowercased normalization, same
+"empty values are never duplicates of each other" rule. Returns every
+OTHER live record whose value for that property matches;
+`excludeRecordId` (the record being edited) keeps a record from ever
+flagging itself. New `GET /records/:objectTypeName/duplicate-check`
+route.
+
+Web: a new `DuplicateWarning` component in `propertyFields.tsx`, wired
+into both `ObjectWorkspace.tsx`'s create-record form and its `RecordDetail`
+edit form, next to every `isUnique` property's input (the same "meaningful
+dedup signal" convention `DataQuality.tsx`'s auto-scan already uses).
+Debounced 500ms after the user stops typing; a failed check never blocks
+typing or saving - it just shows nothing. Renders a non-blocking inline
+banner ("Possible duplicate - Email already used by Jane Doe") linking to
+the matching record(s) in a new tab, rather than a modal or a blocking
+validation error - the save can still go through if the user decides it's
+a genuinely different record, or they can navigate to Data Quality's merge
+tool afterward.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

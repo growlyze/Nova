@@ -28,7 +28,7 @@ import { CompanyHierarchy } from "./CompanyHierarchy.js";
 import { DealSplits } from "./DealSplits.js";
 import { RecordSidebar } from "./RecordSidebar.js";
 import { PlaybookPanel } from "./PlaybookPanel.js";
-import { coerceProperties, PropertyInput, useUsersIfNeeded } from "./propertyFields.js";
+import { coerceProperties, DuplicateWarning, PropertyInput, useUsersIfNeeded } from "./propertyFields.js";
 
 const PAGE_SIZE = 50;
 
@@ -978,13 +978,15 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
       )}
       <form className="inline-form" onSubmit={createRecord}>
         {objectType.properties.map((p) => (
-          <PropertyInput
-            key={p.id}
-            property={p}
-            value={newValues[p.name] ?? ""}
-            onChange={(v) => setNewValues((prev) => ({ ...prev, [p.name]: v }))}
-            users={users}
-          />
+          <span key={p.id}>
+            <PropertyInput
+              property={p}
+              value={newValues[p.name] ?? ""}
+              onChange={(v) => setNewValues((prev) => ({ ...prev, [p.name]: v }))}
+              users={users}
+            />
+            <DuplicateWarning objectTypeName={objectType.name} property={p} value={newValues[p.name] ?? ""} />
+          </span>
         ))}
         <VisibilityPicker teams={teams} value={newVisibleTeamId} onChange={setNewVisibleTeamId} />
         <button type="submit">Add {objectType.label.toLowerCase()}</button>
@@ -1171,6 +1173,7 @@ function PropertyField({
     <label className="record-detail-field">
       <span>{property.label}</span>
       <PropertyInput property={property} value={value} onChange={onChange} users={users} />
+      <DuplicateWarning objectTypeName={objectTypeName} property={property} value={value} excludeRecordId={recordId} />
       <PropertyHistoryDisclosure objectTypeName={objectTypeName} recordId={recordId} property={property} />
     </label>
   );

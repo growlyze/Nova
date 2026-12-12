@@ -47,6 +47,39 @@ export async function findPotentialDuplicates(
 }
 
 /**
+ * Real-time duplicate warning at record creation (added 2026-12-12, see
+ * docs/ARCHITECTURE.md -> "Real-time duplicate warning at record
+ * creation") - fourth item from the fourth HubSpot-gap audit.
+ * `findPotentialDuplicates` above is a pull-based, whole-tenant scan (a
+ * manual "scan for duplicates" button); this is the synchronous,
+ * single-value counterpart a create/edit form can call as the user
+ * types/blurs a field, to surface a non-blocking "this might already
+ * exist" warning BEFORE save, not just after a `UniqueConstraintError`
+ * on submit (which only fires for `isUnique` properties and only once
+ * the form is actually submitted). Returns every OTHER live record whose
+ * (trimmed, lowercased) value for `propertyName` matches - `excludeRecordId`
+ * is the record being edited, so it never flags itself.
+ */
+export async function checkDuplicateValue(
+  db: TenantDb,
+  params: { tenantId: string; objectTypeName: string; propertyName: string; value: unknown; excludeRecordId?: string },
+) {
+  const key = normalize(params.value);
+  if (key === null) return [];
+
+  const objectType = await getObjectTypeByName(db, params.tenantId, params.objectTypeName);
+  const records = await db.crmRecord.findMany({
+    where: { tenantId: params.tenantId, objectTypeId: objectType.id, deletedAt: null },
+    orderBy: { createdAt: "asc" },
+  });
+
+  return records
+    .filter((r) => r.id !== params.excludeRecordId)
+    .filter((r) => normalize((r.properties as Record<string, unknown>)[params.propertyName]) === key)
+    .map((r) => ({ id: r.id, primaryLabel: r.primaryLabel, createdAt: r.createdAt }));
+}
+
+/**
  * Merges `duplicateRecordId` into `primaryRecordId` (same object type,
  * same tenant) and deletes the duplicate:
  * - Properties: "fill gaps" only - a value the duplicate has that the

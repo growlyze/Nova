@@ -101,3 +101,58 @@ export async function notifyUserPropertyAssignments(
     });
   }
 }
+
+/**
+ * Extracts which of `users` are "@Full Name"-mentioned in `body`. Matches
+ * each user's full display name (not just a single word), longest name
+ * first, so "@Jane Doe" doesn't get stolen by a shorter match against a
+ * different user literally named "Jane" - there's no rich-text mention
+ * widget here (just a plain note textarea), so this is a best-effort
+ * plain-text scan, not a structured mention token.
+ */
+function extractMentionedUserIds(body: string, users: { id: string; name: string }[]): string[] {
+  const matched = new Set<string>();
+  const byLongestName = [...users].sort((a, b) => b.name.length - a.name.length);
+  for (const user of byLongestName) {
+    const escaped = user.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`@${escaped}\\b`, "i").test(body)) matched.add(user.id);
+  }
+  return [...matched];
+}
+
+/**
+ * @mentions in notes (added 2026-12-12, see docs/ARCHITECTURE.md ->
+ * "@mentions in notes") - a known follow-up flagged but not built in the
+ * notification-center entry above ("Does not yet cover @mentions inside
+ * notes"). Called from engagementsService.ts's logEngagement right after
+ * a Note is created; never notifies the note's own author even if they
+ * happen to @mention themselves (same self-exclusion
+ * notifyUserPropertyAssignments already applies).
+ */
+export async function notifyMentionedUsers(
+  db: TenantDb,
+  params: { tenantId: string; objectType: string; recordId: string; body: string; actorId: string },
+) {
+  const users = await db.user.findMany({ where: { tenantId: params.tenantId }, select: { id: true, name: true } });
+  const mentionedIds = extractMentionedUserIds(params.body, users).filter((id) => id !== params.actorId);
+  if (mentionedIds.length === 0) return;
+
+  const [objectType, record] = await Promise.all([
+    db.objectTypeDefinition.findUnique({ where: { tenantId_name: { tenantId: params.tenantId, name: params.objectType } } }),
+    db.crmRecord.findUnique({ where: { id: params.recordId }, select: { primaryLabel: true } }),
+  ]);
+  const message =
+    record?.primaryLabel && objectType
+      ? `You were mentioned in a note on "${record.primaryLabel}" (${objectType.label})`
+      : "You were mentioned in a note";
+
+  for (const userId of mentionedIds) {
+    await createNotification(db, {
+      tenantId: params.tenantId,
+      userId,
+      type: "note_mention",
+      message,
+      linkUrl: objectType ? `/objects/${objectType.name}/${params.recordId}` : undefined,
+    });
+  }
+}

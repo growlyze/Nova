@@ -113,11 +113,12 @@ export function EngagementComposer({
       {open === "note" && (
         <form className="engagement-composer-form" onSubmit={(e) => submit(e, { type: "note", body: noteBody })}>
           <textarea
-            placeholder="Write a note..."
+            placeholder="Write a note... type @Full Name to notify a teammate"
             value={noteBody}
             onChange={(e) => setNoteBody(e.target.value)}
             required
           />
+          <p className="nova-hint">Type a teammate&apos;s full name after @ (e.g. &quot;@Jane Doe&quot;) to notify them.</p>
           <button type="submit" disabled={submitting || !noteBody.trim()}>
             Log note
           </button>

@@ -6,6 +6,7 @@ import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createAssociation } from "../associations/associationsService.js";
 import { createEvent, CalendarNotConnectedError } from "../calendar/calendarService.js";
 import { evaluateTriggersForRecord } from "../workflows/workflowEngine.js";
+import { notifyMentionedUsers } from "../notifications/notificationsService.js";
 
 export type EngagementInput =
   | { type: "note"; body: string }
@@ -72,9 +73,14 @@ export async function logEngagement(
   const { tenantId, recordId, actorType, actorId, input } = params;
 
   if (input.type === "note") {
-    return db.note.create({
+    const note = await db.note.create({
       data: { tenantId, recordId, body: input.body, authorType: actorType, authorId: actorId },
     });
+    // @mentions in notes (added 2026-12-12) - best-effort, same posture as
+    // notifyUserPropertyAssignments elsewhere: a notification is a side
+    // effect of logging the note, never allowed to fail it.
+    await notifyMentionedUsers(db, { tenantId, objectType: params.objectType, recordId, body: input.body, actorId }).catch(() => {});
+    return note;
   }
 
   if (input.type === "call") {

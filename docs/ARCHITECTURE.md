@@ -5211,6 +5211,39 @@ strategy picker, then either a team picker or a checklist of specific
 people. `PUT /conversation-routing-rule` upserts the tenant's one rule;
 `GET` reads it back.
 
+## @mentions in notes (added 2026-12-12)
+
+Fourth item from the third HubSpot-gap audit. HubSpot lets you `@Name` a
+teammate in a note to notify them directly, rather than relying on them
+to stumble across it or being added as a record collaborator. Nova's
+notes (`logEngagement`'s `"note"` branch) had no parsing of the body at
+all.
+
+There's no rich-text editor or mention-autocomplete widget in this
+codebase, so there's no structured mention token to parse - matching is
+done against plain text instead. `extractMentionedUserIds` (in
+`notificationsService.ts`) builds a per-tenant-user regex
+(`` @EscapedFullName\b ``, case-insensitive) and tests the note body
+against every user, sorted longest-name-first so a multi-word match
+(`@Jane Doe`) isn't stolen by a shorter coincidental one (`@Jane`). This
+is `O(numUsers)` fixed-string regex tests, not a single alternation, so
+there's no ReDoS concern.
+
+`notifyMentionedUsers(db, {tenantId, objectType, recordId, body, actorId})`
+resolves the mentioned ids, drops the author's own id (consistent with
+every other self-exclusion check in this codebase -
+`notifyUserPropertyAssignments`, `updateConversation`'s assignment
+check), and fires the existing best-effort notification path
+(`note_mention` type, linking back to the record) - same
+`.catch(() => {})` posture as every other notification call site: a
+notification is a side effect of the real write, never allowed to fail
+it. No new model - reuses `Note` and `Notification` as-is.
+
+Wired into `engagementsService.ts`'s `logEngagement` right after the
+`Note` row is created. `EngagementComposer.tsx`'s note textarea gained a
+placeholder/hint (`type @Full Name to notify a teammate`) since there's
+no autocomplete to discover the syntax otherwise.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -755,6 +755,17 @@ part of that explicit list.
   resume-not-reroute, and empty-pool rejection. See
   `docs/ARCHITECTURE.md` -> "Conversations inbox routing/assignment
   rules" and `docs/CHANGELOG.md` 2026-12-12.
+- **@mentions in notes** (2026-12-12) - fourth item from the third audit.
+  Plain-text `@Full Name` matching against the tenant's real user list (no
+  rich-text/autocomplete widget exists yet, so no structured mention
+  token) - a per-user escaped-name regex, longest-name-first so a
+  multi-word name isn't stolen by a shorter coincidental match. Fires the
+  existing best-effort notification path (`note_mention` type), excludes
+  self-mentions, no new model needed (reuses `Note`/`Notification`). New
+  composer hint text. New integration tests covering mention-notifies,
+  self-mention-excluded, and no-mention-no-notification. See
+  `docs/ARCHITECTURE.md` -> "@mentions in notes" and `docs/CHANGELOG.md`
+  2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -983,11 +994,9 @@ part of that explicit list.
     2026-12-12**. Third item from the third audit. See the shipped-items
     log above and `docs/ARCHITECTURE.md` -> "Conversations inbox
     routing/assignment rules".
-29. **@mentions in notes** - parse `@Name` in a logged `Note`'s body,
-    resolve to a tenant `User`, and fire through the existing
-    best-effort notification path - a known follow-up flagged but not
-    built in the 2026-12-10 notification-center entry above. Fourth item
-    from the third audit.
+29. ~~@mentions in notes~~ - **done 2026-12-12**. Fourth item from the
+    third audit. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "@mentions in notes".
 30. **NPS-specific survey scoring** - add a `type` field (`NPS`/`CSAT`/
     `CES`/`CUSTOM`) to `Survey` plus an NPS promoter/passive/detractor
     aggregation alongside the existing rating-average one in

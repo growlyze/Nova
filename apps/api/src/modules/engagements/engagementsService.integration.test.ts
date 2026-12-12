@@ -7,6 +7,7 @@ import { createRecord } from "../records/recordsService.js";
 import { getRecordTimeline } from "../tracking/trackingService.js";
 import { listAssociationsForRecord } from "../associations/associationsService.js";
 import { logEngagement } from "./engagementsService.js";
+import { listNotifications } from "../notifications/notificationsService.js";
 
 // Mocked so the meeting-sync tests below don't depend on a real connected
 // Google Calendar - same pattern as bookingPagesService.test.ts.
@@ -299,5 +300,69 @@ describe.skipIf(!dbAvailable)("manual engagement logging", () => {
       synced: false,
       reason: "not_applicable",
     });
+  });
+
+  it("notifies a teammate @mentioned by their full name in a note", async () => {
+    tenantId = await createTestTenant();
+    const { mentionedId } = await withTenant(tenantId, async (db) => {
+      const mentioned = await db.user.create({
+        data: { tenantId, email: "jane.rep@example.com", name: "Jane Rep", role: "member", passwordHash: "x" },
+      });
+      const contact = await createContact(db);
+      await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "note", body: "Looping in @Jane Rep on this one." },
+      });
+      return { mentionedId: mentioned.id };
+    });
+
+    const notifications = await withTenant(tenantId, (db) => listNotifications(db, { tenantId, userId: mentionedId }));
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ type: "note_mention" });
+  });
+
+  it("does not notify the note's own author, even if they @mention themselves", async () => {
+    tenantId = await createTestTenant();
+    const { authorId } = await withTenant(tenantId, async (db) => {
+      const author = await db.user.create({
+        data: { tenantId, email: "self@example.com", name: "Self Author", role: "member", passwordHash: "x" },
+      });
+      const contact = await createContact(db);
+      await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: author.id,
+        input: { type: "note", body: "@Self Author noting this for the record." },
+      });
+      return { authorId: author.id };
+    });
+
+    const notifications = await withTenant(tenantId, (db) => listNotifications(db, { tenantId, userId: authorId }));
+    expect(notifications).toHaveLength(0);
+  });
+
+  it("does not notify anyone when the note body mentions no one", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, async (db) => {
+      await db.user.create({ data: { tenantId, email: "bystander@example.com", name: "Bystander", role: "member", passwordHash: "x" } });
+      const contact = await createContact(db);
+      await logEngagement(db, {
+        tenantId,
+        objectType: "contact",
+        recordId: contact.id,
+        actorType: "USER",
+        actorId: "u1",
+        input: { type: "note", body: "Just a plain note, no mentions here." },
+      });
+    });
+
+    const allNotifications = await withTenant(tenantId, (db) => db.notification.findMany({ where: { tenantId } }));
+    expect(allNotifications).toHaveLength(0);
   });
 });

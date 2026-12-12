@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - @mentions in notes
+
+Fourth item from the third HubSpot-gap audit. Notes logged via
+`logEngagement` now parse `@Full Name` mentions in the body against the
+tenant's real user list (no rich-text/autocomplete widget exists, so
+matching is plain-text: a per-user escaped-name regex, longest-name-first
+so a multi-word name isn't stolen by a shorter match) and notify each
+mentioned teammate through the existing best-effort notification path
+(`note_mention` type), excluding the note's own author. No new model -
+reuses `Note`/`Notification`. New hint text in `EngagementComposer.tsx`'s
+note composer. New integration tests covering mention-notifies,
+self-mention-excluded, and no-mention-no-notification.
+
 ## 2026-12-12 - Conversations inbox routing/assignment rules
 
 Third item from the third HubSpot-gap audit. New `ConversationRoutingRule`

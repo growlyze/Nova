@@ -54,6 +54,27 @@ export async function getQuoteWithLineItems(db: TenantDb, tenantId: string, quot
   return { quote, lineItems };
 }
 
+/**
+ * Discount & tax (added 2026-12-12, see docs/ARCHITECTURE.md -> "Quote
+ * line-item discounts & tax") - tax is applied AFTER the discount, same
+ * order real CPQ tools use. An unset discountType/discountValue/taxRate
+ * behaves exactly as before this feature (quantity * unitPrice).
+ */
+function computeLineTotal(params: {
+  quantity: number;
+  unitPrice: number;
+  discountType?: "percent" | "amount" | null;
+  discountValue?: number | null;
+  taxRate?: number | null;
+}): number {
+  const subtotal = params.quantity * params.unitPrice;
+  const discountValue = params.discountValue ?? 0;
+  const discount = params.discountType === "amount" ? discountValue : subtotal * (discountValue / 100);
+  const discounted = Math.max(0, subtotal - discount);
+  const taxRate = params.taxRate ?? 0;
+  return discounted + discounted * (taxRate / 100);
+}
+
 export async function addLineItem(
   db: TenantDb,
   params: {
@@ -68,6 +89,12 @@ export async function addLineItem(
      * arbitrary price. A manual, non-catalog line item (no productId) still
      * uses unitPrice exactly as typed, unchanged behavior. */
     productId?: string;
+    /** "percent" (of the subtotal) or "amount" (flat) - ignored (no
+     * discount applied) unless discountValue is also set. */
+    discountType?: "percent" | "amount";
+    discountValue?: number;
+    /** A percent, applied after the discount above. */
+    taxRate?: number;
     actorId: string;
   },
 ) {
@@ -87,15 +114,33 @@ export async function addLineItem(
     unitPrice = await resolveEffectiveUnitPrice(db, params.tenantId, { productId: params.productId, priceBookId });
   }
 
+  const discountType = params.discountValue ? (params.discountType ?? "percent") : undefined;
+
+  // Built conditionally, not with always-present-but-possibly-undefined
+  // keys - same convention setQuoteStatus below uses, since Prisma's Json
+  // field rejects an object containing an explicit `undefined` value.
+  const properties: Record<string, unknown> = {
+    product_name: params.productName,
+    quantity: params.quantity,
+    unit_price: unitPrice,
+  };
+  if (discountType) {
+    properties.discount_type = discountType;
+    properties.discount_value = params.discountValue;
+  }
+  if (params.taxRate) properties.tax_rate = params.taxRate;
+  properties.line_total = computeLineTotal({
+    quantity: params.quantity,
+    unitPrice,
+    discountType,
+    discountValue: params.discountValue,
+    taxRate: params.taxRate,
+  });
+
   const lineItem = await createRecord(db, {
     tenantId: params.tenantId,
     objectTypeId: lineItemType.id,
-    properties: {
-      product_name: params.productName,
-      quantity: params.quantity,
-      unit_price: unitPrice,
-      line_total: params.quantity * unitPrice,
-    },
+    properties,
     actorType: "USER",
     actorId: params.actorId,
   });

@@ -587,6 +587,15 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "product_name", label: "Product", fieldType: "TEXT", isRequired: true, group: "Line item", isPinned: true },
       { name: "quantity", label: "Quantity", fieldType: "NUMBER", isRequired: true, group: "Line item" },
       { name: "unit_price", label: "Unit price", fieldType: "NUMBER", isRequired: true, group: "Line item" },
+      // Discount & tax (added 2026-12-12, see docs/ARCHITECTURE.md ->
+      // "Quote line-item discounts & tax") - discount_type picks how
+      // discount_value is interpreted (a % of the subtotal, or a flat
+      // amount); tax_rate is a percent applied AFTER the discount, same
+      // order real CPQ tools use. Both optional - an unset discount_value/
+      // tax_rate behaves exactly as before (quantity * unit_price).
+      { name: "discount_type", label: "Discount type", fieldType: "ENUM", options: { choices: ["percent", "amount"] }, group: "Line item" },
+      { name: "discount_value", label: "Discount value", fieldType: "NUMBER", group: "Line item" },
+      { name: "tax_rate", label: "Tax rate (%)", fieldType: "NUMBER", group: "Line item" },
       { name: "line_total", label: "Line total", fieldType: "NUMBER", group: "Line item", isPinned: true },
     ],
   },

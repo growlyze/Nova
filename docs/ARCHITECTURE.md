@@ -5294,6 +5294,41 @@ deliberately skips writing a per-record audit entry (the original
 something anyone filters/sorts at length), toggled via a "Recently
 deleted" button, with Restore and "Delete forever" per row.
 
+## Quote line-item discounts & tax (added 2026-12-12)
+
+Second item from the fourth HubSpot-gap audit. `quote_line_item`'s total
+only ever computed `quantity * unit_price` - real CPQ tools let a rep
+apply a per-line discount (as a % of the subtotal, or a flat amount) and
+a tax rate before the quote's grand total is struck.
+
+No new Prisma model - three new optional properties on the existing
+`quote_line_item` object type (`discount_type` ENUM `percent`/`amount`,
+`discount_value`, `tax_rate`), picked up by every existing tenant through
+the already-existing `backfillObjectTypesForTenant` boot-time sweep (see
+`backfillObjectTypes.ts`) - the same mechanism that's handled every prior
+new-property-on-an-existing-type addition in this app, so no migration
+or manual backfill script was needed here either.
+
+`quotesService.ts`'s new `computeLineTotal` applies the discount BEFORE
+the tax, same order real CPQ tools use: `subtotal = quantity * unitPrice`,
+discount is either `discountValue` (flat) or `subtotal * discountValue/100`
+(percent, the default when a `discountValue` is given with no explicit
+`discountType`), the discounted subtotal is clamped to a minimum of 0 (a
+flat discount larger than the subtotal can't make a line negative), then
+tax is `discounted * taxRate/100` added back on top. `addLineItem` builds
+its properties object conditionally (omitting `discount_type`/
+`discount_value`/`tax_rate` entirely when unused) rather than writing
+explicit `undefined` values - Prisma's `Json` field rejects an object
+containing one, same convention `setQuoteStatus` already uses for its
+conditional signature fields.
+
+Line items still have no separate "edit" path, same as before this
+feature (`quantity`/`unit_price` were never editable in place either) -
+changing a line item's discount/tax means removing and re-adding it,
+consistent with the existing add/remove-only flow in `Quotes.tsx`. Both
+the internal `Quotes.tsx` table and the public `quotePageRenderer.ts`
+page show a Discount/Tax column per line, rendered as "-" when unused.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

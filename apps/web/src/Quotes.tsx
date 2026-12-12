@@ -17,6 +17,9 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
   const [productName, setProductName] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [unitPrice, setUnitPrice] = useState(0);
+  const [discountType, setDiscountType] = useState<"percent" | "amount">("percent");
+  const [discountValue, setDiscountValue] = useState(0);
+  const [taxRate, setTaxRate] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -104,11 +107,21 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
   async function addItem(e: FormEvent) {
     e.preventDefault();
     try {
-      await api.addQuoteLineItem(quoteId, { productName, quantity, unitPrice, productId: selectedProductId || undefined });
+      await api.addQuoteLineItem(quoteId, {
+        productName,
+        quantity,
+        unitPrice,
+        productId: selectedProductId || undefined,
+        discountType,
+        discountValue: discountValue || undefined,
+        taxRate: taxRate || undefined,
+      });
       setSelectedProductId("");
       setProductName("");
       setQuantity(1);
       setUnitPrice(0);
+      setDiscountValue(0);
+      setTaxRate(0);
       setError(null);
       await load();
     } catch (err) {
@@ -192,6 +205,8 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
             <th>Product</th>
             <th>Qty</th>
             <th>Unit price</th>
+            <th>Discount</th>
+            <th>Tax</th>
             <th>Line total</th>
             <th></th>
           </tr>
@@ -199,11 +214,22 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
         <tbody>
           {data.lineItems.map((item) => {
             const quoteCurrency = String(data.quote.properties.currency ?? "") || baseCurrency;
+            const discountValueForItem = Number(item.properties.discount_value ?? 0);
+            const discountTypeForItem = String(item.properties.discount_type ?? "");
+            const taxRateForItem = Number(item.properties.tax_rate ?? 0);
             return (
               <tr key={item.id}>
                 <td>{String(item.properties.product_name ?? "")}</td>
                 <td>{String(item.properties.quantity ?? "")}</td>
                 <td>{formatMoney(Number(item.properties.unit_price ?? 0), quoteCurrency)}</td>
+                <td>
+                  {discountValueForItem > 0
+                    ? discountTypeForItem === "amount"
+                      ? formatMoney(discountValueForItem, quoteCurrency)
+                      : `${discountValueForItem}%`
+                    : "-"}
+                </td>
+                <td>{taxRateForItem > 0 ? `${taxRateForItem}%` : "-"}</td>
                 <td>{formatMoney(Number(item.properties.line_total ?? 0), quoteCurrency)}</td>
                 <td>
                   <button type="button" onClick={() => removeItem(item.id)}>
@@ -214,7 +240,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
             );
           })}
           <tr>
-            <td colSpan={3}>
+            <td colSpan={5}>
               <strong>Total</strong>
             </td>
             <td colSpan={2}>
@@ -250,6 +276,26 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
           placeholder="Unit price"
           value={unitPrice}
           onChange={(e) => setUnitPrice(Number(e.target.value))}
+        />
+        <select value={discountType} onChange={(e) => setDiscountType(e.target.value as "percent" | "amount")}>
+          <option value="percent">Discount %</option>
+          <option value="amount">Discount $</option>
+        </select>
+        <input
+          type="number"
+          min={0}
+          step="any"
+          placeholder="Discount"
+          value={discountValue}
+          onChange={(e) => setDiscountValue(Number(e.target.value))}
+        />
+        <input
+          type="number"
+          min={0}
+          step="any"
+          placeholder="Tax rate %"
+          value={taxRate}
+          onChange={(e) => setTaxRate(Number(e.target.value))}
         />
         <button type="submit">Add line item</button>
       </form>

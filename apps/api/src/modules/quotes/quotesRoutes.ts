@@ -12,6 +12,11 @@ const AddLineItemBody = z.object({
   // from the quote's effective price book rather than trusting unitPrice -
   // see quotesService.ts's addLineItem.
   productId: z.string().optional(),
+  // Discount & tax (added 2026-12-12) - see "Quote line-item discounts &
+  // tax" in docs/ARCHITECTURE.md.
+  discountType: z.enum(["percent", "amount"]).optional(),
+  discountValue: z.number().nonnegative().optional(),
+  taxRate: z.number().nonnegative().optional(),
 });
 
 export async function quotesRoutes(app: FastifyInstance) {
@@ -33,6 +38,9 @@ export async function quotesRoutes(app: FastifyInstance) {
         quantity: body.quantity,
         unitPrice: body.unitPrice,
         productId: body.productId,
+        discountType: body.discountType,
+        discountValue: body.discountValue,
+        taxRate: body.taxRate,
         actorId: session.userId,
       }),
     );

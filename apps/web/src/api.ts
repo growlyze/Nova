@@ -1358,8 +1358,18 @@ export const api = {
     request<ChatflowOptionDto>(`/chatflows/options/${optionId}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteChatflowOption: (optionId: string) => request<void>(`/chatflows/options/${optionId}`, { method: "DELETE" }),
   getQuote: (quoteId: string) => request<QuoteWithLineItemsDto>(`/quotes/${quoteId}`),
-  addQuoteLineItem: (quoteId: string, data: { productName: string; quantity: number; unitPrice: number; productId?: string }) =>
-    request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
+  addQuoteLineItem: (
+    quoteId: string,
+    data: {
+      productName: string;
+      quantity: number;
+      unitPrice: number;
+      productId?: string;
+      discountType?: "percent" | "amount";
+      discountValue?: number;
+      taxRate?: number;
+    },
+  ) => request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
   removeQuoteLineItem: (quoteId: string, lineItemId: string) =>
     request<void>(`/quotes/${quoteId}/line-items/${lineItemId}`, { method: "DELETE" }),
   getMarketingEvent: (eventId: string) => request<EventWithRegistrationsDto>(`/marketing-events/${eventId}`),

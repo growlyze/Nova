@@ -779,6 +779,16 @@ part of that explicit list.
   purge and the retention-window purge processor. See
   `docs/ARCHITECTURE.md` -> "Recycle bin / restore deleted records" and
   `docs/CHANGELOG.md` 2026-12-12.
+- **Quote line-item discounts & tax** (2026-12-12) - second item from the
+  fourth audit. New optional `discount_type`/`discount_value`/`tax_rate`
+  properties on the existing `quote_line_item` object type - no new
+  model, picked up by existing tenants via the boot-time property
+  backfill. `computeLineTotal` applies the discount before the tax,
+  clamped to a minimum of 0. New Discount/Tax columns in both the
+  internal quote editor and the public quote page. New integration
+  tests covering no-discount, percent discount + tax, flat-amount
+  discount, and the negative-total clamp. See `docs/ARCHITECTURE.md` ->
+  "Quote line-item discounts & tax" and `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -1023,11 +1033,9 @@ part of that explicit list.
     First item from a fourth fresh HubSpot-gap audit. See the
     shipped-items log above and `docs/ARCHITECTURE.md` -> "Recycle bin /
     restore deleted records".
-32. **Quote line-item discounts & tax** - `quotesService.ts` only computes
-    `quantity * unitPrice`; add a per-line discount (% or flat amount)
-    and a tax rate, rolled into the existing total-recompute function. No
-    new Prisma model - two new properties on the existing `line_item`
-    object type. Second item from the fourth audit.
+32. ~~Quote line-item discounts & tax~~ - **done 2026-12-12**. Second
+    item from the fourth audit. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Quote line-item discounts & tax".
 33. **Granular email subscription types / preference center** -
     `EmailSuppression` is a single global per-tenant-per-email opt-out;
     real HubSpot lets a contact opt out of one category (e.g. "Marketing

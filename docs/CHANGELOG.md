@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Quote line-item discounts & tax
+
+Second item from a fourth HubSpot-gap audit. `quote_line_item` only ever
+computed `quantity * unit_price`. New optional `discount_type`
+(percent/amount), `discount_value`, and `tax_rate` properties on the
+existing object type - no new model, picked up by existing tenants
+automatically via the boot-time property backfill. `computeLineTotal`
+applies the discount before the tax (subtotal -> discount -> clamp to
+>= 0 -> + tax), matching real CPQ ordering. New Discount/Tax columns in
+both the internal quote editor and the public quote page. New
+integration tests covering no-discount (unchanged behavior), percent
+discount + tax, flat-amount discount, and the negative-total clamp.
+
 ## 2026-12-12 - Recycle bin / restore deleted records
 
 First item from a fourth HubSpot-gap audit. `deleteRecord` used to be a

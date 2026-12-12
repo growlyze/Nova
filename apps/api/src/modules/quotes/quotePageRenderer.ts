@@ -111,7 +111,11 @@ export function renderQuotePageHtml(params: { tenantSlug: string; quoteId: strin
   const rows = params.lineItems
     .map((li) => {
       const p = propsOf(li.properties);
-      return `<tr><td>${escapeHtml(p.product_name)}</td><td>${escapeHtml(p.quantity)}</td><td>${escapeHtml(p.unit_price)}</td><td>${escapeHtml(p.line_total)}</td></tr>`;
+      const discountValue = Number(p.discount_value ?? 0);
+      const discountCell = discountValue > 0 ? escapeHtml(p.discount_type === "amount" ? discountValue : `${discountValue}%`) : "-";
+      const taxRate = Number(p.tax_rate ?? 0);
+      const taxCell = taxRate > 0 ? `${escapeHtml(taxRate)}%` : "-";
+      return `<tr><td>${escapeHtml(p.product_name)}</td><td>${escapeHtml(p.quantity)}</td><td>${escapeHtml(p.unit_price)}</td><td>${discountCell}</td><td>${taxCell}</td><td>${escapeHtml(p.line_total)}</td></tr>`;
     })
     .join("");
 
@@ -144,9 +148,9 @@ ${props.signature_image ? `<img src="${escapeHtml(props.signature_image)}" alt="
     `<h1>${escapeHtml(params.quote.primaryLabel ?? "Quote")}</h1>
 <p><span class="status-badge">${escapeHtml(status)}</span>${props.expiration_date ? ` &middot; Expires ${escapeHtml(props.expiration_date)}` : ""}</p>
 <table>
-<thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Line total</th></tr></thead>
+<thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Tax</th><th>Line total</th></tr></thead>
 <tbody>${rows}
-<tr class="total-row"><td colspan="3">Total</td><td>${escapeHtml(props.total_amount ?? 0)}</td></tr>
+<tr class="total-row"><td colspan="5">Total</td><td>${escapeHtml(props.total_amount ?? 0)}</td></tr>
 </tbody>
 </table>
 ${actions}`,

@@ -287,6 +287,7 @@ export async function listRecords(
   const where = {
     tenantId: params.tenantId,
     objectTypeId: params.objectTypeId,
+    deletedAt: null,
     ...(params.viewer.isAdminOrOwner ? {} : { OR: [{ visibleTeamId: null }, { visibleTeamId: { in: params.viewer.teamIds } }] }),
     ...(params.search ? { primaryLabel: { contains: params.search, mode: "insensitive" as const } } : {}),
   };
@@ -320,7 +321,7 @@ export async function listRecords(
 }
 
 export async function getRecord(db: TenantDb, tenantId: string, recordId: string, viewer: RecordViewer) {
-  const record = await db.crmRecord.findFirstOrThrow({ where: { id: recordId, tenantId } });
+  const record = await db.crmRecord.findFirstOrThrow({ where: { id: recordId, tenantId, deletedAt: null } });
   // Checked after the fetch (not folded into the `where`) so a restricted
   // record still 404s distinctly from a truly nonexistent id in behavior -
   // both return 404 either way, but this keeps the check legible as "found,
@@ -332,26 +333,101 @@ export async function getRecord(db: TenantDb, tenantId: string, recordId: string
 }
 
 /**
- * The one generic delete path - there was no way to delete a CrmRecord at
- * all before this (confirmed: no route, no service function, anywhere in
- * the app). Associations referencing this record cascade-delete with it
- * (ON DELETE CASCADE on Association.fromRecord/toRecord - see
- * schema.prisma), same as dedupService.ts's merge relies on. No workflow
- * trigger fires on delete - there is no "record_deleted" trigger type
- * (only record_created/property_changed), out of scope for this change.
+ * Recycle bin (added 2026-12-12, see docs/ARCHITECTURE.md -> "Recycle bin
+ * / restore deleted records") - "delete" now means "move to the recycle
+ * bin" (set `deletedAt`), not a real row delete. Associations are left
+ * alone (no cascade to trigger, since the row still exists) - a trashed
+ * record's associations simply become invisible everywhere listRecords/
+ * getRecord are used, same boundary as visibleTeamId. No workflow trigger
+ * fires - there is still no "record_deleted" trigger type, out of scope.
  */
 export async function deleteRecord(
   db: TenantDb,
   params: { tenantId: string; recordId: string; actorType: ActorType; actorId: string },
 ) {
-  const existing = await db.crmRecord.findFirstOrThrow({ where: { id: params.recordId, tenantId: params.tenantId } });
-  await db.crmRecord.delete({ where: { id: existing.id } });
+  const existing = await db.crmRecord.findFirstOrThrow({
+    where: { id: params.recordId, tenantId: params.tenantId, deletedAt: null },
+  });
+  await db.crmRecord.update({ where: { id: existing.id }, data: { deletedAt: new Date() } });
 
   await recordAudit(db, {
     tenantId: params.tenantId,
     actorType: params.actorType,
     actorId: params.actorId,
     action: "record.delete",
+    objectType: existing.objectTypeId,
+    recordId: existing.id,
+    before: existing.properties,
+  });
+}
+
+/** The recycle bin's own listing - unlike listRecords, this is the one
+ * place that deliberately reads `deletedAt: { not: null }` instead of
+ * excluding it. Same tenant/objectType/viewer scoping as listRecords for
+ * consistency, ordered by most-recently-trashed first. */
+export async function listDeletedRecords(
+  db: TenantDb,
+  params: { tenantId: string; objectTypeId: string; viewer: RecordViewer; take?: number; skip?: number },
+) {
+  return db.crmRecord.findMany({
+    where: {
+      tenantId: params.tenantId,
+      objectTypeId: params.objectTypeId,
+      deletedAt: { not: null },
+      ...(params.viewer.isAdminOrOwner ? {} : { OR: [{ visibleTeamId: null }, { visibleTeamId: { in: params.viewer.teamIds } }] }),
+    },
+    orderBy: { deletedAt: "desc" },
+    take: params.take ?? 50,
+    skip: params.skip ?? 0,
+  });
+}
+
+/** Clears `deletedAt`, putting the record back into every normal
+ * listRecords/getRecord path exactly as it was before deletion - nothing
+ * else about the row (properties, associations, audit history) ever
+ * changed while it sat in the bin. */
+export async function restoreRecord(
+  db: TenantDb,
+  params: { tenantId: string; recordId: string; actorType: ActorType; actorId: string },
+) {
+  const existing = await db.crmRecord.findFirstOrThrow({
+    where: { id: params.recordId, tenantId: params.tenantId, deletedAt: { not: null } },
+  });
+  const restored = await db.crmRecord.update({ where: { id: existing.id }, data: { deletedAt: null } });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "record.restore",
+    objectType: existing.objectTypeId,
+    recordId: existing.id,
+    after: existing.properties,
+  });
+
+  return restored;
+}
+
+/** "Delete forever" - a real `db.crmRecord.delete()`, only reachable from
+ * the recycle bin (requires `deletedAt` already set) so a record can never
+ * be hard-deleted in one step from the normal record view. Associations
+ * referencing it cascade-delete for real at this point (ON DELETE CASCADE
+ * on Association.fromRecord/toRecord - see schema.prisma), same as
+ * dedupService.ts's merge relies on. */
+export async function purgeRecord(
+  db: TenantDb,
+  params: { tenantId: string; recordId: string; actorType: ActorType; actorId: string },
+) {
+  const existing = await db.crmRecord.findFirstOrThrow({
+    where: { id: params.recordId, tenantId: params.tenantId, deletedAt: { not: null } },
+  });
+  await db.crmRecord.delete({ where: { id: existing.id } });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: "record.purge",
     objectType: existing.objectTypeId,
     recordId: existing.id,
     before: existing.properties,

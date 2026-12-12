@@ -6,6 +6,7 @@ import { processSlaRules } from "./modules/sla/slaService.js";
 import { processAllDueSocialPosts } from "./modules/social/socialPostsService.js";
 import { processAllDueWorkflowDelays } from "./modules/workflows/workflowDelayProcessor.js";
 import { processAllDueDateTriggers } from "./modules/workflows/dateTriggerProcessor.js";
+import { purgeAllExpiredRecycleBinRecords } from "./modules/records/recycleBinProcessor.js";
 import { processAllDueEmailBlastTests } from "./modules/emailBlasts/emailBlastTestProcessor.js";
 import { processAllDueScheduledBlogPosts } from "./modules/blog/blogScheduleProcessor.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
@@ -91,3 +92,11 @@ const DATE_TRIGGER_POLL_INTERVAL_MS = 3_600_000;
 setInterval(() => {
   processAllDueDateTriggers().catch((err) => app.log.error({ err }, "date-based workflow trigger processing failed"));
 }, DATE_TRIGGER_POLL_INTERVAL_MS);
+
+// Daily, not minute/hourly like the pollers above - recycle bin retention
+// is measured in days (90), so there's no fine-grained "due at" moment to
+// miss. See docs/ARCHITECTURE.md -> "Recycle bin / restore deleted records".
+const RECYCLE_BIN_PURGE_INTERVAL_MS = 86_400_000;
+setInterval(() => {
+  purgeAllExpiredRecycleBinRecords().catch((err) => app.log.error({ err }, "recycle bin purge failed"));
+}, RECYCLE_BIN_PURGE_INTERVAL_MS);

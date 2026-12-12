@@ -482,6 +482,77 @@ function BulkActionBar({
   );
 }
 
+/** Recycle bin panel (added 2026-12-12) - see "Recycle bin / restore
+ * deleted records" in docs/ARCHITECTURE.md. Deliberately a small separate
+ * list rather than reusing ObjectList's full table (columns/filters/sort)
+ * - the bin is a short-lived "undo a mistake" view, not a place anyone
+ * browses or filters at length. */
+function DeletedRecordsPanel({ objectType, onRestored }: { objectType: ObjectTypeDto; onRestored: () => void }) {
+  const [records, setRecords] = useState<CrmRecordDto[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      const result = await api.listDeletedRecords(objectType.name);
+      setRecords(result);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load recently deleted records");
+    }
+  }
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [objectType.id]);
+
+  async function restore(id: string) {
+    try {
+      await api.restoreRecord(objectType.name, id);
+      await load();
+      onRestored();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to restore record");
+    }
+  }
+
+  async function purgeForever(id: string) {
+    if (!window.confirm("Permanently delete this record? This can't be undone.")) return;
+    try {
+      await api.purgeRecord(objectType.name, id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to permanently delete record");
+    }
+  }
+
+  return (
+    <section className="deleted-records-panel">
+      <h3>Recently deleted {objectType.pluralLabel.toLowerCase()}</h3>
+      <p className="nova-hint">Deleted records are kept here for 90 days, then permanently erased.</p>
+      {error && <p className="error">{error}</p>}
+      {records.length === 0 ? (
+        <p>Nothing in the recycle bin.</p>
+      ) : (
+        <ul className="property-list">
+          {records.map((r) => (
+            <li key={r.id}>
+              <span>{r.primaryLabel ?? r.id}</span>
+              {r.deletedAt && <span className="nova-hint"> - deleted {new Date(r.deletedAt).toLocaleString()}</span>}
+              <button type="button" onClick={() => restore(r.id)}>
+                Restore
+              </button>
+              <button type="button" className="danger-button" onClick={() => purgeForever(r.id)}>
+                Delete forever
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
   const users = useUsersIfNeeded(objectType);
   const teams = useTeams();
@@ -514,6 +585,7 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
   const [bulkSequenceId, setBulkSequenceId] = useState("");
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkResultSummary, setBulkResultSummary] = useState<string | null>(null);
+  const [deletedPanelOpen, setDeletedPanelOpen] = useState(false);
 
   async function refreshViews() {
     try {
@@ -880,7 +952,13 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
           {importing ? "Importing..." : "Import CSV"}
           <input type="file" accept=".csv,text/csv" onChange={importCsv} disabled={importing} hidden />
         </label>
+        <button type="button" onClick={() => setDeletedPanelOpen((prev) => !prev)}>
+          {deletedPanelOpen ? "Hide recently deleted" : "Recently deleted"}
+        </button>
       </div>
+      {deletedPanelOpen && (
+        <DeletedRecordsPanel objectType={objectType} onRestored={() => refresh(0)} />
+      )}
       {importSummary && (
         <div className="import-summary">
           <p>

@@ -1788,6 +1788,20 @@ button.side-nav-icon-button.active {
   font-size: 0.9em;
 }
 
+.deleted-records-panel {
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-accent-subtle, #eef2ff);
+  border: 1px solid var(--color-border, #d8dce3);
+  border-radius: 6px;
+}
+
+.deleted-records-panel li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .edit-columns-button {
   margin-left: auto;
 }

@@ -401,11 +401,24 @@ model CrmRecord {
   visibleTeamId String?
   visibleTeam   Team?    @relation(fields: [visibleTeamId], references: [id], onDelete: SetNull)
 
+  /// Recycle bin (added 2026-12-12, see docs/ARCHITECTURE.md -> "Recycle
+  /// bin / restore deleted records") - null (the default) means live and
+  /// visible everywhere as before; a timestamp means "moved to the recycle
+  /// bin at this time" - the row is deliberately NOT hard-deleted so
+  /// associations/audit history stay intact and a restore is just clearing
+  /// this field. A background processor permanently purges (real
+  /// db.crmRecord.delete()) rows past RECYCLE_BIN_RETENTION_DAYS. Excluded
+  /// from listRecords/getRecord (same documented-boundary pattern as
+  /// visibleTeamId above) - NOT excluded from reports/rollups/dynamic
+  /// lists, which stay tenant-wide.
+  deletedAt DateTime?
+
   associationsFrom Association[] @relation("AssociationFrom")
   associationsTo   Association[] @relation("AssociationTo")
   listMemberships  ListMembership[]
 
   @@index([tenantId, objectTypeId])
+  @@index([tenantId, deletedAt])
 }
 
 /// Governs which associations are allowed between two object types and their

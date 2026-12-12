@@ -80,7 +80,7 @@ describe.skipIf(!dbAvailable)("POST /records/:objectTypeName/bulk", () => {
     }
   });
 
-  it("bulk-deletes every selected record", async () => {
+  it("bulk-deletes every selected record (moves it to the recycle bin - see recordsService.ts's deleteRecord)", async () => {
     tenantId = await createTestTenant();
     const token = await signOwnerToken(tenantId);
     const contacts = await makeContacts(2);
@@ -93,8 +93,12 @@ describe.skipIf(!dbAvailable)("POST /records/:objectTypeName/bulk", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const remaining = await withTenant(tenantId, (db) => db.crmRecord.findMany({ where: { id: { in: contacts.map((c) => c.id) } } }));
+    const remaining = await withTenant(tenantId, (db) =>
+      db.crmRecord.findMany({ where: { id: { in: contacts.map((c) => c.id) }, deletedAt: null } }),
+    );
     expect(remaining).toHaveLength(0);
+    const trashed = await withTenant(tenantId, (db) => db.crmRecord.findMany({ where: { id: { in: contacts.map((c) => c.id) } } }));
+    expect(trashed.every((r) => r.deletedAt !== null)).toBe(true);
   });
 
   it("bulk-adds every selected record to a static list", async () => {

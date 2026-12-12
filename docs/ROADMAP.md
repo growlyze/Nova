@@ -766,6 +766,19 @@ part of that explicit list.
   self-mention-excluded, and no-mention-no-notification. See
   `docs/ARCHITECTURE.md` -> "@mentions in notes" and `docs/CHANGELOG.md`
   2026-12-12.
+- **Recycle bin / restore deleted records** (2026-12-12) - first item from
+  a fourth fresh HubSpot-gap audit. `deleteRecord` used to be a real
+  `db.crmRecord.delete()` - no undo. New nullable `CrmRecord.deletedAt`
+  (small migration) - "delete" now means "move to the recycle bin";
+  `listRecords`/`getRecord`/global search/dedup-matching all exclude it
+  (same documented-boundary pattern as `visibleTeamId` - reports/rollups/
+  dynamic lists stay tenant-wide). New `restoreRecord`/`purgeRecord`/
+  `listDeletedRecords`, a "Recently deleted" panel per object type with
+  Restore/Delete forever, and a daily background purge past a 90-day
+  retention window. New integration tests covering soft-delete/restore/
+  purge and the retention-window purge processor. See
+  `docs/ARCHITECTURE.md` -> "Recycle bin / restore deleted records" and
+  `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -1006,3 +1019,28 @@ part of that explicit list.
     change needed; this closes out every item from the third
     HubSpot-gap audit (bulk actions, date triggers, conversation
     routing, @mentions, NPS scoring).
+31. ~~Recycle bin / restore deleted records~~ - **done 2026-12-12**.
+    First item from a fourth fresh HubSpot-gap audit. See the
+    shipped-items log above and `docs/ARCHITECTURE.md` -> "Recycle bin /
+    restore deleted records".
+32. **Quote line-item discounts & tax** - `quotesService.ts` only computes
+    `quantity * unitPrice`; add a per-line discount (% or flat amount)
+    and a tax rate, rolled into the existing total-recompute function. No
+    new Prisma model - two new properties on the existing `line_item`
+    object type. Second item from the fourth audit.
+33. **Granular email subscription types / preference center** -
+    `EmailSuppression` is a single global per-tenant-per-email opt-out;
+    real HubSpot lets a contact opt out of one category (e.g. "Marketing
+    emails") while staying subscribed to another (e.g. "Service
+    emails"), via a self-service preference center. Needs a genuinely
+    new small model (`SubscriptionType` + a per-contact opt-out join), a
+    public preference-center page, and a check in the blast/sequence
+    send path. Third item from the fourth audit.
+34. **Real-time duplicate warning at record creation** -
+    `dedupService.ts`'s duplicate-matching is pull-based only (a manual
+    `GET .../duplicates` scan); nothing fires when a user actually
+    creates/edits a record with a colliding value. Reuse the existing
+    `findPotentialDuplicates` matching logic as a synchronous check
+    surfaced as a non-blocking inline warning. Fourth item from the
+    fourth audit - the smallest of the four, since the hard part
+    (duplicate-matching) already exists.

@@ -95,6 +95,7 @@ export async function globalSearch(
       where: {
         tenantId,
         objectTypeId: type.id,
+        deletedAt: null,
         ...(viewer.isAdminOrOwner ? {} : { OR: [{ visibleTeamId: null }, { visibleTeamId: { in: viewer.teamIds } }] }),
       },
       orderBy: { createdAt: "desc" },

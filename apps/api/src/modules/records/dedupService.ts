@@ -24,7 +24,7 @@ export async function findPotentialDuplicates(
 ) {
   const objectType = await getObjectTypeByName(db, params.tenantId, params.objectTypeName);
   const records = await db.crmRecord.findMany({
-    where: { tenantId: params.tenantId, objectTypeId: objectType.id },
+    where: { tenantId: params.tenantId, objectTypeId: objectType.id, deletedAt: null },
     orderBy: { createdAt: "asc" },
   });
 

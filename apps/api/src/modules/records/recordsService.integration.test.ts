@@ -4,7 +4,7 @@ import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createProperty } from "../properties/propertiesService.js";
-import { createRecord, listRecords, ValidationError } from "./recordsService.js";
+import { createRecord, deleteRecord, getRecord, listDeletedRecords, listRecords, purgeRecord, restoreRecord, ValidationError } from "./recordsService.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -134,4 +134,96 @@ describe.skipIf(!dbAvailable)("createRecord required-field validation for MULTI_
       expect((record.properties as Record<string, unknown>).regions).toEqual(["na"]);
     });
   });
+});
+
+describe.skipIf(!dbAvailable)("Recycle bin (added 2026-12-12, see docs/ARCHITECTURE.md -> \"Recycle bin / restore deleted records\")", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("soft-deletes a record: it disappears from listRecords/getRecord but is not actually destroyed", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const companyType = await getObjectTypeByName(db, tenantId, "company");
+      const record = await createRecord(db, {
+        tenantId,
+        objectTypeId: companyType.id,
+        properties: { name: "Acme Corp" },
+        primaryLabel: "Acme Corp",
+        actorType: "USER",
+        actorId: "test",
+      });
+
+      await deleteRecord(db, { tenantId, recordId: record.id, actorType: "USER", actorId: "test" });
+
+      const viewer = { isAdminOrOwner: true, teamIds: [] };
+      await expect(getRecord(db, tenantId, record.id, viewer)).rejects.toThrow();
+      const listed = await listRecords(db, { tenantId, objectTypeId: companyType.id, viewer });
+      expect(listed.map((r) => r.id)).not.toContain(record.id);
+
+      const deleted = await listDeletedRecords(db, { tenantId, objectTypeId: companyType.id, viewer });
+      expect(deleted).toHaveLength(1);
+      expect(deleted[0].id).toBe(record.id);
+      expect(deleted[0].deletedAt).not.toBeNull();
+    });
+  }, 20000);
+
+  it("restoreRecord un-deletes a record, putting it back in listRecords/getRecord", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const companyType = await getObjectTypeByName(db, tenantId, "company");
+      const record = await createRecord(db, {
+        tenantId,
+        objectTypeId: companyType.id,
+        properties: { name: "Acme Corp" },
+        primaryLabel: "Acme Corp",
+        actorType: "USER",
+        actorId: "test",
+      });
+      await deleteRecord(db, { tenantId, recordId: record.id, actorType: "USER", actorId: "test" });
+
+      await restoreRecord(db, { tenantId, recordId: record.id, actorType: "USER", actorId: "test" });
+
+      const viewer = { isAdminOrOwner: true, teamIds: [] };
+      const restored = await getRecord(db, tenantId, record.id, viewer);
+      expect(restored.id).toBe(record.id);
+      expect(restored.deletedAt).toBeNull();
+    });
+  }, 20000);
+
+  it("purgeRecord permanently removes a soft-deleted record, and refuses a record that isn't in the bin", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const companyType = await getObjectTypeByName(db, tenantId, "company");
+      const live = await createRecord(db, {
+        tenantId,
+        objectTypeId: companyType.id,
+        properties: { name: "Live Corp" },
+        primaryLabel: "Live Corp",
+        actorType: "USER",
+        actorId: "test",
+      });
+      await expect(purgeRecord(db, { tenantId, recordId: live.id, actorType: "USER", actorId: "test" })).rejects.toThrow();
+
+      const trashed = await createRecord(db, {
+        tenantId,
+        objectTypeId: companyType.id,
+        properties: { name: "Trashed Corp" },
+        primaryLabel: "Trashed Corp",
+        actorType: "USER",
+        actorId: "test",
+      });
+      await deleteRecord(db, { tenantId, recordId: trashed.id, actorType: "USER", actorId: "test" });
+      await purgeRecord(db, { tenantId, recordId: trashed.id, actorType: "USER", actorId: "test" });
+
+      const viewer = { isAdminOrOwner: true, teamIds: [] };
+      const deleted = await listDeletedRecords(db, { tenantId, objectTypeId: companyType.id, viewer });
+      expect(deleted.map((r) => r.id)).not.toContain(trashed.id);
+    });
+  }, 20000);
 });

@@ -5,7 +5,7 @@ import { requireSession } from "../../plugins/auth.js";
 import { assertFieldsEditable, getViewFieldRules, redactProperties, requireObjectAction } from "../../lib/roles.js";
 import { resolveRecordViewer } from "../../lib/recordViewer.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
-import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from "./recordsService.js";
+import { createRecord, deleteRecord, getRecord, listDeletedRecords, listRecords, purgeRecord, restoreRecord, updateRecord } from "./recordsService.js";
 import { getPropertyHistory } from "./propertyHistoryService.js";
 import { FilterConfigSchema } from "../../lib/conditionMatching.js";
 import { applyCalculatedProperties, stripCalculatedProperties } from "../properties/calculatedProperties.js";
@@ -202,6 +202,44 @@ export async function recordsRoutes(app: FastifyInstance) {
       await getRecord(db, session.tenantId, id, viewer); // visibility-gated, throws 404 if not visible
       await deleteRecord(db, { tenantId: session.tenantId, recordId: id, actorType: "USER", actorId: session.userId });
     });
+    return reply.code(204).send();
+  });
+
+  // Recycle bin (added 2026-12-12, see docs/ARCHITECTURE.md -> "Recycle
+  // bin / restore deleted records") - same gating as the DELETE route
+  // above: viewing/restoring/purging the bin all require "delete" on this
+  // object type, since that's already the permission that put something
+  // there in the first place.
+  app.get("/records/:objectTypeName/deleted", async (req) => {
+    const session = requireSession(req);
+    const { objectTypeName } = req.params as { objectTypeName: string };
+    const query = ListQuery.parse(req.query);
+    const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete" });
+    return withTenant(session.tenantId, async (db) => {
+      const viewer = await resolveRecordViewer(db, session);
+      return listDeletedRecords(db, { tenantId: session.tenantId, objectTypeId: objectType.id, viewer, take: query.take, skip: query.skip });
+    });
+  });
+
+  app.post("/records/:objectTypeName/:id/restore", async (req) => {
+    const session = requireSession(req);
+    const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
+    const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete" });
+    return withTenant(session.tenantId, (db) =>
+      restoreRecord(db, { tenantId: session.tenantId, recordId: id, actorType: "USER", actorId: session.userId }),
+    );
+  });
+
+  app.delete("/records/:objectTypeName/:id/purge", async (req, reply) => {
+    const session = requireSession(req);
+    const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
+    const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete" });
+    await withTenant(session.tenantId, (db) =>
+      purgeRecord(db, { tenantId: session.tenantId, recordId: id, actorType: "USER", actorId: session.userId }),
+    );
     return reply.code(204).send();
   });
 

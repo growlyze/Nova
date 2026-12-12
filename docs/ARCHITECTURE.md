@@ -5244,6 +5244,56 @@ Wired into `engagementsService.ts`'s `logEngagement` right after the
 placeholder/hint (`type @Full Name to notify a teammate`) since there's
 no autocomplete to discover the syntax otherwise.
 
+## Recycle bin / restore deleted records (added 2026-12-12)
+
+First item from a fourth fresh HubSpot-gap audit. HubSpot keeps a
+deleted record in a Recycle Bin for ~90 days with one-click restore,
+rather than destroying it outright. `deleteRecord` previously did a real
+`db.crmRecord.delete()` - confirmed via the original comment it replaced
+("no route, no service function" before it existed) - there was never an
+undo path.
+
+**`CrmRecord.deletedAt`** (new nullable column, small migration) - null
+(the default) means live, same as every existing record; a timestamp
+means "moved to the recycle bin at this time." The row is deliberately
+NOT hard-deleted when trashed - associations and audit history stay
+intact, and a restore is just clearing this field back to `null`.
+
+**`deleteRecord`** now sets `deletedAt` instead of deleting the row.
+**`restoreRecord`** clears it (requires the record currently have
+`deletedAt` set - can't "restore" something that was never trashed).
+**`purgeRecord`** ("Delete forever") does the real `db.crmRecord.delete()`
+- only reachable from the bin itself (requires `deletedAt` already set),
+so a record can never be hard-deleted in one step from the normal record
+view. **`listDeletedRecords`** is the bin's own listing - the one place
+that deliberately reads `deletedAt: { not: null }` instead of excluding
+it.
+
+**Exclusion boundary** - same documented-boundary pattern as
+`visibleTeamId` above: `listRecords`/`getRecord` (the main record views),
+global search (`searchService.ts`), and dedup duplicate-matching
+(`dedupService.ts`'s `findPotentialDuplicates`) all exclude trashed
+records, since those are the primary user-facing read paths where seeing
+a just-deleted record would be a real bug. Reports/rollups/dynamic
+lists/workflow triggers are NOT filtered - they stay tenant-wide, same
+boundary already documented for team visibility, for the same reason
+(not every internal query path is worth touching for an opt-in edge
+case).
+
+**Background purge** (`recycleBinProcessor.ts`) - a new daily poller
+(`RECYCLE_BIN_PURGE_INTERVAL_MS`, see `apps/api/src/index.ts`), same
+single-instance interval pattern as every other background processor in
+this app. `RECYCLE_BIN_RETENTION_DAYS = 90` matches HubSpot's real
+retention window. A bulk `deleteMany`, not a loop over `purgeRecord` -
+this is an automatic retention sweep, not a user action, so it
+deliberately skips writing a per-record audit entry (the original
+`record.delete` audit entry already explains where the record went).
+
+**UI**: a small `DeletedRecordsPanel` per object type (not the full
+`ObjectList` table - the bin is a short-lived "undo a mistake" view, not
+something anyone filters/sorts at length), toggled via a "Recently
+deleted" button, with Restore and "Delete forever" per row.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

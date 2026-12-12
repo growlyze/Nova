@@ -2,6 +2,21 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Recycle bin / restore deleted records
+
+First item from a fourth HubSpot-gap audit. `deleteRecord` used to be a
+real `db.crmRecord.delete()` with no undo. New nullable
+`CrmRecord.deletedAt` (small migration) - deleting now means "move to
+the recycle bin"; the row stays intact so associations/audit history
+survive and a restore is just clearing the field. `listRecords`/
+`getRecord`/global search/dedup-matching all exclude trashed records
+(reports/rollups/dynamic lists stay tenant-wide, same documented
+boundary as `visibleTeamId`). New `restoreRecord`/`purgeRecord`
+("Delete forever")/`listDeletedRecords`, a "Recently deleted" panel per
+object type, and a new daily background processor that permanently
+purges records past a 90-day retention window. New integration tests
+covering soft-delete/restore/purge and the retention-window purge.
+
 ## 2026-12-12 - @mentions in notes
 
 Fourth item from the third HubSpot-gap audit. Notes logged via

@@ -84,6 +84,7 @@ export interface CrmRecordDto {
   primaryLabel: string | null;
   visibleTeamId: string | null;
   createdAt: string;
+  deletedAt?: string | null;
 }
 
 export interface GoalDto {
@@ -1600,6 +1601,17 @@ export const api = {
       body: JSON.stringify(visibleTeamId === undefined ? { properties } : { properties, visibleTeamId }),
     }),
   deleteRecord: (objectType: string, id: string) => request<void>(`/records/${objectType}/${id}`, { method: "DELETE" }),
+  // Recycle bin (added 2026-12-12) - see "Recycle bin / restore deleted
+  // records" in docs/ARCHITECTURE.md.
+  listDeletedRecords: (objectType: string, opts?: { take?: number; skip?: number }) => {
+    const params = new URLSearchParams();
+    if (opts?.take) params.set("take", String(opts.take));
+    if (opts?.skip) params.set("skip", String(opts.skip));
+    const qs = params.toString();
+    return request<CrmRecordDto[]>(`/records/${objectType}/deleted${qs ? `?${qs}` : ""}`);
+  },
+  restoreRecord: (objectType: string, id: string) => request<CrmRecordDto>(`/records/${objectType}/${id}/restore`, { method: "POST" }),
+  purgeRecord: (objectType: string, id: string) => request<void>(`/records/${objectType}/${id}/purge`, { method: "DELETE" }),
   // The object list's checkbox-select bulk action bar. One record-id batch,
   // one action - see BulkActionBody in recordsRoutes.ts for why this is a
   // single discriminated-union endpoint rather than one route per action.

@@ -817,6 +817,16 @@ part of that explicit list.
   subscription types, real-time duplicate warning). See
   `docs/ARCHITECTURE.md` -> "Real-time duplicate warning at record
   creation" and `docs/CHANGELOG.md` 2026-12-12.
+- **Exclude list support for email blasts** (2026-12-12) - first item
+  from a fifth fresh HubSpot-gap audit. New nullable
+  `EmailBlast.excludeListId` FK to `List` (named relations, since
+  `EmailBlast` now has two separate FKs to `List`). New shared
+  `resolveBlastRecipients` helper drops any record that's a member of
+  both the audience list and the exclude list before sending, used by
+  all three send paths. New "Exclude list" dropdown in the blast
+  composer. New integration tests covering a plain send and an A/B test
+  send. See `docs/ARCHITECTURE.md` -> "Exclude list support for email
+  blasts" and `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -1075,3 +1085,35 @@ part of that explicit list.
     warning). See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Real-time duplicate warning at record
     creation".
+35. ~~Exclude list support for email blasts~~ - **done 2026-12-12**.
+    First item from a fifth fresh HubSpot-gap audit. See the
+    shipped-items log above and `docs/ARCHITECTURE.md` -> "Exclude list
+    support for email blasts".
+36. **Required properties per pipeline stage (stage-gating)** -
+    `PipelineStage` has no concept of "this stage requires these
+    properties to be set" - `moveRecordToStage`
+    (`pipelinesService.ts`) does a bare `updateRecord` with zero
+    validation, so a deal can be dragged into "Closed Won" with no
+    `amount`/`close_date`. Needs a nullable `requiredProperties: Json?`
+    column on `PipelineStage` (small migration) and a check in
+    `moveRecordToStage`. Second item from the fifth audit.
+37. **Line items directly on Deals (not just inside Quotes)** -
+    `addLineItem` (`quotesService.ts`) is hardcoded to require an
+    existing `quoteId` - there's no way to attach a `quote_line_item` to
+    a Deal without first creating a Quote, even though real HubSpot lets
+    a rep add products straight onto a Deal. No new Prisma model needed -
+    built entirely on the existing generic object/association system,
+    same as Quotes/CPQ itself. Third item from the fifth audit.
+38. **Calls-to-action (CTA) tool** - no standalone, reusable, trackable
+    CTA object exists (confirmed: no `CallToAction` model in
+    `schema.prisma`) - only the on-page A/B-testing feature's hardcoded
+    conversion button. Needs 2 new small Prisma models
+    (`CallToAction` + a view/click tracking pair) plus a public embed/
+    redirect route and a simple admin page, patterned on the existing
+    Lead Forms feature. Fourth item from the fifth audit.
+39. **Pop-up / slide-in lead-capture forms with display rules** -
+    `LeadForm` only supports a static `<iframe>` embed - no display type
+    (banner/box/slide-in) or trigger rules (time delay, scroll %, exit
+    intent). Needs new columns on the existing `LeadForm` model (no new
+    Prisma model) plus a small client-side JS widget. Fifth item from the
+    fifth audit.

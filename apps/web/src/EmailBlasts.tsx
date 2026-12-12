@@ -63,6 +63,7 @@ export function EmailBlasts() {
   const [lists, setLists] = useState<ListDto[]>([]);
   const [subscriptionTypes, setSubscriptionTypes] = useState<SubscriptionTypeDto[]>([]);
   const [listId, setListId] = useState("");
+  const [excludeListId, setExcludeListId] = useState("");
   const [subscriptionTypeId, setSubscriptionTypeId] = useState("");
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
@@ -114,6 +115,7 @@ export function EmailBlasts() {
         subject,
         body,
         subscriptionTypeId: subscriptionTypeId || undefined,
+        excludeListId: excludeListId || undefined,
         ...(abTest
           ? {
               subjectB,
@@ -127,6 +129,7 @@ export function EmailBlasts() {
       setSubject("");
       setBody("");
       setSubscriptionTypeId("");
+      setExcludeListId("");
       setAbTest(false);
       setSubjectB("");
       setTestPercent("20");
@@ -185,6 +188,18 @@ export function EmailBlasts() {
             </option>
           ))}
         </select>
+        {lists.length > 0 && (
+          <select value={excludeListId} onChange={(e) => setExcludeListId(e.target.value)}>
+            <option value="">No exclude list</option>
+            {lists
+              .filter((l) => l.id !== listId)
+              .map((l) => (
+                <option key={l.id} value={l.id}>
+                  Exclude: {l.name}
+                </option>
+              ))}
+          </select>
+        )}
         <input placeholder="Internal name" value={name} onChange={(e) => setName(e.target.value)} required />
         {templates.length > 0 && (
           <select defaultValue="" onChange={(e) => insertTemplate(e.target.value)}>
@@ -269,7 +284,10 @@ export function EmailBlasts() {
             <Fragment key={b.id}>
               <tr>
                 <td>{b.name}</td>
-                <td>{b.list.name}</td>
+                <td>
+                  {b.list.name}
+                  {b.excludeList && <span className="nova-hint"> (excl. {b.excludeList.name})</span>}
+                </td>
                 <td>
                   {b.status}
                   {b.status === "sent" && b.subjectB !== null && b.winningVariant && ` (variant ${b.winningVariant} won)`}

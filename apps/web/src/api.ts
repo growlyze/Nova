@@ -715,6 +715,9 @@ export interface EmailBlastDto {
   // Granular subscription types (added 2026-12-12) - optional, null means
   // "no category tag".
   subscriptionTypeId: string | null;
+  // Exclude list (added 2026-12-12) - optional, null means "no exclusion".
+  excludeListId: string | null;
+  excludeList: { id: string; name: string } | null;
 }
 
 export interface SubscriptionTypeDto {
@@ -1493,6 +1496,7 @@ export const api = {
     winnerMetric?: "open_rate" | "click_rate";
     testDurationHours?: number;
     subscriptionTypeId?: string;
+    excludeListId?: string;
   }) => request<EmailBlastDto>("/email-blasts", { method: "POST", body: JSON.stringify(data) }),
   sendEmailBlast: (blastId: string) => request<EmailBlastDto>(`/email-blasts/${blastId}/send`, { method: "POST" }),
   finalizeEmailBlastTest: (blastId: string) =>

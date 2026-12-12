@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Exclude list support for email blasts
+
+First item from a fifth HubSpot-gap audit. New nullable
+`EmailBlast.excludeListId` FK to `List` (named relations since there are
+now two separate FKs to `List`). New shared `resolveBlastRecipients`
+helper drops any record that's a member of both the audience list and
+the exclude list before sending, used by all three send paths
+(`sendEmailBlast`/`sendEmailBlastTest`/`finalizeEmailBlastTest`). New
+"Exclude list" dropdown in the blast composer. New integration tests
+covering a plain send and an A/B test send, both respecting the
+exclusion.
+
 ## 2026-12-12 - Real-time duplicate warning at record creation
 
 Fourth and final item from a fourth HubSpot-gap audit. New

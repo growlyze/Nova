@@ -5421,6 +5421,34 @@ validation error - the save can still go through if the user decides it's
 a genuinely different record, or they can navigate to Data Quality's merge
 tool afterward.
 
+## Exclude list support for email blasts (added 2026-12-12)
+
+First item from a fifth HubSpot-gap audit. `EmailBlast` had only a single
+`listId` audience field - no way to send to one list while excluding
+members of another (e.g. send to "Newsletter" but exclude "Already
+converted"), a common real-world marketing-email need.
+
+New nullable `EmailBlast.excludeListId` FK to `List` (small migration -
+Prisma requires named relations, `"EmailBlastAudienceList"` and
+`"EmailBlastExcludeList"`, since `EmailBlast` now has two separate FKs to
+the same `List` model). `createEmailBlast` validates the exclude list
+exists for the tenant, same as it already does for the audience list and
+subscription type.
+
+New `resolveBlastRecipients` in `emailBlastsService.ts`, shared by
+`sendEmailBlast`/`sendEmailBlastTest`/`finalizeEmailBlastTest` (replacing
+their three separate direct `getListRecords` calls) - resolves the
+audience list's current membership, then drops any record that's ALSO a
+member of the exclude list (if one is set), matched by record id. A
+STATIC or DYNAMIC list works as either the audience or the exclude list
+(both are already supported, generically, by `getListRecords`) - sending
+to a dynamic "all contacts" list while excluding a static "do not
+contact" list works exactly the same way as any other combination.
+
+Web: an optional "Exclude: [list name]" dropdown next to the existing
+audience-list picker in the blast composer, and the blast list table
+shows "(excl. [name])" next to the audience list name when one is set.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

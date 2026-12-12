@@ -4,13 +4,14 @@ import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord } from "../records/recordsService.js";
-import { createList } from "../lists/listsService.js";
+import { addToStaticList, createList } from "../lists/listsService.js";
 import {
   createEmailBlast,
   EmailBlastNotTestingError,
   EmailBlastTestConfigError,
   finalizeEmailBlastTest,
   sendEmailBlast,
+  sendEmailBlastTest,
 } from "./emailBlastsService.js";
 
 const dbAvailable = await isDbAvailable();
@@ -180,5 +181,133 @@ describe.skipIf(!dbAvailable)("email blast A/B subject-line testing", () => {
     await withTenant(tenantId, (db) =>
       expect(finalizeEmailBlastTest(db, { tenantId, blastId })).rejects.toThrow(EmailBlastNotTestingError),
     );
+  });
+});
+
+describe.skipIf(!dbAvailable)("email blast exclude list (added 2026-12-12)", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("skips a record that's a member of BOTH the audience list and the exclude list", async () => {
+    tenantId = await createTestTenant();
+
+    const { blastId } = await withTenant(tenantId, async (db) => {
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      const records = [];
+      for (let i = 1; i <= 4; i++) {
+        records.push(
+          await createRecord(db, {
+            tenantId,
+            objectTypeId: contactType.id,
+            properties: { email: `contact${i}@test.com`, first_name: `Contact ${i}` },
+            actorType: "USER",
+            actorId: "test",
+          }),
+        );
+      }
+
+      const audienceList = await createList(db, {
+        tenantId,
+        objectTypeName: "contact",
+        name: "Audience",
+        type: "DYNAMIC",
+        filterConfig: { match: "all", conditions: [{ property: "email", operator: "is_not_empty" }] },
+        actorId: "test",
+      });
+
+      const excludeList = await createList(db, {
+        tenantId,
+        objectTypeName: "contact",
+        name: "Already converted",
+        type: "STATIC",
+        actorId: "test",
+      });
+      // Exclude contacts 2 and 3 - only 1 and 4 should get the send.
+      await addToStaticList(db, { tenantId, listId: excludeList.id, recordId: records[1].id, actorId: "test" });
+      await addToStaticList(db, { tenantId, listId: excludeList.id, recordId: records[2].id, actorId: "test" });
+
+      const blast = await createEmailBlast(db, {
+        tenantId,
+        listId: audienceList.id,
+        excludeListId: excludeList.id,
+        name: "Blast with exclusion",
+        subject: "Subject",
+        body: "Body",
+      });
+      return { blastId: blast.id };
+    });
+
+    await withTenant(tenantId, (db) => sendEmailBlast(db, { tenantId, blastId }));
+
+    await withTenant(tenantId, async (db) => {
+      // sendEmailBlast's non-test path doesn't stamp blastId on
+      // EmailSendLog (only the A/B path does - see the test below), but
+      // this tenant only ever sends this one blast, so filtering by
+      // tenantId alone is unambiguous here.
+      const logs = await db.emailSendLog.findMany({ where: { tenantId } });
+      expect(logs.map((l) => l.toAddress).sort()).toEqual(["contact1@test.com", "contact4@test.com"]);
+    });
+  });
+
+  it("an A/B test blast also respects the exclude list for both the test sample and the finalize-remainder sends", async () => {
+    tenantId = await createTestTenant();
+
+    const { blastId } = await withTenant(tenantId, async (db) => {
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      const records = [];
+      for (let i = 1; i <= 10; i++) {
+        records.push(
+          await createRecord(db, {
+            tenantId,
+            objectTypeId: contactType.id,
+            properties: { email: `abtest${i}@test.com`, first_name: `Contact ${i}` },
+            actorType: "USER",
+            actorId: "test",
+          }),
+        );
+      }
+
+      const audienceList = await createList(db, {
+        tenantId,
+        objectTypeName: "contact",
+        name: "AB audience",
+        type: "DYNAMIC",
+        filterConfig: { match: "all", conditions: [{ property: "email", operator: "is_not_empty" }] },
+        actorId: "test",
+      });
+
+      const excludeList = await createList(db, { tenantId, objectTypeName: "contact", name: "Excluded", type: "STATIC", actorId: "test" });
+      // Exclude the last 4 of 10 - only 6 remain eligible for the test.
+      for (const record of records.slice(6)) {
+        await addToStaticList(db, { tenantId, listId: excludeList.id, recordId: record.id, actorId: "test" });
+      }
+
+      const blast = await createEmailBlast(db, {
+        tenantId,
+        listId: audienceList.id,
+        excludeListId: excludeList.id,
+        name: "AB blast with exclusion",
+        subject: "Subject A",
+        body: "Body",
+        subjectB: "Subject B",
+        testPercent: 50,
+        winnerMetric: "open_rate",
+        testDurationHours: 4,
+      });
+      return { blastId: blast.id };
+    });
+
+    await withTenant(tenantId, (db) => sendEmailBlastTest(db, { tenantId, blastId }));
+
+    await withTenant(tenantId, async (db) => {
+      const logs = await db.emailSendLog.findMany({ where: { tenantId, blastId } });
+      // 50% of the 6 ELIGIBLE (not 10 total) contacts = 3, not 5.
+      expect(logs.length).toBe(3);
+      for (const log of logs) expect(log.toAddress.startsWith("abtest")).toBe(true);
+      expect(logs.some((l) => l.toAddress.match(/^abtest(7|8|9|10)@/))).toBe(false);
+    });
   });
 });

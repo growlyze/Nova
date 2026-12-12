@@ -76,11 +76,20 @@ export async function createEmailBlast(
      * of the tenant's SubscriptionTypes so sendEmailBlast's sends are also
      * checked against that type's opt-outs. */
     subscriptionTypeId?: string;
+    /** Exclude list (added 2026-12-12, see docs/ARCHITECTURE.md ->
+     * "Exclude list support for email blasts") - optional, a second List
+     * whose members are skipped from this blast's send even though
+     * they're on the audience list (e.g. send to "Newsletter" but
+     * exclude "Already converted"). */
+    excludeListId?: string;
   },
 ) {
   await db.list.findFirstOrThrow({ where: { id: params.listId, tenantId: params.tenantId } });
   if (params.subscriptionTypeId) {
     await db.subscriptionType.findFirstOrThrow({ where: { id: params.subscriptionTypeId, tenantId: params.tenantId } });
+  }
+  if (params.excludeListId) {
+    await db.list.findFirstOrThrow({ where: { id: params.excludeListId, tenantId: params.tenantId } });
   }
 
   if (params.subjectB) {
@@ -107,16 +116,41 @@ export async function createEmailBlast(
       winnerMetric: params.subjectB ? params.winnerMetric : null,
       testDurationHours: params.subjectB ? params.testDurationHours : null,
       subscriptionTypeId: params.subscriptionTypeId ?? null,
+      excludeListId: params.excludeListId ?? null,
     },
   });
 }
 
+/** Shared by sendEmailBlast/sendEmailBlastTest/finalizeEmailBlastTest -
+ * resolves the audience list's current membership, then drops any record
+ * that's ALSO a member of the exclude list (if one is set). A record is
+ * matched by id, not by email - two different CrmRecord rows that happen
+ * to share an email address are NOT treated as the same recipient here
+ * (same "match by id" posture as finalizeEmailBlastTest's own
+ * already-contacted tracking does for recordId). */
+async function resolveBlastRecipients(db: TenantDb, params: { tenantId: string; listId: string; excludeListId: string | null }) {
+  const recipients = await getListRecords(db, {
+    tenantId: params.tenantId,
+    listId: params.listId,
+    viewer: { isAdminOrOwner: true, teamIds: [] },
+  });
+  if (!params.excludeListId) return recipients;
+
+  const excluded = await getListRecords(db, {
+    tenantId: params.tenantId,
+    listId: params.excludeListId,
+    viewer: { isAdminOrOwner: true, teamIds: [] },
+  });
+  const excludedIds = new Set(excluded.map((r) => r.id));
+  return recipients.filter((r) => !excludedIds.has(r.id));
+}
+
 export async function listEmailBlasts(db: TenantDb, tenantId: string) {
-  return db.emailBlast.findMany({ where: { tenantId }, include: { list: true }, orderBy: { createdAt: "desc" } });
+  return db.emailBlast.findMany({ where: { tenantId }, include: { list: true, excludeList: true }, orderBy: { createdAt: "desc" } });
 }
 
 export async function getEmailBlast(db: TenantDb, tenantId: string, blastId: string) {
-  return db.emailBlast.findFirstOrThrow({ where: { id: blastId, tenantId }, include: { list: true } });
+  return db.emailBlast.findFirstOrThrow({ where: { id: blastId, tenantId }, include: { list: true, excludeList: true } });
 }
 
 export async function deleteEmailBlast(db: TenantDb, tenantId: string, blastId: string) {
@@ -152,11 +186,7 @@ export async function sendEmailBlast(db: TenantDb, params: { tenantId: string; b
   // Admin-equivalent viewer deliberately, not a per-sender restriction -
   // "send to everyone on this list" was never in scope for the team
   // visibility rule (see getListRecords's doc comment).
-  const recipients = await getListRecords(db, {
-    tenantId: params.tenantId,
-    listId: blast.listId,
-    viewer: { isAdminOrOwner: true, teamIds: [] },
-  });
+  const recipients = await resolveBlastRecipients(db, { tenantId: params.tenantId, listId: blast.listId, excludeListId: blast.excludeListId });
 
   let sent = 0;
   for (const record of recipients) {
@@ -208,11 +238,7 @@ export async function sendEmailBlastTest(db: TenantDb, params: { tenantId: strin
     throw new EmailBlastTestConfigError("This blast is not configured as an A/B test");
   }
 
-  const recipients = await getListRecords(db, {
-    tenantId: params.tenantId,
-    listId: blast.listId,
-    viewer: { isAdminOrOwner: true, teamIds: [] },
-  });
+  const recipients = await resolveBlastRecipients(db, { tenantId: params.tenantId, listId: blast.listId, excludeListId: blast.excludeListId });
 
   const sampleSize = Math.min(recipients.length, Math.round((recipients.length * blast.testPercent) / 100));
   const testSample = recipients.slice(0, sampleSize);
@@ -296,11 +322,7 @@ export async function finalizeEmailBlastTest(db: TenantDb, params: { tenantId: s
   const alreadyContactedRecordIds = new Set(logs.map((l) => l.recordId).filter((id): id is string => !!id));
   const alreadyContactedEmails = new Set(logs.map((l) => l.toAddress));
 
-  const recipients = await getListRecords(db, {
-    tenantId: params.tenantId,
-    listId: blast.listId,
-    viewer: { isAdminOrOwner: true, teamIds: [] },
-  });
+  const recipients = await resolveBlastRecipients(db, { tenantId: params.tenantId, listId: blast.listId, excludeListId: blast.excludeListId });
 
   let remainderSent = 0;
   for (const record of recipients) {

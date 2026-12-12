@@ -1648,7 +1648,8 @@ model List {
   createdAt    DateTime @default(now())
 
   memberships ListMembership[]
-  emailBlasts EmailBlast[]
+  emailBlasts EmailBlast[] @relation("EmailBlastAudienceList")
+  excludedFromEmailBlasts EmailBlast[] @relation("EmailBlastExcludeList")
 }
 
 /// Per-user column layout for the default "All <objects>" list view (the
@@ -2226,7 +2227,7 @@ model EmailBlast {
   tenantId       String
   tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   listId         String
-  list           List      @relation(fields: [listId], references: [id], onDelete: Cascade)
+  list           List      @relation("EmailBlastAudienceList", fields: [listId], references: [id], onDelete: Cascade)
   name           String
   subject        String
   body           String
@@ -2245,6 +2246,18 @@ model EmailBlast {
   /// take blast history down with it.
   subscriptionTypeId String?
   subscriptionType   SubscriptionType? @relation(fields: [subscriptionTypeId], references: [id], onDelete: SetNull)
+
+  /// Exclude list (added 2026-12-12, see docs/ARCHITECTURE.md -> "Exclude
+  /// list support for email blasts") - optional, null means "no
+  /// exclusion, send to the full audience list" (unchanged prior
+  /// behavior). A record present on BOTH the audience list and this one
+  /// is skipped entirely (never sent to, never counted in
+  /// recipientCount) - e.g. send to "Newsletter" but exclude "Already
+  /// converted". onDelete: SetNull so deleting the exclude list just
+  /// drops the restriction rather than blocking the delete or cascading
+  /// into blast history.
+  excludeListId String?
+  excludeList   List?   @relation("EmailBlastExcludeList", fields: [excludeListId], references: [id], onDelete: SetNull)
 
   /// A/B subject-line testing (added 2026-12-07, see docs/ARCHITECTURE.md ->
   /// "A/B subject-line testing for Email Blasts"). `subjectB`'s presence is

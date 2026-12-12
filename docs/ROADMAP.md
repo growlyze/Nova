@@ -997,7 +997,12 @@ part of that explicit list.
 29. ~~@mentions in notes~~ - **done 2026-12-12**. Fourth item from the
     third audit. See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "@mentions in notes".
-30. **NPS-specific survey scoring** - add a `type` field (`NPS`/`CSAT`/
-    `CES`/`CUSTOM`) to `Survey` plus an NPS promoter/passive/detractor
-    aggregation alongside the existing rating-average one in
-    `surveysService.ts`. Fifth item from the third audit.
+30. ~~NPS-specific survey scoring~~ - **false positive, already done**.
+    Fifth item from the third audit, but checking `surveysService.ts`
+    found this was already shipped on 2026-12-03 (`"nps"` question type
+    with promoter/passive/detractor buckets and an NPS score, plus a
+    CSAT score on rating questions) - see `docs/CHANGELOG.md` 2026-11-30
+    "Surveys" and the follow-up NPS/CSAT entry on 2026-12-03. No code
+    change needed; this closes out every item from the third
+    HubSpot-gap audit (bulk actions, date triggers, conversation
+    routing, @mentions, NPS scoring).

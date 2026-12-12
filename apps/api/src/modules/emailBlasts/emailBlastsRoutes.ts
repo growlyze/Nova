@@ -27,6 +27,7 @@ const CreateBody = z
     testPercent: z.number().int().min(1).max(100).optional(),
     winnerMetric: z.enum(["open_rate", "click_rate"]).optional(),
     testDurationHours: z.number().positive().optional(),
+    subscriptionTypeId: z.string().uuid().optional(),
   })
   .refine(
     (data) => !data.subjectB || (data.testPercent !== undefined && data.winnerMetric !== undefined && data.testDurationHours !== undefined),

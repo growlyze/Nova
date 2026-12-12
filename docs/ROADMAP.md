@@ -789,6 +789,21 @@ part of that explicit list.
   tests covering no-discount, percent discount + tax, flat-amount
   discount, and the negative-total clamp. See `docs/ARCHITECTURE.md` ->
   "Quote line-item discounts & tax" and `docs/CHANGELOG.md` 2026-12-12.
+- **Granular email subscription types / preference center** (2026-12-12) -
+  third item from the fourth audit. New `SubscriptionType` +
+  `SubscriptionTypeOptOut` models - a contact can opt out of one category
+  while staying subscribed to another, via a public preference-center
+  page (`/public/preferences?token=...`) reusing the existing unsubscribe
+  token scheme. `sendEmail` gained an optional `subscriptionTypeId`
+  param, checked in addition to (not instead of) the existing global
+  `EmailSuppression` check. Email blasts can be tagged with a
+  subscription type; every marketing email's footer now links to the
+  preference center alongside the existing unsubscribe link. New
+  Settings -> Email section to manage subscription types. New
+  integration tests covering per-type opt-out, global unsubscribe
+  overriding per-type state, and the preference-center round-trip. See
+  `docs/ARCHITECTURE.md` -> "Granular email subscription types /
+  preference center" and `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -1036,14 +1051,10 @@ part of that explicit list.
 32. ~~Quote line-item discounts & tax~~ - **done 2026-12-12**. Second
     item from the fourth audit. See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Quote line-item discounts & tax".
-33. **Granular email subscription types / preference center** -
-    `EmailSuppression` is a single global per-tenant-per-email opt-out;
-    real HubSpot lets a contact opt out of one category (e.g. "Marketing
-    emails") while staying subscribed to another (e.g. "Service
-    emails"), via a self-service preference center. Needs a genuinely
-    new small model (`SubscriptionType` + a per-contact opt-out join), a
-    public preference-center page, and a check in the blast/sequence
-    send path. Third item from the fourth audit.
+33. ~~Granular email subscription types / preference center~~ - **done
+    2026-12-12**. Third item from the fourth audit. See the shipped-items
+    log above and `docs/ARCHITECTURE.md` -> "Granular email subscription
+    types / preference center".
 34. **Real-time duplicate warning at record creation** -
     `dedupService.ts`'s duplicate-matching is pull-based only (a manual
     `GET .../duplicates` scan); nothing fires when a user actually

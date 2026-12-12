@@ -8,6 +8,7 @@ import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { getRecord } from "../records/recordsService.js";
 import { sendEmail } from "./emailSender.js";
 import { listSuppressions, removeSuppression } from "./suppressionService.js";
+import { createSubscriptionType, deleteSubscriptionType, listSubscriptionTypes } from "./subscriptionTypesService.js";
 import {
   addSequenceStep,
   createSequence,
@@ -17,6 +18,7 @@ import {
   removeSequenceStep,
   setSequenceActive,
 } from "./sequencesService.js";
+import { slugify } from "../../lib/slug.js";
 
 const SendEmailBody = z.object({
   toAddress: z.string().email(),
@@ -100,6 +102,34 @@ export async function emailRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { id } = req.params as { id: string };
     await withTenant(session.tenantId, (db) => removeSuppression(db, session.tenantId, id));
+    return reply.code(204).send();
+  });
+
+  // Granular email subscription types (added 2026-12-12, see
+  // docs/ARCHITECTURE.md -> "Granular email subscription types /
+  // preference center") - simple tenant-side settings CRUD, same shape as
+  // email-suppressions above. `key` is derived from `name` via the same
+  // slugify() the tenant-signup flow already uses, not caller-supplied -
+  // it's an internal form-field identifier, not something a tenant admin
+  // needs to think about.
+  app.get("/subscription-types", async (req) => {
+    const session = requireSession(req);
+    return withTenant(session.tenantId, (db) => listSubscriptionTypes(db, session.tenantId));
+  });
+
+  app.post("/subscription-types", async (req, reply) => {
+    const session = requireSession(req);
+    const { name } = z.object({ name: z.string().min(1) }).parse(req.body);
+    const created = await withTenant(session.tenantId, (db) =>
+      createSubscriptionType(db, { tenantId: session.tenantId, name, key: slugify(name) }),
+    );
+    return reply.code(201).send(created);
+  });
+
+  app.delete("/subscription-types/:id", async (req, reply) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    await withTenant(session.tenantId, (db) => deleteSubscriptionType(db, session.tenantId, id));
     return reply.code(204).send();
   });
 

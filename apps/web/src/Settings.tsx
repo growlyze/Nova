@@ -6,6 +6,7 @@ import {
   type AssociationDefinitionDto,
   type Capability,
   type EmailSuppressionDto,
+  type SubscriptionTypeDto,
   type FieldPermissionRule,
   type TwilioConnectionDto,
   type ObjectPermissionRule,
@@ -687,6 +688,78 @@ function EmailSuppressionsSection() {
   );
 }
 
+function SubscriptionTypesSection() {
+  const [types, setTypes] = useState<SubscriptionTypeDto[]>([]);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function refresh() {
+    api.listSubscriptionTypes().then(setTypes).catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.createSubscriptionType(name);
+      setName("");
+      setError(null);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create subscription type");
+    }
+  }
+
+  async function remove(id: string) {
+    await api.deleteSubscriptionType(id);
+    refresh();
+  }
+
+  return (
+    <div className="settings-section">
+      <h3>Email subscription types</h3>
+      <p className="nova-hint">
+        Categories a contact can opt out of individually (e.g. "Product updates", "Promotions") via the preference
+        center link on marketing emails, instead of only an all-or-nothing unsubscribe. Tag an email blast with one
+        when creating it.
+      </p>
+      {error && <p className="error">{error}</p>}
+      <form className="inline-form" onSubmit={create}>
+        <input placeholder="Name (e.g. Product updates)" value={name} onChange={(e) => setName(e.target.value)} required />
+        <button type="submit">Add</button>
+      </form>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {types.map((t) => (
+            <tr key={t.id}>
+              <td>{t.name}</td>
+              <td className="settings-table-actions">
+                <button type="button" className="btn-secondary" onClick={() => remove(t.id)}>
+                  Delete
+                </button>
+              </td>
+            </tr>
+          ))}
+          {types.length === 0 && (
+            <tr>
+              <td colSpan={2}>No subscription types yet.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function TwilioSection() {
   const [status, setStatus] = useState<TwilioConnectionDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1298,6 +1371,7 @@ function AccountTab() {
 function EmailTab() {
   return (
     <div>
+      <SubscriptionTypesSection />
       <EmailSuppressionsSection />
     </div>
   );

@@ -2,6 +2,24 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Granular email subscription types / preference center
+
+Third item from a fourth HubSpot-gap audit. `EmailSuppression` was a
+single global per-tenant-per-email opt-out; new `SubscriptionType` +
+`SubscriptionTypeOptOut` models let a contact opt out of one category
+(e.g. "Promotions") while staying subscribed to another (e.g. "Product
+updates"), via a public preference-center page
+(`/public/preferences?token=...`) that reuses the existing unsubscribe
+token scheme. `sendEmail` gained an optional `subscriptionTypeId` param -
+a per-type opt-out check layered on top of (not replacing) the existing
+global suppression check. Email blasts can optionally be tagged with a
+subscription type. Every marketing email's footer now has a "Manage
+preferences" link alongside the existing "Unsubscribe from all" link.
+New Settings -> Email section to create/list/delete subscription types.
+New integration tests covering per-type opt-out while staying subscribed
+elsewhere, global unsubscribe still overriding per-type state, and the
+preference-center GET/POST round-trip.
+
 ## 2026-12-12 - Quote line-item discounts & tax
 
 Second item from a fourth HubSpot-gap audit. `quote_line_item` only ever

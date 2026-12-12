@@ -22,6 +22,7 @@ import { rollupsRoutes } from "./modules/rollups/rollupsRoutes.js";
 import { pipelinesRoutes } from "./modules/pipelines/pipelinesRoutes.js";
 import { emailRoutes } from "./modules/email/emailRoutes.js";
 import { publicUnsubscribeRoutes } from "./modules/email/publicUnsubscribeRoutes.js";
+import { publicPreferencesRoutes } from "./modules/email/publicPreferencesRoutes.js";
 import { reportsRoutes } from "./modules/reports/reportsRoutes.js";
 import { pagesRoutes } from "./modules/pages/pagesRoutes.js";
 import { publicPagesRoutes } from "./modules/pages/publicPagesRoutes.js";
@@ -317,6 +318,7 @@ export async function buildServer() {
   await app.register(pipelinesRoutes);
   await app.register(emailRoutes);
   await app.register(publicUnsubscribeRoutes);
+  await app.register(publicPreferencesRoutes);
   await app.register(adAccountsRoutes);
   await app.register(publicAdCallbackRoutes);
   await app.register(quickBooksRoutes);

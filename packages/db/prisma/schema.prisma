@@ -188,6 +188,8 @@ model Tenant {
   chatflows              Chatflow[]
   chatflowNodes          ChatflowNode[]
   chatflowOptions        ChatflowOption[]
+  subscriptionTypes      SubscriptionType[]
+  subscriptionTypeOptOuts SubscriptionTypeOptOut[]
 }
 
 /// A tenant-defined, named checklist of capabilities - the customizable
@@ -831,6 +833,45 @@ model EmailSuppression {
   createdAt DateTime @default(now())
 
   @@unique([tenantId, email])
+}
+
+/// A named category of marketing email a tenant sends (e.g. "Product
+/// updates", "Promotions") - added 2026-12-12, see docs/ARCHITECTURE.md ->
+/// "Granular email subscription types / preference center". This is a
+/// FINER-grained layer on top of the existing global EmailSuppression
+/// opt-out above: a contact can opt out of one SubscriptionType while
+/// staying subscribed to others, via the public preference-center page,
+/// whereas EmailSuppression ("unsubscribe from everything") still always
+/// wins regardless of per-type state. An EmailBlast can optionally be
+/// tagged with one (EmailBlast.subscriptionTypeId) so sendEmail knows which
+/// opt-out table to check.
+model SubscriptionType {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  key       String // stable slug used in preference-center form field names
+  createdAt DateTime @default(now())
+
+  optOuts     SubscriptionTypeOptOut[]
+  emailBlasts EmailBlast[]
+
+  @@unique([tenantId, key])
+}
+
+/// One row per (subscriptionType, email) that has opted out of that
+/// specific category - absence of a row means subscribed (the default,
+/// opt-out not opt-in model, same as EmailSuppression above).
+model SubscriptionTypeOptOut {
+  id                 String           @id @default(uuid())
+  tenantId           String
+  tenant             Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscriptionTypeId String
+  subscriptionType   SubscriptionType @relation(fields: [subscriptionTypeId], references: [id], onDelete: Cascade)
+  email              String
+  createdAt          DateTime         @default(now())
+
+  @@unique([subscriptionTypeId, email])
 }
 
 /// One ongoing chat thread per user, giving the AI assistant real multi-turn
@@ -2195,6 +2236,15 @@ model EmailBlast {
   createdAt      DateTime  @default(now())
   // See SocialPost.campaignId's comment (added 2026-12-07).
   campaignId     String?
+
+  /// Granular subscription type (added 2026-12-12, see
+  /// docs/ARCHITECTURE.md -> "Granular email subscription types /
+  /// preference center") - optional, null means "no category tag, only
+  /// the global EmailSuppression check applies" (unchanged prior
+  /// behavior). onDelete: SetNull so deleting a SubscriptionType doesn't
+  /// take blast history down with it.
+  subscriptionTypeId String?
+  subscriptionType   SubscriptionType? @relation(fields: [subscriptionTypeId], references: [id], onDelete: SetNull)
 
   /// A/B subject-line testing (added 2026-12-07, see docs/ARCHITECTURE.md ->
   /// "A/B subject-line testing for Email Blasts"). `subjectB`'s presence is

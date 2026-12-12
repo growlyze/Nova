@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { api, type CrmRecordDto, type EmailBlastDto, type EmailBlastVariantStatsDto, type ListDto } from "./api.js";
+import { api, type CrmRecordDto, type EmailBlastDto, type EmailBlastVariantStatsDto, type ListDto, type SubscriptionTypeDto } from "./api.js";
 
 /** Live standings for a blast currently running an A/B test (or already
  * finished one) - fetched on demand via a refresh button, not polled on an
@@ -61,7 +61,9 @@ function VariantStats({ blastId }: { blastId: string }) {
 export function EmailBlasts() {
   const [blasts, setBlasts] = useState<EmailBlastDto[]>([]);
   const [lists, setLists] = useState<ListDto[]>([]);
+  const [subscriptionTypes, setSubscriptionTypes] = useState<SubscriptionTypeDto[]>([]);
   const [listId, setListId] = useState("");
+  const [subscriptionTypeId, setSubscriptionTypeId] = useState("");
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -77,9 +79,10 @@ export function EmailBlasts() {
 
   async function refresh() {
     try {
-      const [b, l] = await Promise.all([api.listEmailBlasts(), api.listLists()]);
+      const [b, l, s] = await Promise.all([api.listEmailBlasts(), api.listLists(), api.listSubscriptionTypes()]);
       setBlasts(b);
       setLists(l);
+      setSubscriptionTypes(s);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load email blasts");
@@ -110,6 +113,7 @@ export function EmailBlasts() {
         name,
         subject,
         body,
+        subscriptionTypeId: subscriptionTypeId || undefined,
         ...(abTest
           ? {
               subjectB,
@@ -122,6 +126,7 @@ export function EmailBlasts() {
       setName("");
       setSubject("");
       setBody("");
+      setSubscriptionTypeId("");
       setAbTest(false);
       setSubjectB("");
       setTestPercent("20");
@@ -195,6 +200,16 @@ export function EmailBlasts() {
         )}
         <input placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} required />
         <input placeholder="Body" value={body} onChange={(e) => setBody(e.target.value)} required />
+        {subscriptionTypes.length > 0 && (
+          <select value={subscriptionTypeId} onChange={(e) => setSubscriptionTypeId(e.target.value)}>
+            <option value="">No subscription category</option>
+            {subscriptionTypes.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        )}
         <label>
           <input type="checkbox" checked={abTest} onChange={(e) => setAbTest(e.target.checked)} />
           Enable A/B subject line test

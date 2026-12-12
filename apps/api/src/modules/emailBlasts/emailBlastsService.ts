@@ -70,9 +70,18 @@ export async function createEmailBlast(
     testPercent?: number;
     winnerMetric?: "open_rate" | "click_rate";
     testDurationHours?: number;
+    /** Granular subscription type (added 2026-12-12, see
+     * docs/ARCHITECTURE.md -> "Granular email subscription types /
+     * preference center") - optional, tags this blast as belonging to one
+     * of the tenant's SubscriptionTypes so sendEmailBlast's sends are also
+     * checked against that type's opt-outs. */
+    subscriptionTypeId?: string;
   },
 ) {
   await db.list.findFirstOrThrow({ where: { id: params.listId, tenantId: params.tenantId } });
+  if (params.subscriptionTypeId) {
+    await db.subscriptionType.findFirstOrThrow({ where: { id: params.subscriptionTypeId, tenantId: params.tenantId } });
+  }
 
   if (params.subjectB) {
     if (params.testPercent === undefined || !Number.isInteger(params.testPercent) || params.testPercent < 1 || params.testPercent > 100) {
@@ -97,6 +106,7 @@ export async function createEmailBlast(
       testPercent: params.subjectB ? params.testPercent : null,
       winnerMetric: params.subjectB ? params.winnerMetric : null,
       testDurationHours: params.subjectB ? params.testDurationHours : null,
+      subscriptionTypeId: params.subscriptionTypeId ?? null,
     },
   });
 }
@@ -161,6 +171,7 @@ export async function sendEmailBlast(db: TenantDb, params: { tenantId: string; b
         subject: renderTemplate(blast.subject, props),
         body: renderTemplate(blast.body, props),
         recordId: record.id,
+        subscriptionTypeId: blast.subscriptionTypeId ?? undefined,
       });
       sent += 1;
     } catch {
@@ -226,6 +237,7 @@ export async function sendEmailBlastTest(db: TenantDb, params: { tenantId: strin
         recordId: record.id,
         blastId: blast.id,
         variant,
+        subscriptionTypeId: blast.subscriptionTypeId ?? undefined,
       });
       sent += 1;
     } catch {
@@ -307,6 +319,7 @@ export async function finalizeEmailBlastTest(db: TenantDb, params: { tenantId: s
         recordId: record.id,
         blastId: blast.id,
         variant: winningVariant,
+        subscriptionTypeId: blast.subscriptionTypeId ?? undefined,
       });
       remainderSent += 1;
     } catch {

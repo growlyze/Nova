@@ -706,6 +706,16 @@ export interface EmailBlastDto {
   testSentAt: string | null;
   finalizeAt: string | null;
   winningVariant: "A" | "B" | null;
+  // Granular subscription types (added 2026-12-12) - optional, null means
+  // "no category tag".
+  subscriptionTypeId: string | null;
+}
+
+export interface SubscriptionTypeDto {
+  id: string;
+  name: string;
+  key: string;
+  createdAt: string;
 }
 
 export interface EmailBlastVariantStatsDto {
@@ -1470,6 +1480,7 @@ export const api = {
     testPercent?: number;
     winnerMetric?: "open_rate" | "click_rate";
     testDurationHours?: number;
+    subscriptionTypeId?: string;
   }) => request<EmailBlastDto>("/email-blasts", { method: "POST", body: JSON.stringify(data) }),
   sendEmailBlast: (blastId: string) => request<EmailBlastDto>(`/email-blasts/${blastId}/send`, { method: "POST" }),
   finalizeEmailBlastTest: (blastId: string) =>
@@ -1477,6 +1488,10 @@ export const api = {
   getEmailBlastVariantStats: (blastId: string) =>
     request<EmailBlastVariantStatsDto[]>(`/email-blasts/${blastId}/variant-stats`),
   deleteEmailBlast: (blastId: string) => request<void>(`/email-blasts/${blastId}`, { method: "DELETE" }),
+  listSubscriptionTypes: () => request<SubscriptionTypeDto[]>("/subscription-types"),
+  createSubscriptionType: (name: string) =>
+    request<SubscriptionTypeDto>("/subscription-types", { method: "POST", body: JSON.stringify({ name }) }),
+  deleteSubscriptionType: (id: string) => request<void>(`/subscription-types/${id}`, { method: "DELETE" }),
   listLists: () => request<ListDto[]>("/lists"),
   createList: (data: {
     objectTypeName: string;

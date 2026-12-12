@@ -5329,6 +5329,66 @@ consistent with the existing add/remove-only flow in `Quotes.tsx`. Both
 the internal `Quotes.tsx` table and the public `quotePageRenderer.ts`
 page show a Discount/Tax column per line, rendered as "-" when unused.
 
+## Granular email subscription types / preference center (added 2026-12-12)
+
+Third item from the fourth HubSpot-gap audit. `EmailSuppression` was a
+single global per-tenant-per-email opt-out (unsubscribe from everything,
+or nothing) - real HubSpot lets a contact opt out of one category (e.g.
+"Promotions") while staying subscribed to another (e.g. "Product
+updates"), via a self-service preference center.
+
+Two new models: `SubscriptionType` (a named category a tenant defines -
+`name` + a derived `key` slug, `@@unique([tenantId, key])`) and
+`SubscriptionTypeOptOut` (one row per `(subscriptionTypeId, email)` that
+has opted OUT of that specific category - absence of a row means
+subscribed, the same opt-out-not-opt-in model `EmailSuppression` already
+uses). `EmailBlast` gained a nullable `subscriptionTypeId` FK
+(`onDelete: SetNull`) so a blast can optionally be tagged with a
+category.
+
+This is a FINER-grained layer on top of the existing global
+`EmailSuppression` check, not a replacement for it: `emailSender.ts`'s
+`sendEmail` now takes an optional `subscriptionTypeId` and, for a
+"marketing" send, checks `SubscriptionTypeOptOut` for that specific type
+IN ADDITION TO the pre-existing global suppression check - either one
+being true logs `status: "suppressed"` and skips the send, same as
+before. A send with no `subscriptionTypeId` behaves exactly as it did
+before this feature (only the global check applies).
+
+The public preference-center page (`publicPreferencesRoutes.ts`, routed
+at `/public/preferences?token=...`) reuses the EXACT SAME signed
+capability token as the existing global unsubscribe link
+(`lib/unsubscribeToken.ts`'s `createUnsubscribeToken`/
+`verifyUnsubscribeToken`) rather than inventing a second token type - it
+already proves tenant+email ownership. GET renders one checkbox per
+subscription type the tenant has (checked = still subscribed) plus an
+always-available "unsubscribe from everything" link to the existing
+page; POST diffs the submitted checked set against the FULL type list
+(not just what changed), so a type added after the page was last loaded
+defaults to "still subscribed" rather than being silently opted out by
+an unrelated save, and un-checking every box on this page only opts out
+of each known type - it deliberately does NOT trigger a global
+`EmailSuppression` unsubscribe (that still requires the separate,
+explicit link). Every marketing send's footer now has a "Manage
+preferences" link alongside the existing "Unsubscribe from all" link,
+regardless of whether that particular send is tagged with a
+`subscriptionTypeId`, since the page lists every type the tenant has, not
+just the one (if any) the sending blast belongs to.
+
+A plain HTML `<form method="POST">` (no JS, works embedded or with
+scripts disabled) with several same-named `type` checkboxes needed its
+own `application/x-www-form-urlencoded` content-type parser
+(`publicPreferencesRoutes.ts` registers one scoped to its own module,
+same pattern as `publicLeadFormRoutes.ts`) - but unlike that route's
+`Object.fromEntries(new URLSearchParams(...))`, which silently keeps
+only the LAST value for a repeated key, this one collects every value
+per key via `URLSearchParams.getAll` so multiple checked boxes aren't
+collapsed down to one.
+
+Tenant-side: a simple "Email subscription types" section in Settings ->
+Email (create/list/delete), and a picker in the email-blast creation form
+to tag a new blast with one (optional, defaults to no category).
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

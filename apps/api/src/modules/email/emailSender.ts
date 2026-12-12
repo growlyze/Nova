@@ -4,6 +4,7 @@ import type { TenantDb } from "@nova/db";
 import { prisma } from "@nova/db";
 import { env, brand } from "@nova/config";
 import { isSuppressed } from "./suppressionService.js";
+import { isOptedOutOfSubscriptionType } from "./subscriptionTypesService.js";
 import { createUnsubscribeToken } from "../../lib/unsubscribeToken.js";
 
 /**
@@ -158,6 +159,14 @@ export async function sendEmail(
      * workflow send_email action). */
     messageId?: string;
     inReplyTo?: string;
+    /** Granular subscription type attribution (added 2026-12-12, see
+     * docs/ARCHITECTURE.md -> "Granular email subscription types /
+     * preference center") - when set, a "marketing" send ALSO checks
+     * SubscriptionTypeOptOut for this specific category, on top of (not
+     * instead of) the global EmailSuppression check above. Unset means
+     * "no category tag" - only the global check applies, same as before
+     * this feature existed. */
+    subscriptionTypeId?: string;
   },
 ): Promise<void> {
   const category = params.category ?? "marketing";
@@ -178,9 +187,33 @@ export async function sendEmail(
     return;
   }
 
+  if (
+    category === "marketing" &&
+    params.subscriptionTypeId &&
+    (await isOptedOutOfSubscriptionType(db, { tenantId: params.tenantId, subscriptionTypeId: params.subscriptionTypeId, email: params.toAddress }))
+  ) {
+    await db.emailSendLog.create({
+      data: {
+        tenantId: params.tenantId,
+        toAddress: params.toAddress,
+        subject: params.subject,
+        status: "suppressed",
+        sequenceId: params.sequenceId,
+        recordId: params.recordId,
+        blastId: params.blastId,
+        variant: params.variant,
+      },
+    });
+    return;
+  }
+
+  // "Manage preferences" links to the SAME preference-center page
+  // regardless of whether this particular send is tagged with a
+  // subscriptionTypeId - the page lists every subscription type the
+  // tenant has, not just the one (if any) this blast belongs to.
   const body =
     category === "marketing"
-      ? `${params.body}\n\n---\nUnsubscribe: ${brand.url}/public/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}`
+      ? `${params.body}\n\n---\nUnsubscribe: ${brand.url}/public/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}\nManage preferences: ${brand.url}/public/preferences?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}`
       : params.body;
 
   // Generated before sending (not left to EmailSendLog's own @default) so

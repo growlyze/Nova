@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Bulk actions on list/table views
+
+First item from the third HubSpot-gap audit. New `POST
+/records/:objectTypeName/bulk` endpoint - checkbox-select many records in
+the object list and edit a property, delete, add/remove a static list
+membership, or enroll in a sequence across all of them at once. One
+discriminated-union route that loops each id through the existing
+single-record service functions (so identical validation/auth/audit per
+row), returning a per-row `{ok, error?}` result so a batch reports
+partial success instead of an opaque all-or-nothing failure. New checkbox
+column + `BulkActionBar` in `ObjectWorkspace.tsx`. New integration tests
+covering bulk update, bulk delete, bulk add-to-list, and partial-success
+behavior with one bad id in the batch.
+
 ## 2026-12-12 - Marketing Events / webinar registration tracking
 
 Last item from the second HubSpot-gap audit. New seed-only

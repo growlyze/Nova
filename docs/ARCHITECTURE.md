@@ -5082,6 +5082,47 @@ same `sequenceName`/`teamName`/`userNames` convention `enroll_in_sequence`
 already uses for its human-readable step summary - the display name is
 captured in `config` at save time rather than looked up again later.
 
+## Bulk actions on list/table views (added 2026-12-12)
+
+HubSpot's object list view lets you checkbox-select multiple records and
+run one action across all of them at once: bulk-edit a property,
+bulk-delete, bulk-add/remove a static list, or bulk-enroll in a
+sequence/workflow. Nova's `ObjectWorkspace.tsx` table had no row
+selection at all before this - its only checkboxes were `ColumnEditor`'s
+column-visibility toggles.
+
+**`POST /records/:objectTypeName/bulk`** (`recordsRoutes.ts`): a single
+discriminated-union endpoint rather than one route per action -
+`{action: "update", recordIds, properties}` |
+`{action: "delete", recordIds}` |
+`{action: "add_to_list" | "remove_from_list", recordIds, listId}` |
+`{action: "enroll_in_sequence", recordIds, sequenceId}` (`recordIds` capped
+at 500). Each id is processed independently in a loop, calling the exact
+same single-record service function the existing single-record routes
+already use (`updateRecord`/`deleteRecord`/`addToStaticList`/
+`removeFromStaticList`/`enrollRecord`) - so a batch gets identical
+validation, authorization, and audit trail to doing each one by hand, and
+a bad row's error doesn't roll back the rest (`TenantDb` has no
+`$transaction` anyway, and partial success is also the better UX for a
+500-row batch). Returns `{results: {recordId, ok, error?}[]}` so the UI
+can report "N succeeded, M failed" rather than an opaque all-or-nothing
+failure. `update`/`delete` carry the same `requireObjectAction`/
+`assertFieldsEditable` guard as their single-record routes; the other
+three actions defer entirely to their own single-record service
+functions' existing authorization (just `requireSession`), for parity
+with those functions' existing single-record routes.
+
+**UI** (`ObjectWorkspace.tsx`): a checkbox column (header checkbox selects
+every currently-loaded row; per-row checkboxes stop click propagation so
+checking a box doesn't also navigate into the record). Once any row is
+selected, a `BulkActionBar` appears above the table with an action
+`<select>` and that action's inline inputs (a property picker + value
+input for "update"; a STATIC-list picker for the two list actions; a
+sequence picker, filtered to sequences whose `objectType` matches the
+current object type, for enrollment). Selection resets whenever the
+object type or active view changes, since the two "same rows" conditions
+no longer hold.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

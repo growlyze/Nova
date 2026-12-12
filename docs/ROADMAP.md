@@ -727,6 +727,16 @@ part of that explicit list.
   re-registration, status updates/rejection, and the workflow action's
   success/failure paths. See `docs/ARCHITECTURE.md` -> "Marketing Events
   / webinar registration tracking" and `docs/CHANGELOG.md` 2026-12-12.
+- **Bulk actions on list/table views** (2026-12-12) - first item from a
+  third fresh HubSpot-gap audit. New `POST /records/:objectTypeName/bulk`
+  (update/delete/add-to-list/remove-from-list/enroll-in-sequence,
+  recordIds capped at 500) looping each id through the existing
+  single-record service functions - same validation/auth/audit per row,
+  partial-success results instead of all-or-nothing. New checkbox column
+  + `BulkActionBar` in `ObjectWorkspace.tsx`. New integration tests
+  covering bulk update, delete, add-to-list, and one-bad-id
+  partial-success. See `docs/ARCHITECTURE.md` -> "Bulk actions on
+  list/table views" and `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -945,3 +955,28 @@ part of that explicit list.
     tracking". This closes out every item from the second HubSpot-gap
     audit (rotate-owner, recurring revenue, primary company/association
     labels, marketing events).
+26. ~~Bulk actions on list/table views~~ - **done 2026-12-12**. First item
+    from a third fresh HubSpot-gap audit. See the shipped-items log above
+    and `docs/ARCHITECTURE.md` -> "Bulk actions on list/table views".
+27. **Workflow date-based/recurring triggers** - "X days before/after a
+    date property" (renewal/anniversary/follow-up reminders), the only
+    workflow trigger family HubSpot has that Nova's `workflowEngine.ts`
+    still lacks (today: only `record_created`/`property_changed` plus
+    list-membership and Events-tab triggers). Needs a new daily poller,
+    same `FOR UPDATE SKIP LOCKED` pattern as `slaService.ts`/
+    `workflowDelayProcessor.ts`, scanning for a configured date property
+    crossing an offset threshold. Second item from the third audit.
+28. **Conversations inbox routing/assignment rules** - auto-route a new
+    inbound conversation to a team via round-robin/load-balanced
+    distribution, reusing `rotate_owner`'s distribution logic (today,
+    `assignedToUserId` is only ever set manually). Third item from the
+    third audit.
+29. **@mentions in notes** - parse `@Name` in a logged `Note`'s body,
+    resolve to a tenant `User`, and fire through the existing
+    best-effort notification path - a known follow-up flagged but not
+    built in the 2026-12-10 notification-center entry above. Fourth item
+    from the third audit.
+30. **NPS-specific survey scoring** - add a `type` field (`NPS`/`CSAT`/
+    `CES`/`CUSTOM`) to `Survey` plus an NPS promoter/passive/detractor
+    aggregation alongside the existing rating-average one in
+    `surveysService.ts`. Fifth item from the third audit.

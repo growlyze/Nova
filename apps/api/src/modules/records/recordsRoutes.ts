@@ -9,6 +9,8 @@ import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from
 import { getPropertyHistory } from "./propertyHistoryService.js";
 import { FilterConfigSchema } from "../../lib/conditionMatching.js";
 import { applyCalculatedProperties, stripCalculatedProperties } from "../properties/calculatedProperties.js";
+import { addToStaticList, removeFromStaticList } from "../lists/listsService.js";
+import { enrollRecord } from "../email/sequencesService.js";
 
 const ListQuery = z.object({
   filter: z.string().optional(),
@@ -24,6 +26,22 @@ const RecordBody = z.object({
   // the restriction; a string = restrict to that team.
   visibleTeamId: z.string().uuid().nullable().optional(),
 });
+
+// HubSpot's list-view checkbox-select + bulk action bar (edit a property /
+// delete / add to a static list / enroll in a sequence across many records
+// at once). A single discriminated-union endpoint rather than one route per
+// action: every action already has a single-record service function
+// (updateRecord/deleteRecord/addToStaticList/removeFromStaticList/
+// enrollRecord) with its own validation and audit trail - this just loops
+// over recordIds calling the right one, so a batch's authorization and side
+// effects are identical to doing each one by hand, one at a time.
+const BulkActionBody = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("update"), recordIds: z.array(z.string().uuid()).min(1).max(500), properties: z.record(z.string(), z.unknown()) }),
+  z.object({ action: z.literal("delete"), recordIds: z.array(z.string().uuid()).min(1).max(500) }),
+  z.object({ action: z.literal("add_to_list"), recordIds: z.array(z.string().uuid()).min(1).max(500), listId: z.string().uuid() }),
+  z.object({ action: z.literal("remove_from_list"), recordIds: z.array(z.string().uuid()).min(1).max(500), listId: z.string().uuid() }),
+  z.object({ action: z.literal("enroll_in_sequence"), recordIds: z.array(z.string().uuid()).min(1).max(500), sequenceId: z.string().uuid() }),
+]);
 
 export async function recordsRoutes(app: FastifyInstance) {
   app.get("/records/:objectTypeName", async (req) => {
@@ -185,5 +203,71 @@ export async function recordsRoutes(app: FastifyInstance) {
       await deleteRecord(db, { tenantId: session.tenantId, recordId: id, actorType: "USER", actorId: session.userId });
     });
     return reply.code(204).send();
+  });
+
+  app.post("/records/:objectTypeName/bulk", async (req) => {
+    const session = requireSession(req);
+    const { objectTypeName } = req.params as { objectTypeName: string };
+    const body = BulkActionBody.parse(req.body);
+    const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
+
+    // Same per-action guard as the single-record routes above - "update"
+    // needs edit, "delete" needs delete. The other three actions (list
+    // membership, sequence enrollment) go through their own single-record
+    // service functions below, which already carry their own authorization
+    // (just requireSession, same as their existing single-record routes) -
+    // no object-type action check is added on top, for parity.
+    let properties: Record<string, unknown> | undefined;
+    if (body.action === "update") {
+      await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+      properties = stripCalculatedProperties(objectType.properties, body.properties);
+      await withTenant(session.tenantId, (db) =>
+        assertFieldsEditable(db, {
+          userId: session.userId,
+          role: session.role,
+          objectTypeId: objectType.id,
+          properties: properties!,
+          isTokenSession: !!req.tokenScopes,
+        }),
+      );
+    } else if (body.action === "delete") {
+      await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete" });
+    }
+
+    // Each record is processed independently (not one all-or-nothing
+    // transaction - TenantDb has no $transaction, and a partial-success
+    // batch is also just better UX: one bad row in a 200-record batch
+    // shouldn't roll back the other 199).
+    const results: { recordId: string; ok: boolean; error?: string }[] = [];
+    for (const recordId of body.recordIds) {
+      try {
+        await withTenant(session.tenantId, async (db) => {
+          switch (body.action) {
+            case "update":
+              await updateRecord(db, { tenantId: session.tenantId, recordId, properties: properties!, actorType: "USER", actorId: session.userId });
+              break;
+            case "delete": {
+              const viewer = await resolveRecordViewer(db, session);
+              await getRecord(db, session.tenantId, recordId, viewer); // visibility-gated, throws if not visible
+              await deleteRecord(db, { tenantId: session.tenantId, recordId, actorType: "USER", actorId: session.userId });
+              break;
+            }
+            case "add_to_list":
+              await addToStaticList(db, { tenantId: session.tenantId, listId: body.listId, recordId, actorId: session.userId });
+              break;
+            case "remove_from_list":
+              await removeFromStaticList(db, { tenantId: session.tenantId, listId: body.listId, recordId, actorId: session.userId });
+              break;
+            case "enroll_in_sequence":
+              await enrollRecord(db, { tenantId: session.tenantId, sequenceId: body.sequenceId, recordId, actorType: "USER", actorId: session.userId });
+              break;
+          }
+        });
+        results.push({ recordId, ok: true });
+      } catch (err) {
+        results.push({ recordId, ok: false, error: err instanceof Error ? err.message : "Unknown error" });
+      }
+    }
+    return { results };
   });
 }

@@ -1771,6 +1771,23 @@ button.side-nav-icon-button.active {
   margin-bottom: 0.75rem;
 }
 
+.bulk-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-accent-subtle, #eef2ff);
+  border: 1px solid var(--color-border, #d8dce3);
+  border-radius: 6px;
+}
+
+.bulk-action-result {
+  color: var(--color-text-muted, #5a6472);
+  font-size: 0.9em;
+}
+
 .edit-columns-button {
   margin-left: auto;
 }

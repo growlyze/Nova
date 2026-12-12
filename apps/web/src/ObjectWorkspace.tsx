@@ -4,7 +4,9 @@ import {
   api,
   LIST_OPERATORS,
   type AssociationDto,
+  type BulkActionInput,
   type CrmRecordDto,
+  type EmailSequenceDto,
   type ImportSummaryDto,
   type ListDto,
   type ListFilterCondition,
@@ -368,6 +370,118 @@ function ViewEditor({
   );
 }
 
+type BulkAction = "update" | "delete" | "add_to_list" | "remove_from_list" | "enroll_in_sequence";
+
+/** HubSpot-style checkbox-select bulk action bar - appears once at least one
+ * row is checked. One action at a time (a <select> of the five supported
+ * actions), with the action-specific inputs shown inline below it, same
+ * "pick a mode, then show that mode's fields" shape as WorkflowBuilder's
+ * action forms. */
+function BulkActionBar({
+  objectType,
+  users,
+  selectedCount,
+  lists,
+  sequences,
+  action,
+  onActionChange,
+  propertyName,
+  onPropertyNameChange,
+  propertyValue,
+  onPropertyValueChange,
+  listId,
+  onListIdChange,
+  sequenceId,
+  onSequenceIdChange,
+  running,
+  resultSummary,
+  onApply,
+  onClear,
+}: {
+  objectType: ObjectTypeDto;
+  users: UserDto[];
+  selectedCount: number;
+  lists: ListDto[];
+  sequences: EmailSequenceDto[];
+  action: BulkAction;
+  onActionChange: (action: BulkAction) => void;
+  propertyName: string;
+  onPropertyNameChange: (name: string) => void;
+  propertyValue: string;
+  onPropertyValueChange: (value: string) => void;
+  listId: string;
+  onListIdChange: (id: string) => void;
+  sequenceId: string;
+  onSequenceIdChange: (id: string) => void;
+  running: boolean;
+  resultSummary: string | null;
+  onApply: () => void;
+  onClear: () => void;
+}) {
+  const editableProperties = objectType.properties.filter((p) => p.fieldType !== "CALCULATION");
+  const staticLists = lists.filter((l) => l.type === "STATIC");
+  const selectedProperty = editableProperties.find((p) => p.name === propertyName);
+
+  return (
+    <div className="bulk-action-bar">
+      <strong>{selectedCount} selected</strong>
+      <select value={action} onChange={(e) => onActionChange(e.target.value as BulkAction)}>
+        <option value="update">Edit property</option>
+        <option value="delete">Delete</option>
+        <option value="add_to_list">Add to list</option>
+        <option value="remove_from_list">Remove from list</option>
+        <option value="enroll_in_sequence">Enroll in sequence</option>
+      </select>
+
+      {action === "update" && (
+        <>
+          <select value={propertyName} onChange={(e) => onPropertyNameChange(e.target.value)}>
+            <option value="">Choose a property...</option>
+            {editableProperties.map((p) => (
+              <option key={p.id} value={p.name}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {selectedProperty && (
+            <PropertyInput property={selectedProperty} value={propertyValue} onChange={onPropertyValueChange} users={users} />
+          )}
+        </>
+      )}
+
+      {(action === "add_to_list" || action === "remove_from_list") && (
+        <select value={listId} onChange={(e) => onListIdChange(e.target.value)}>
+          <option value="">Choose a list...</option>
+          {staticLists.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {action === "enroll_in_sequence" && (
+        <select value={sequenceId} onChange={(e) => onSequenceIdChange(e.target.value)}>
+          <option value="">Choose a sequence...</option>
+          {sequences.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      )}
+
+      <button type="button" disabled={running} onClick={onApply} className={action === "delete" ? "danger-button" : undefined}>
+        {running ? "Working..." : action === "delete" ? "Delete selected" : "Apply"}
+      </button>
+      <button type="button" onClick={onClear}>
+        Clear selection
+      </button>
+      {resultSummary && <span className="bulk-action-result">{resultSummary}</span>}
+    </div>
+  );
+}
+
 function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
   const users = useUsersIfNeeded(objectType);
   const teams = useTeams();
@@ -391,6 +505,15 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
   const [viewEditorConditions, setViewEditorConditions] = useState<ListFilterCondition[]>([
     { property: "", operator: "equals", value: "" },
   ]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [sequences, setSequences] = useState<EmailSequenceDto[]>([]);
+  const [bulkAction, setBulkAction] = useState<BulkAction>("update");
+  const [bulkPropertyName, setBulkPropertyName] = useState("");
+  const [bulkPropertyValue, setBulkPropertyValue] = useState("");
+  const [bulkListId, setBulkListId] = useState("");
+  const [bulkSequenceId, setBulkSequenceId] = useState("");
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkResultSummary, setBulkResultSummary] = useState<string | null>(null);
 
   async function refreshViews() {
     try {
@@ -398,6 +521,15 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
       setViews(all.filter((l) => l.objectTypeName === objectType.name));
     } catch {
       setViews([]);
+    }
+  }
+
+  async function refreshSequences() {
+    try {
+      const all = await api.listSequences();
+      setSequences(all.filter((s) => s.objectType === objectType.name));
+    } catch {
+      setSequences([]);
     }
   }
 
@@ -424,11 +556,16 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
     setConditions([{ property: "", operator: "equals", value: "" }]);
     setSort(null);
     refreshViews();
+    refreshSequences();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [objectType.id]);
 
   useEffect(() => {
     refresh(0);
+    // A different object type or view means a different set of rows, so a
+    // selection built against the old set no longer makes sense to keep.
+    setSelectedIds(new Set());
+    setBulkResultSummary(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [objectType.id, activeViewId]);
 
@@ -608,6 +745,72 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
     }
   }
 
+  function toggleSelected(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll(checked: boolean) {
+    setSelectedIds(checked ? new Set(sortedRecords.map((r) => r.id)) : new Set());
+  }
+
+  async function applyBulkAction() {
+    if (selectedIds.size === 0) return;
+    const recordIds = [...selectedIds];
+    let input: BulkActionInput;
+    if (bulkAction === "update") {
+      if (!bulkPropertyName) {
+        setError("Choose a property to edit first");
+        return;
+      }
+      const properties = coerceProperties(objectType.properties, { [bulkPropertyName]: bulkPropertyValue });
+      if (Object.keys(properties).length === 0) {
+        setError("Enter a value to apply");
+        return;
+      }
+      input = { action: "update", recordIds, properties };
+    } else if (bulkAction === "delete") {
+      if (!window.confirm(`Delete ${recordIds.length} ${objectType.pluralLabel.toLowerCase()}? This can't be undone.`)) return;
+      input = { action: "delete", recordIds };
+    } else if (bulkAction === "add_to_list" || bulkAction === "remove_from_list") {
+      if (!bulkListId) {
+        setError("Choose a list first");
+        return;
+      }
+      input = { action: bulkAction, recordIds, listId: bulkListId };
+    } else {
+      if (!bulkSequenceId) {
+        setError("Choose a sequence first");
+        return;
+      }
+      input = { action: "enroll_in_sequence", recordIds, sequenceId: bulkSequenceId };
+    }
+
+    setBulkRunning(true);
+    setBulkResultSummary(null);
+    try {
+      const result = await api.bulkRecordAction(objectType.name, input);
+      const failed = result.results.filter((r) => !r.ok);
+      setBulkResultSummary(
+        failed.length === 0
+          ? `Done: ${result.results.length} record(s) updated.`
+          : `${result.results.length - failed.length} succeeded, ${failed.length} failed (${failed[0].error}).`,
+      );
+      setError(null);
+      setSelectedIds(new Set());
+      setBulkPropertyValue("");
+      await refresh(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk action failed");
+    } finally {
+      setBulkRunning(false);
+    }
+  }
+
   return (
     <section>
       <h2>{objectType.pluralLabel}</h2>
@@ -709,9 +912,43 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
         <button type="submit">Add {objectType.label.toLowerCase()}</button>
       </form>
       {error && <p className="error">{error}</p>}
+      {selectedIds.size > 0 && (
+        <BulkActionBar
+          objectType={objectType}
+          users={users}
+          selectedCount={selectedIds.size}
+          lists={views}
+          sequences={sequences}
+          action={bulkAction}
+          onActionChange={setBulkAction}
+          propertyName={bulkPropertyName}
+          onPropertyNameChange={setBulkPropertyName}
+          propertyValue={bulkPropertyValue}
+          onPropertyValueChange={setBulkPropertyValue}
+          listId={bulkListId}
+          onListIdChange={setBulkListId}
+          sequenceId={bulkSequenceId}
+          onSequenceIdChange={setBulkSequenceId}
+          running={bulkRunning}
+          resultSummary={bulkResultSummary}
+          onApply={applyBulkAction}
+          onClear={() => {
+            setSelectedIds(new Set());
+            setBulkResultSummary(null);
+          }}
+        />
+      )}
       <table>
         <thead>
           <tr>
+            <th>
+              <input
+                type="checkbox"
+                aria-label="Select all"
+                checked={sortedRecords.length > 0 && sortedRecords.every((r) => selectedIds.has(r.id))}
+                onChange={(e) => toggleSelectAll(e.target.checked)}
+              />
+            </th>
             {columnProps.map((p) => (
               <th key={p.id} className="sortable-header" onClick={() => toggleSort(p.name)}>
                 {p.label}
@@ -724,6 +961,14 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
         <tbody>
           {sortedRecords.map((r) => (
             <tr key={r.id} className="clickable-row" onClick={() => navigate(`/objects/${objectType.name}/${r.id}`)}>
+              <td onClick={(e) => e.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${r.primaryLabel ?? r.id}`}
+                  checked={selectedIds.has(r.id)}
+                  onChange={(e) => toggleSelected(r.id, e.target.checked)}
+                />
+              </td>
               {columnProps.map((p) => (
                 <td key={p.id}>{displayValue(p, r.properties[p.name], users)}</td>
               ))}
@@ -732,7 +977,7 @@ function ObjectList({ objectType }: { objectType: ObjectTypeDto }) {
           ))}
           {sortedRecords.length === 0 && (
             <tr>
-              <td colSpan={columnProps.length + 1}>
+              <td colSpan={columnProps.length + 2}>
                 <div className="empty-state">
                   <span className="empty-state-icon" aria-hidden="true">
                     {"\u{1F4ED}"}

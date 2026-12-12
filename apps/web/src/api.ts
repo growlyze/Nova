@@ -836,6 +836,17 @@ export interface ListFilterConfig {
   conditions: ListFilterCondition[];
 }
 
+export type BulkActionInput =
+  | { action: "update"; recordIds: string[]; properties: Record<string, unknown> }
+  | { action: "delete"; recordIds: string[] }
+  | { action: "add_to_list"; recordIds: string[]; listId: string }
+  | { action: "remove_from_list"; recordIds: string[]; listId: string }
+  | { action: "enroll_in_sequence"; recordIds: string[]; sequenceId: string };
+
+export interface BulkActionResultDto {
+  results: { recordId: string; ok: boolean; error?: string }[];
+}
+
 export interface ListDto {
   id: string;
   name: string;
@@ -1572,6 +1583,11 @@ export const api = {
       body: JSON.stringify(visibleTeamId === undefined ? { properties } : { properties, visibleTeamId }),
     }),
   deleteRecord: (objectType: string, id: string) => request<void>(`/records/${objectType}/${id}`, { method: "DELETE" }),
+  // The object list's checkbox-select bulk action bar. One record-id batch,
+  // one action - see BulkActionBody in recordsRoutes.ts for why this is a
+  // single discriminated-union endpoint rather than one route per action.
+  bulkRecordAction: (objectType: string, input: BulkActionInput) =>
+    request<BulkActionResultDto>(`/records/${objectType}/bulk`, { method: "POST", body: JSON.stringify(input) }),
   listAssociations: (objectType: string, recordId: string) =>
     request<AssociationDto[]>(`/records/${objectType}/${recordId}/associations`),
   getRecordTimeline: (objectType: string, recordId: string) =>

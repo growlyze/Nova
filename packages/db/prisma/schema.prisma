@@ -110,6 +110,7 @@ model Tenant {
   // client (no SECURITY DEFINER function needed): Tenant has no RLS at all,
   // same as resolvePublicTenant's slug lookup above.
   inboundEmailToken String? @unique
+  conversationRoutingRule ConversationRoutingRule?
 
   users               User[]
   objectTypes         ObjectTypeDefinition[]
@@ -274,6 +275,7 @@ model Team {
 
   members TeamMembership[]
   restrictedRecords CrmRecord[]
+  conversationRoutingRules ConversationRoutingRule[]
 }
 
 model TeamMembership {
@@ -1956,6 +1958,32 @@ model ConversationMessage {
 
   @@index([tenantId, conversationId, createdAt])
   @@index([tenantId, messageId])
+}
+
+/// Auto-routing for new conversations (added 2026-12-12, see
+/// docs/ARCHITECTURE.md -> "Conversations inbox routing/assignment rules") -
+/// one rule per tenant (MVP scope: a single shared inbox, no per-queue
+/// routing yet, unlike Tickets' pipeline-scoped queues). Reuses the exact
+/// same strategy set as the "rotate_owner" workflow action
+/// (round_robin/random/load_balanced) rather than inventing a second
+/// distribution scheme - see conversationRoutingService.ts.
+model ConversationRoutingRule {
+  id       String  @id @default(uuid())
+  tenantId String  @unique
+  tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  isActive Boolean @default(false)
+  teamId   String?
+  team     Team?   @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  /// Used when teamId is null - a hand-picked candidate pool instead of a
+  /// whole team, same choice rotate_owner's config offers.
+  userIds  String[]
+  strategy String   @default("round_robin") // round_robin | random | load_balanced
+  /// round_robin's position, persisted here instead of a workflow action's
+  /// config (there is no workflow action involved) - same "persist state
+  /// onto the row that owns it" shape.
+  lastAssignedIndex Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
 
 /// A rule-based, if/then branching bot (HubSpot "chatflow") for the public

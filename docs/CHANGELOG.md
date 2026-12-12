@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Conversations inbox routing/assignment rules
+
+Third item from the third HubSpot-gap audit. New `ConversationRoutingRule`
+model (small migration, one row per tenant) - auto-assigns every
+brand-new conversation (chat or email) via the same round_robin/random/
+load_balanced strategies as the "Rotate record to owner" workflow
+action, instead of leaving it unassigned. Wired into both places a
+conversation is created (`findOrCreateConversation`/
+`findOrCreateEmailConversation`), never on resuming an existing one. New
+"Set up auto-assignment" panel in `Conversations.tsx`. New integration
+tests covering round-robin order, load-balanced assignment, no-rule
+no-op, resume-not-reroute, and rejecting an active rule with an empty
+pool.
+
 ## 2026-12-12 - Workflow date-based/recurring triggers
 
 Second item from the third HubSpot-gap audit. New `date_reached` workflow

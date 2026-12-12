@@ -37,6 +37,7 @@ import { publicConversationsRoutes } from "./modules/conversations/publicConvers
 import { chatflowsRoutes } from "./modules/conversations/chatflowsRoutes.js";
 import { inboundEmailRoutes } from "./modules/conversations/inboundEmailRoutes.js";
 import { ChatflowStateError, VisitorTokenMismatchError } from "./modules/conversations/conversationsService.js";
+import { ConversationRoutingError } from "./modules/conversations/conversationRoutingService.js";
 import { quotesRoutes } from "./modules/quotes/quotesRoutes.js";
 import { marketingEventsRoutes } from "./modules/marketingEvents/marketingEventsRoutes.js";
 import { dealSplitsRoutes } from "./modules/deals/dealSplitsRoutes.js";
@@ -172,7 +173,8 @@ export async function buildServer() {
       error instanceof InvalidParentCompanyError ||
       error instanceof InvalidCallOutcomeError ||
       error instanceof InvalidCurrentPasswordError ||
-      error instanceof ChatflowStateError
+      error instanceof ChatflowStateError ||
+      error instanceof ConversationRoutingError
     ) {
       return reply.code(400).send({ error: error.message });
     }

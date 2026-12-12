@@ -12,6 +12,7 @@ import {
   listMessages,
   updateConversation,
 } from "./conversationsService.js";
+import { getConversationRoutingRule, upsertConversationRoutingRule } from "./conversationRoutingService.js";
 
 const MessageBody = z.object({ body: z.string().min(1) });
 const UpdateBody = z.object({
@@ -19,6 +20,12 @@ const UpdateBody = z.object({
   assignedToUserId: z.string().uuid().nullable().optional(),
 });
 const MessagesQuery = z.object({ after: z.string().datetime().optional() });
+const RoutingRuleBody = z.object({
+  isActive: z.boolean(),
+  teamId: z.string().uuid().nullable().optional(),
+  userIds: z.array(z.string().uuid()).optional(),
+  strategy: z.enum(["round_robin", "random", "load_balanced"]).optional(),
+});
 
 export async function conversationsRoutes(app: FastifyInstance) {
   // "/api" prefix for the same reason as incomingWebhooksRoutes.ts's own
@@ -68,6 +75,19 @@ export async function conversationsRoutes(app: FastifyInstance) {
     const body = UpdateBody.parse(req.body);
     return withTenant(session.tenantId, (db) =>
       updateConversation(db, { tenantId: session.tenantId, conversationId: id, ...body, actorId: session.userId }),
+    );
+  });
+
+  app.get("/conversation-routing-rule", async (req) => {
+    const session = requireSession(req);
+    return withTenant(session.tenantId, (db) => getConversationRoutingRule(db, session.tenantId));
+  });
+
+  app.put("/conversation-routing-rule", async (req) => {
+    const session = requireSession(req);
+    const body = RoutingRuleBody.parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      upsertConversationRoutingRule(db, { tenantId: session.tenantId, ...body, actorId: session.userId }),
     );
   });
 }

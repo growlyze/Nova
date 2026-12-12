@@ -5170,6 +5170,47 @@ on/after `<select>`) in place of the generic property picker.
 `{propertyName, offsetDays}` config back as "N day(s) before/after/on
 the day of `<property>`."
 
+## Conversations inbox routing/assignment rules (added 2026-12-12)
+
+HubSpot's shared conversations inbox auto-routes a brand-new conversation
+to a rep via round-robin/availability rules, rather than leaving it
+unassigned for someone to manually claim. Nova's `assignedToUserId` was
+previously only ever set by a human via `PATCH /conversations/:id` -
+there was no auto-routing at all.
+
+**`ConversationRoutingRule`** (new model, small migration) - one row per
+tenant (`@@unique([tenantId])`), MVP scope: a single shared inbox, no
+per-queue routing yet (unlike Tickets' pipeline-scoped
+`TicketAssignmentRule`s). `{isActive, teamId?, userIds[], strategy,
+lastAssignedIndex?}` - the exact same three strategies as the
+`rotate_owner` workflow action (`round_robin`/`random`/`load_balanced`),
+reusing that distribution logic rather than inventing a second scheme.
+`round_robin`'s position persists on the rule row itself (no workflow
+action involved here to hold it).
+
+**`conversationRoutingService.ts`**: `pickRoutedAssignee(db, tenantId)`
+returns a candidate id or `null` (no active rule, or an empty candidate
+pool - unlike `rotate_owner`'s required `fallbackUserId`, a conversation
+just stays unassigned, since that's already this app's normal starting
+state and needs no fallback to be sane). `load_balanced` counts each
+candidate's all-time assigned-conversation count, same "tenant-wide load,
+not just this batch" reasoning as `rotate_owner`'s own `load_balanced`.
+
+**Wired into `conversationsService.ts`** at both points a conversation
+can be born - `findOrCreateConversation` (chat widget, only on its
+`created`-not-`existing` branch - a resumed conversation is never
+re-routed) and `findOrCreateEmailConversation` (inbound email) - via a
+shared `applyRoutingRule` helper. The assignee gets the same
+`conversation_assigned` notification a manual assignment already sends
+(`notifyConversationAssigned`, extracted out of `updateConversation` so
+both call sites share it instead of duplicating the notification body).
+
+**UI**: `Conversations.tsx` gained a collapsible "Set up auto-assignment"
+panel (same pattern as the existing "Connect an inbox" panel) - a
+strategy picker, then either a team picker or a checklist of specific
+people. `PUT /conversation-routing-rule` upserts the tenant's one rule;
+`GET` reads it back.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

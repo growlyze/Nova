@@ -5,6 +5,7 @@ import { brand } from "@nova/config";
 import { sendEmail } from "../email/emailSender.js";
 import { createNotification } from "../notifications/notificationsService.js";
 import { getActiveChatflow, getChatflowNodeWithOptions, getChatflowOption } from "./chatflowsService.js";
+import { pickRoutedAssignee } from "./conversationRoutingService.js";
 
 export class VisitorTokenMismatchError extends Error {}
 export class ChatflowStateError extends Error {}
@@ -48,7 +49,48 @@ export async function findOrCreateConversation(
     },
   });
 
-  return startChatflowIfActive(db, params.tenantId, created);
+  const routed = await applyRoutingRule(db, params.tenantId, created);
+  return startChatflowIfActive(db, params.tenantId, routed);
+}
+
+/** Conversation inbox routing/assignment rules (added 2026-12-12, see
+ * docs/ARCHITECTURE.md -> "Conversations inbox routing/assignment rules") -
+ * called right after a BRAND-NEW conversation is created (never for one
+ * being resumed), same "only on creation" scope record_created-triggered
+ * workflows get. A no-op (returns `conversation` unchanged) when no active
+ * rule is configured or its pool is empty - see pickRoutedAssignee. */
+async function applyRoutingRule<T extends { id: string; subject: string | null }>(
+  db: TenantDb,
+  tenantId: string,
+  conversation: T,
+): Promise<T> {
+  const assigneeId = await pickRoutedAssignee(db, tenantId);
+  if (!assigneeId) return conversation;
+  const updated = await db.conversation.update({ where: { id: conversation.id }, data: { assignedToUserId: assigneeId } });
+  await notifyConversationAssigned(db, { tenantId, conversation, assignedToUserId: assigneeId });
+  return { ...conversation, ...updated };
+}
+
+/** Shared by applyRoutingRule (automatic) and updateConversation (manual) -
+ * mirrors recordsService.ts's notifyUserPropertyAssignments, but
+ * Conversation isn't a generic CrmRecord (assignedToUserId is a real
+ * column, not a FieldType.USER property), so this one notification type
+ * gets its own small helper instead of going through that generic one. */
+async function notifyConversationAssigned(
+  db: TenantDb,
+  params: { tenantId: string; conversation: { subject: string | null }; assignedToUserId: string },
+) {
+  await createNotification(db, {
+    tenantId: params.tenantId,
+    userId: params.assignedToUserId,
+    type: "conversation_assigned",
+    message: `You were assigned a conversation${params.conversation.subject ? `: "${params.conversation.subject}"` : ""}`,
+    // No per-conversation route exists (Conversations.tsx is a single
+    // list+thread view, not deep-linkable by id) - links to the inbox,
+    // same as every other notification type links to where the thing
+    // lives, not a sub-page that doesn't exist.
+    linkUrl: "/conversations",
+  }).catch(() => {});
 }
 
 /** Lands `conversation` on `node`, inserting its message as BOT. A node
@@ -318,27 +360,13 @@ export async function updateConversation(
     },
   });
 
-  // Notification center (added 2026-12-10): mirrors recordsService.ts's
-  // notifyUserPropertyAssignments, but Conversation isn't a generic
-  // CrmRecord - assignedToUserId is a real column, not a FieldType.USER
-  // property - so this one trigger point gets its own one-line hook
-  // instead of going through that generic helper.
+  // Notification center (added 2026-12-10) - see notifyConversationAssigned.
   if (
     params.assignedToUserId &&
     params.assignedToUserId !== existing.assignedToUserId &&
     params.assignedToUserId !== params.actorId
   ) {
-    await createNotification(db, {
-      tenantId: params.tenantId,
-      userId: params.assignedToUserId,
-      type: "conversation_assigned",
-      message: `You were assigned a conversation${existing.subject ? `: "${existing.subject}"` : ""}`,
-      // No per-conversation route exists (Conversations.tsx is a single
-      // list+thread view, not deep-linkable by id) - links to the inbox,
-      // same as every other notification type links to where the thing
-      // lives, not a sub-page that doesn't exist.
-      linkUrl: "/conversations",
-    }).catch(() => {});
+    await notifyConversationAssigned(db, { tenantId: params.tenantId, conversation: existing, assignedToUserId: params.assignedToUserId });
   }
 
   return updated;
@@ -401,7 +429,7 @@ async function findOrCreateEmailConversation(
   });
   if (existing) return existing;
 
-  return db.conversation.create({
+  const created = await db.conversation.create({
     data: {
       tenantId: params.tenantId,
       channel: "EMAIL",
@@ -411,6 +439,7 @@ async function findOrCreateEmailConversation(
       subject,
     },
   });
+  return applyRoutingRule(db, params.tenantId, created);
 }
 
 /** Entry point for the inbound email webhook (inboundEmailRoutes.ts). */

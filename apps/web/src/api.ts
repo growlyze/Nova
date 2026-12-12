@@ -616,6 +616,16 @@ export interface ConversationDto {
   lastMessage: ConversationMessageDto | null;
 }
 
+export type ConversationRoutingStrategy = "round_robin" | "random" | "load_balanced";
+
+export interface ConversationRoutingRuleDto {
+  id: string;
+  isActive: boolean;
+  teamId: string | null;
+  userIds: string[];
+  strategy: ConversationRoutingStrategy;
+}
+
 export interface ChatflowOptionDto {
   id: string;
   nodeId: string;
@@ -1321,6 +1331,13 @@ export const api = {
     request<ConversationMessageDto>(`/conversations/${conversationId}/messages`, { method: "POST", body: JSON.stringify({ body }) }),
   updateConversation: (conversationId: string, data: { status?: "OPEN" | "CLOSED"; assignedToUserId?: string | null }) =>
     request<ConversationDto>(`/conversations/${conversationId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  getConversationRoutingRule: () => request<ConversationRoutingRuleDto | null>("/conversation-routing-rule"),
+  setConversationRoutingRule: (data: {
+    isActive: boolean;
+    teamId?: string | null;
+    userIds?: string[];
+    strategy?: ConversationRoutingStrategy;
+  }) => request<ConversationRoutingRuleDto>("/conversation-routing-rule", { method: "PUT", body: JSON.stringify(data) }),
   listChatflows: () => request<ChatflowDto[]>("/chatflows"),
   createChatflow: (name: string) => request<ChatflowDto>("/chatflows", { method: "POST", body: JSON.stringify({ name }) }),
   renameChatflow: (chatflowId: string, name: string) =>

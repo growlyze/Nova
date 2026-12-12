@@ -1,6 +1,126 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type ConversationDto, type ConversationMessageDto, type UserDto } from "./api.js";
+import {
+  api,
+  type ConversationDto,
+  type ConversationMessageDto,
+  type ConversationRoutingStrategy,
+  type TeamDto,
+  type UserDto,
+} from "./api.js";
 import { useSession } from "./session.js";
+
+/**
+ * Conversations inbox routing/assignment rules (added 2026-12-12, see
+ * docs/ARCHITECTURE.md -> "Conversations inbox routing/assignment rules") -
+ * auto-assigns every brand-new conversation via the same round_robin/
+ * random/load_balanced strategies as the "Rotate record to owner" workflow
+ * action. One rule per tenant, so this is a settings panel (same
+ * collapsible-section convention as the inbound-email panel above it), not
+ * a list of rows to manage.
+ */
+function RoutingRulePanel() {
+  const [isActive, setIsActive] = useState(false);
+  const [teamId, setTeamId] = useState("");
+  const [userIds, setUserIds] = useState<string[]>([]);
+  const [strategy, setStrategy] = useState<ConversationRoutingStrategy>("round_robin");
+  const [teams, setTeams] = useState<TeamDto[]>([]);
+  const [users, setUsers] = useState<UserDto[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    api.listTeams().then(setTeams).catch(() => setTeams([]));
+    api.listUsers().then(setUsers).catch(() => setUsers([]));
+    api
+      .getConversationRoutingRule()
+      .then((rule) => {
+        if (!rule) return;
+        setIsActive(rule.isActive);
+        setTeamId(rule.teamId ?? "");
+        setUserIds(rule.userIds);
+        setStrategy(rule.strategy);
+      })
+      .catch(() => {});
+  }, []);
+
+  function toggleUser(userId: string, checked: boolean) {
+    setUserIds((prev) => (checked ? [...prev, userId] : prev.filter((id) => id !== userId)));
+  }
+
+  async function save() {
+    setSaving(true);
+    setSaved(false);
+    setError(null);
+    try {
+      await api.setConversationRoutingRule({
+        isActive,
+        teamId: teamId || null,
+        userIds: teamId ? [] : userIds,
+        strategy,
+      });
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save routing rule");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="settings-section">
+      <h3>Auto-assign new conversations</h3>
+      <p className="nova-hint">
+        When on, every brand-new conversation (chat or email) is assigned to someone automatically instead of
+        landing unassigned.
+      </p>
+      <label className="kv-row">
+        <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+        Turn on auto-assignment
+      </label>
+      {isActive && (
+        <>
+          <label>
+            Strategy
+            <select value={strategy} onChange={(e) => setStrategy(e.target.value as ConversationRoutingStrategy)}>
+              <option value="round_robin">Round robin</option>
+              <option value="random">Random</option>
+              <option value="load_balanced">Load balanced (fewest conversations so far)</option>
+            </select>
+          </label>
+          <label>
+            Team
+            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">Choose specific people instead...</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!teamId && (
+            <ul className="property-list">
+              {users.map((u) => (
+                <li key={u.id}>
+                  <label>
+                    <input type="checkbox" checked={userIds.includes(u.id)} onChange={(e) => toggleUser(u.id, e.target.checked)} />
+                    {u.name}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {error && <p className="error">{error}</p>}
+      {saved && <p className="nova-hint">Saved.</p>}
+      <button type="button" disabled={saving} onClick={save}>
+        {saving ? "Saving..." : "Save routing rule"}
+      </button>
+    </div>
+  );
+}
 
 function ThreadView({ conversation, onChanged }: { conversation: ConversationDto; onChanged: () => void }) {
   const [messages, setMessages] = useState<ConversationMessageDto[]>([]);
@@ -118,6 +238,7 @@ export function Conversations() {
   const [error, setError] = useState<string | null>(null);
   const [emailAddress, setEmailAddress] = useState<string | null>(null);
   const [emailPanelOpen, setEmailPanelOpen] = useState(false);
+  const [routingPanelOpen, setRoutingPanelOpen] = useState(false);
 
   function toggleEmailPanel() {
     setEmailPanelOpen((open) => !open);
@@ -189,6 +310,11 @@ export function Conversations() {
           )}
         </div>
       )}
+
+      <button type="button" className="link-button" onClick={() => setRoutingPanelOpen((open) => !open)}>
+        {routingPanelOpen ? "Hide" : "Set up"} auto-assignment for new conversations
+      </button>
+      {routingPanelOpen && <RoutingRulePanel />}
 
       {error && <p className="error">{error}</p>}
       <div className="conversations-layout">

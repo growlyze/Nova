@@ -746,6 +746,15 @@ part of that explicit list.
   integration tests covering offset timing and same-day dedup. See
   `docs/ARCHITECTURE.md` -> "Workflow date-based/recurring triggers" and
   `docs/CHANGELOG.md` 2026-12-12.
+- **Conversations inbox routing/assignment rules** (2026-12-12) - third
+  item from the third audit. New `ConversationRoutingRule` (small
+  migration, one row per tenant) - auto-assigns every brand-new
+  conversation via the same round_robin/random/load_balanced strategies
+  as `rotate_owner`. New "Set up auto-assignment" panel. New integration
+  tests covering round-robin order, load balancing, no-rule no-op,
+  resume-not-reroute, and empty-pool rejection. See
+  `docs/ARCHITECTURE.md` -> "Conversations inbox routing/assignment
+  rules" and `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -970,11 +979,10 @@ part of that explicit list.
 27. ~~Workflow date-based/recurring triggers~~ - **done 2026-12-12**.
     Second item from the third audit. See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Workflow date-based/recurring triggers".
-28. **Conversations inbox routing/assignment rules** - auto-route a new
-    inbound conversation to a team via round-robin/load-balanced
-    distribution, reusing `rotate_owner`'s distribution logic (today,
-    `assignedToUserId` is only ever set manually). Third item from the
-    third audit.
+28. ~~Conversations inbox routing/assignment rules~~ - **done
+    2026-12-12**. Third item from the third audit. See the shipped-items
+    log above and `docs/ARCHITECTURE.md` -> "Conversations inbox
+    routing/assignment rules".
 29. **@mentions in notes** - parse `@Name` in a logged `Note`'s body,
     resolve to a tenant `User`, and fire through the existing
     best-effort notification path - a known follow-up flagged but not

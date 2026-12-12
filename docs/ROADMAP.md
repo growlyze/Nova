@@ -737,6 +737,15 @@ part of that explicit list.
   covering bulk update, delete, add-to-list, and one-bad-id
   partial-success. See `docs/ARCHITECTURE.md` -> "Bulk actions on
   list/table views" and `docs/CHANGELOG.md` 2026-12-12.
+- **Workflow date-based/recurring triggers** (2026-12-12) - second item
+  from the third audit. New `date_reached` trigger
+  (`{propertyName, offsetDays}`, no new model) plus a new hourly
+  `dateTriggerProcessor.ts` poller - the first workflow trigger with no
+  mutation to fire synchronously from. Dedupes to one run per
+  record/workflow/day. New trigger-picker UI and summary rendering. New
+  integration tests covering offset timing and same-day dedup. See
+  `docs/ARCHITECTURE.md` -> "Workflow date-based/recurring triggers" and
+  `docs/CHANGELOG.md` 2026-12-12.
 
 ## Next (in rough priority order)
 
@@ -958,14 +967,9 @@ part of that explicit list.
 26. ~~Bulk actions on list/table views~~ - **done 2026-12-12**. First item
     from a third fresh HubSpot-gap audit. See the shipped-items log above
     and `docs/ARCHITECTURE.md` -> "Bulk actions on list/table views".
-27. **Workflow date-based/recurring triggers** - "X days before/after a
-    date property" (renewal/anniversary/follow-up reminders), the only
-    workflow trigger family HubSpot has that Nova's `workflowEngine.ts`
-    still lacks (today: only `record_created`/`property_changed` plus
-    list-membership and Events-tab triggers). Needs a new daily poller,
-    same `FOR UPDATE SKIP LOCKED` pattern as `slaService.ts`/
-    `workflowDelayProcessor.ts`, scanning for a configured date property
-    crossing an offset threshold. Second item from the third audit.
+27. ~~Workflow date-based/recurring triggers~~ - **done 2026-12-12**.
+    Second item from the third audit. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Workflow date-based/recurring triggers".
 28. **Conversations inbox routing/assignment rules** - auto-route a new
     inbound conversation to a team via round-robin/load-balanced
     distribution, reusing `rotate_owner`'s distribution logic (today,

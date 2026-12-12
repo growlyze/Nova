@@ -12,6 +12,7 @@ const TRIGGER_EVENTS = [
   "email_clicked",
   "call_logged",
   "sms_received",
+  "date_reached",
 ] as const;
 type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
 
@@ -24,6 +25,7 @@ const TRIGGER_EVENT_LABELS: Record<TriggerEvent, string> = {
   email_clicked: "Email link is clicked",
   call_logged: "Call is logged",
   sms_received: "SMS is received",
+  date_reached: "A date property is reached",
 };
 
 const TRIGGER_EVENT_META: Record<TriggerEvent, { icon: string; description: string }> = {
@@ -41,6 +43,10 @@ const TRIGGER_EVENT_META: Record<TriggerEvent, { icon: string; description: stri
   email_clicked: { icon: "\u{1F5B1}\u{FE0F}", description: "Fires the first time this record clicks a link in an email sent to them." },
   call_logged: { icon: "\u{1F4DE}", description: "Fires when a call - real or manually logged - is recorded for this record." },
   sms_received: { icon: "\u{1F4AC}", description: "Fires when this record texts your connected number." },
+  date_reached: {
+    icon: "\u{1F4C5}",
+    description: "Fires a number of days before, on, or after a date property - renewal reminders, anniversaries, follow-ups.",
+  },
 };
 
 /**
@@ -64,6 +70,8 @@ export function NewWorkflow() {
   const [lists, setLists] = useState<ListDto[]>([]);
   const [listId, setListId] = useState("");
   const [direction, setDirection] = useState<"entered" | "exited">("entered");
+  const [dateOffsetAmount, setDateOffsetAmount] = useState("0");
+  const [dateOffsetDirection, setDateOffsetDirection] = useState<"before" | "on" | "after">("on");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -85,7 +93,13 @@ export function NewWorkflow() {
           ? { propertyName }
           : triggerEvent === "list_membership_changed" && listId
             ? { listId, direction }
-            : undefined;
+            : triggerEvent === "date_reached" && propertyName
+              ? {
+                  propertyName,
+                  offsetDays:
+                    dateOffsetDirection === "on" ? 0 : (dateOffsetDirection === "before" ? -1 : 1) * (Number(dateOffsetAmount) || 0),
+                }
+              : undefined;
       const created = await api.createWorkflow({
         name: name.trim(),
         triggerObjectType: objectType,
@@ -202,6 +216,38 @@ export function NewWorkflow() {
                   ))}
                 </select>
               )}
+
+              {triggerEvent === "date_reached" && objectTypeDef && (
+                <>
+                  <select value={propertyName} onChange={(e) => setPropertyName(e.target.value)}>
+                    <option value="">Choose a date property...</option>
+                    {objectTypeDef.properties
+                      .filter((p) => p.fieldType === "DATE" || p.fieldType === "DATETIME")
+                      .map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.label}
+                        </option>
+                      ))}
+                  </select>
+                  {propertyName && (
+                    <span className="kv-row">
+                      {dateOffsetDirection !== "on" && (
+                        <input
+                          type="number"
+                          min={0}
+                          value={dateOffsetAmount}
+                          onChange={(e) => setDateOffsetAmount(e.target.value)}
+                        />
+                      )}
+                      <select value={dateOffsetDirection} onChange={(e) => setDateOffsetDirection(e.target.value as typeof dateOffsetDirection)}>
+                        <option value="before">day(s) before</option>
+                        <option value="on">on the day of</option>
+                        <option value="after">day(s) after</option>
+                      </select>
+                    </span>
+                  )}
+                </>
+              )}
             </>
           )}
 
@@ -209,7 +255,11 @@ export function NewWorkflow() {
             <button type="button" onClick={() => setStep(1)}>
               Back
             </button>
-            <button type="button" disabled={!triggerEvent || !objectType} onClick={() => setStep(3)}>
+            <button
+              type="button"
+              disabled={!triggerEvent || !objectType || (triggerEvent === "date_reached" && !propertyName)}
+              onClick={() => setStep(3)}
+            >
               Next
             </button>
             <button type="button" onClick={() => navigate("/automation/workflows")}>
@@ -228,6 +278,15 @@ export function NewWorkflow() {
               <>
                 New workflow &quot;{name}&quot; - triggers when a record {direction} the list &quot;
                 {selectedList?.name ?? listId}&quot;. You&apos;ll add its steps next.
+              </>
+            ) : triggerEvent === "date_reached" ? (
+              <>
+                New workflow &quot;{name}&quot; - triggers{" "}
+                {dateOffsetDirection === "on"
+                  ? "on the day of"
+                  : `${Number(dateOffsetAmount) || 0} day(s) ${dateOffsetDirection}`}{" "}
+                &quot;{objectTypeDef?.properties.find((p) => p.name === propertyName)?.label ?? propertyName}&quot; on a{" "}
+                {objectTypeDef?.label ?? objectType}. You&apos;ll add its steps next.
               </>
             ) : (
               <>

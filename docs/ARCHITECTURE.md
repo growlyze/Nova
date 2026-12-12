@@ -5123,6 +5123,53 @@ current object type, for enrollment). Selection resets whenever the
 object type or active view changes, since the two "same rows" conditions
 no longer hold.
 
+## Workflow date-based/recurring triggers (added 2026-12-12)
+
+HubSpot's workflow trigger picker includes "a date property is X days
+before/on/after" - heavily used for renewal/anniversary/follow-up
+reminders. Every other trigger in `workflowEngine.ts`
+(`record_created`/`property_changed`/`list_membership_changed`/the
+Events-tab triggers) fires synchronously from a mutation; this is the
+first trigger with no mutation to hang off of at all, so it needed its
+own background poller rather than a new `evaluateTriggers` call site.
+
+**`triggerConfig`**: `{propertyName, offsetDays}` - `offsetDays` is
+negative for "before," positive for "after," `0` for "on the day."
+`propertyName` must name a `DATE`/`DATETIME` property on the workflow's
+`triggerObjectType`. No new Prisma model - `WorkflowDefinition.triggerEvent`
+is a plain `String`, so `"date_reached"` is just a new value alongside
+the existing ones in `TriggerEvent` (`workflowEngine.ts`).
+
+**`dateTriggerProcessor.ts`**: an hourly poller (`apps/api/src/index.ts`,
+`DATE_TRIGGER_POLL_INTERVAL_MS`) - hourly rather than minute-granularity
+like the other pollers, since a date trigger only cares about calendar
+days, not exact times. For every active `date_reached` workflow, scans
+every record of its `triggerObjectType`, computes `targetDate +
+offsetDays` from the configured property, and fires any record where
+that equals today (UTC day boundary). Calls `executeActionsFrom`/
+`recordWorkflowRun` directly (same as `workflowDelayProcessor.ts`'s
+resumer) rather than going through `evaluateTriggers`' own workflow
+lookup, since that would re-scan every matching workflow on every
+iteration of a loop that's already iterating one workflow at a time.
+
+**Dedup**: a day-granularity match stays true for the whole day, so an
+hourly poller would otherwise re-fire up to 24 times for the same
+anniversary. `allowReenrollment: false` keeps the existing "only once,
+ever" check (`workflowRun` exists for this `workflowId`/`recordId` at
+all); the new case is `allowReenrollment: true` (the default), which
+instead checks for a `workflowRun` with `startedAt` on or after today's
+UTC midnight - exactly one run per record per workflow per day, while
+still firing again on a later year's recurrence once "today" has moved
+on.
+
+**UI**: `NewWorkflow.tsx`'s trigger-type picker gained "A date property
+is reached," with its own step-2 inputs (date-property `<select>`
+filtered to `DATE`/`DATETIME` fields, plus a day-count input + before/
+on/after `<select>`) in place of the generic property picker.
+`WorkflowBuilder.tsx`'s trigger-node summary renders the same
+`{propertyName, offsetDays}` config back as "N day(s) before/after/on
+the day of `<property>`."
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

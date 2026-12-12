@@ -5,6 +5,7 @@ import { processPendingWebhookDeliveries } from "./modules/webhooks/webhookDeliv
 import { processSlaRules } from "./modules/sla/slaService.js";
 import { processAllDueSocialPosts } from "./modules/social/socialPostsService.js";
 import { processAllDueWorkflowDelays } from "./modules/workflows/workflowDelayProcessor.js";
+import { processAllDueDateTriggers } from "./modules/workflows/dateTriggerProcessor.js";
 import { processAllDueEmailBlastTests } from "./modules/emailBlasts/emailBlastTestProcessor.js";
 import { processAllDueScheduledBlogPosts } from "./modules/blog/blogScheduleProcessor.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
@@ -80,3 +81,13 @@ const BLOG_SCHEDULE_POLL_INTERVAL_MS = 60_000;
 setInterval(() => {
   processAllDueScheduledBlogPosts().catch((err) => app.log.error({ err }, "scheduled blog post publishing failed"));
 }, BLOG_SCHEDULE_POLL_INTERVAL_MS);
+
+// Hourly, not minute-granularity like the pollers above - a "date_reached"
+// workflow trigger only cares about calendar days, so there's no "due at
+// this exact minute" state to miss; hourly is just a safety margin against
+// a tick landing exactly on a UTC day boundary. See docs/ARCHITECTURE.md ->
+// "Workflow date-based/recurring triggers".
+const DATE_TRIGGER_POLL_INTERVAL_MS = 3_600_000;
+setInterval(() => {
+  processAllDueDateTriggers().catch((err) => app.log.error({ err }, "date-based workflow trigger processing failed"));
+}, DATE_TRIGGER_POLL_INTERVAL_MS);

@@ -28,6 +28,7 @@ const TriggerEventEnum = z.enum([
   "email_clicked",
   "call_logged",
   "sms_received",
+  "date_reached",
 ]);
 
 const CreateWorkflowBody = z.object({

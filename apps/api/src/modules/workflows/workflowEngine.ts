@@ -29,7 +29,8 @@ export type TriggerEvent =
   | "email_opened"
   | "email_clicked"
   | "call_logged"
-  | "sms_received";
+  | "sms_received"
+  | "date_reached";
 
 /** Bridges this engine's internal trigger names to the public webhook event
  * names a tenant subscribes to - kept distinct so the public API surface

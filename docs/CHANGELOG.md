@@ -2,6 +2,21 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-12 - Workflow date-based/recurring triggers
+
+Second item from the third HubSpot-gap audit. New `date_reached` workflow
+trigger - "N days before/on/after a date property" - config
+`{propertyName, offsetDays}`, no new model (triggerEvent is a plain
+String column). New hourly background poller
+(`dateTriggerProcessor.ts`) since this is the first trigger with no
+mutation to fire synchronously from; it dedupes to exactly one run per
+record/workflow/day so an hourly tick doesn't re-fire all day on the
+matching date, while still firing again on a later year's recurrence.
+New trigger-picker UI in `NewWorkflow.tsx` (date-property + day-count +
+before/on/after) and summary rendering in `WorkflowBuilder.tsx`. New
+integration tests covering the before/on-the-day offsets and same-day
+poller-tick dedup.
+
 ## 2026-12-12 - Bulk actions on list/table views
 
 First item from the third HubSpot-gap audit. New `POST

@@ -100,7 +100,18 @@ const TRIGGER_EVENT_LABELS: Record<string, string> = {
   email_clicked: "an email link is clicked",
   call_logged: "a call is logged",
   sms_received: "an SMS is received",
+  date_reached: "a date property is reached",
 };
+
+/** "day(s) before/on/after <property>", from a date_reached trigger's
+ * {propertyName, offsetDays} config - shared by the trigger-node summary
+ * below. */
+function describeDateTrigger(config: Record<string, unknown>): string {
+  const offsetDays = Number(config.offsetDays) || 0;
+  const property = String(config.propertyName ?? "");
+  if (offsetDays === 0) return `on the day of "${property}"`;
+  return `${Math.abs(offsetDays)} day(s) ${offsetDays < 0 ? "before" : "after"} "${property}"`;
+}
 
 function describeConfig(actionType: string, config: Record<string, unknown>): string {
   switch (actionType) {
@@ -307,6 +318,10 @@ export function WorkflowBuilder() {
                   When a record {String(workflow.triggerConfig.direction ?? "entered")} the list &quot;
                   {lists.find((l) => l.id === workflow.triggerConfig.listId)?.name ?? String(workflow.triggerConfig.listId ?? "")}
                   &quot;
+                </>
+              ) : workflow.triggerEvent === "date_reached" ? (
+                <>
+                  {describeDateTrigger(workflow.triggerConfig)} on a {triggerType?.label ?? workflow.triggerObjectType}
                 </>
               ) : (
                 <>

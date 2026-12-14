@@ -3,6 +3,7 @@ import { prisma } from "@nova/db";
 import { brand } from "@nova/config";
 import { findOrCreateContactByEmail } from "../records/contactLookup.js";
 import { updateRecord } from "../records/recordsService.js";
+import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 
 /**
  * Real cross-session visitor tracking on a tenant's OWN external website -
@@ -174,24 +175,23 @@ export interface TimelineEntry {
   createdAt: Date;
   summary: string;
   details?: Record<string, unknown>;
+  /** Parent-record timeline roll-up (added 2026-12-14, see
+   * docs/ARCHITECTURE.md -> "Parent-record timeline roll-up") - unset for
+   * an entry that belongs to the record actually being viewed; set to an
+   * associated Contact's own id/display name when this entry was rolled
+   * up from one of a Company's associated Contacts instead. */
+  sourceRecordId?: string;
+  sourceLabel?: string;
 }
 
 /**
- * One merged, chronological activity feed for a single record - the piece
- * that was missing entirely before this (see the audit note in
- * docs/CHANGELOG.md): CallActivity and EmailSendLog already had a recordId
- * link, but nothing rendered them anywhere. Pulls from every source that
- * can reliably name a record: website tracking events (via
- * TrackingVisitor.recordId, once identified), sent emails (open/click
- * state included), calls, and the general audit trail (covers record
- * creation/updates, including ones made via a lead form or workflow). Also
- * includes manually logged engagements (added 2026-12-05, see
- * engagementsService.ts) - Notes directly, and quick-logged tasks/meetings
- * via their own "engagement.logged" audit entries. Live-computed, never
- * cached or paginated beyond `take` - same philosophy as every other report
- * in this app (see pagesService.ts's getPageAnalytics).
+ * The single-record half of getRecordTimeline below - every source that
+ * can reliably name ONE record, with no notion of rolling up any other
+ * record's activity. Factored out so the Company roll-up (see
+ * getRecordTimeline) can call this once per associated Contact without
+ * duplicating the whole 8-source fan-out.
  */
-export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId: string, take = 100): Promise<TimelineEntry[]> {
+async function getOwnTimelineEntries(db: TenantDb, tenantId: string, recordId: string, take: number): Promise<TimelineEntry[]> {
   const [trackingEvents, emails, calls, smsMessages, auditEntries, documentViews, videoViews, notes] = await Promise.all([
     db.trackingEvent.findMany({
       where: { tenantId, visitor: { recordId } },
@@ -300,6 +300,85 @@ export async function getRecordTimeline(db: TenantDb, tenantId: string, recordId
 
   entries.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return entries.slice(0, take);
+}
+
+// A Company with many associated Contacts shouldn't fan out into hundreds
+// of per-contact timeline queries - same cost concern getLastActivityTimestamps'
+// own doc comment raises about this 8-source fan-out being too expensive to
+// call once per record for more than a handful of records.
+const ROLLUP_CONTACT_CAP = 20;
+
+/** Every Contact associated with a Company, any association label - same
+ * "no fixed company-contact label, pull everything regardless" reality
+ * targetAccountsService.ts's own getAssociatedRecordsByType already
+ * established for the buying-committee feature; this is the same shape,
+ * just without that feature's visibility filter (a Company's own timeline
+ * view has no per-contact visibility gate today). */
+async function getAssociatedContactIds(db: TenantDb, tenantId: string, companyRecordId: string): Promise<{ id: string; primaryLabel: string | null }[]> {
+  const contactType = await getObjectTypeByName(db, tenantId, "contact");
+  const associations = await db.association.findMany({
+    where: { tenantId, OR: [{ fromRecordId: companyRecordId }, { toRecordId: companyRecordId }] },
+  });
+  const otherIds = associations.map((a) => (a.fromRecordId === companyRecordId ? a.toRecordId : a.fromRecordId));
+  return db.crmRecord.findMany({
+    where: { tenantId, id: { in: otherIds }, objectTypeId: contactType.id },
+    select: { id: true, primaryLabel: true },
+    take: ROLLUP_CONTACT_CAP,
+  });
+}
+
+/**
+ * One merged, chronological activity feed for a single record - the piece
+ * that was missing entirely before this (see the audit note in
+ * docs/CHANGELOG.md): CallActivity and EmailSendLog already had a recordId
+ * link, but nothing rendered them anywhere. Pulls from every source that
+ * can reliably name a record: website tracking events (via
+ * TrackingVisitor.recordId, once identified), sent emails (open/click
+ * state included), calls, and the general audit trail (covers record
+ * creation/updates, including ones made via a lead form or workflow). Also
+ * includes manually logged engagements (added 2026-12-05, see
+ * engagementsService.ts) - Notes directly, and quick-logged tasks/meetings
+ * via their own "engagement.logged" audit entries. Live-computed, never
+ * cached or paginated beyond `take` - same philosophy as every other report
+ * in this app (see pagesService.ts's getPageAnalytics).
+ *
+ * Parent-record timeline roll-up (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Parent-record timeline roll-up") - fifth and
+ * final item from the sixth HubSpot-gap audit. `objectTypeName` is only
+ * used to detect a Company (matching HubSpot's own real behavior, which
+ * rolls this up for Company and nothing else - a Deal's timeline still
+ * only shows the Deal's own activity); every other object type behaves
+ * exactly as before this feature. When rolling up, each associated
+ * Contact's own entries (capped at ROLLUP_CONTACT_CAP contacts) are
+ * tagged with `sourceRecordId`/`sourceLabel` so the UI can show which
+ * contact an entry came from, merged with the Company's own entries, and
+ * re-sorted/re-capped at `take` across the combined set.
+ */
+export async function getRecordTimeline(
+  db: TenantDb,
+  tenantId: string,
+  recordId: string,
+  take = 100,
+  objectTypeName?: string,
+): Promise<TimelineEntry[]> {
+  const ownEntries = await getOwnTimelineEntries(db, tenantId, recordId, take);
+  if (objectTypeName !== "company") return ownEntries;
+
+  const contacts = await getAssociatedContactIds(db, tenantId, recordId);
+  if (contacts.length === 0) return ownEntries;
+
+  const rolledUp = (
+    await Promise.all(
+      contacts.map(async (contact) => {
+        const entries = await getOwnTimelineEntries(db, tenantId, contact.id, take);
+        return entries.map((e): TimelineEntry => ({ ...e, sourceRecordId: contact.id, sourceLabel: contact.primaryLabel ?? "Contact" }));
+      }),
+    )
+  ).flat();
+
+  const merged = [...ownEntries, ...rolledUp];
+  merged.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return merged.slice(0, take);
 }
 
 /**

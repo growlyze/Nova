@@ -1473,6 +1473,13 @@ button.side-nav-icon-button.active {
   color: var(--color-text-faint);
 }
 
+/* Parent-record timeline roll-up (added 2026-12-14) - the associated
+   Contact's name prefixed on a rolled-up entry in a Company's timeline. */
+.record-timeline-source {
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
 /* Manual engagement logging (added 2026-12-05) - the Note/Call/Task/Meeting
    button row and its inline forms, rendered directly above RecordTimeline. */
 .engagement-composer {

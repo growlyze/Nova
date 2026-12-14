@@ -223,6 +223,10 @@ export interface TimelineEntryDto {
   createdAt: string;
   summary: string;
   details?: Record<string, unknown>;
+  // Parent-record timeline roll-up (added 2026-12-14) - set only when this
+  // entry was rolled up from one of a Company's associated Contacts.
+  sourceRecordId?: string;
+  sourceLabel?: string;
 }
 
 export const CALL_OUTCOMES = ["connected", "left_voicemail", "left_live_message", "no_answer", "busy", "wrong_number"] as const;

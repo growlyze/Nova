@@ -101,7 +101,13 @@ export function RecordTimeline({ objectType, recordId, refreshKey }: { objectTyp
                 {KIND_ICON[e.kind]}
               </span>
               <span className="record-timeline-body">
-                <span className="record-timeline-summary">{e.summary}</span>
+                <span className="record-timeline-summary">
+                  {/* Parent-record timeline roll-up (added 2026-12-14) - only set on a
+                      Company's timeline, for an entry rolled up from one of its
+                      associated Contacts, so it's clear whose activity this is. */}
+                  {e.sourceLabel && <span className="record-timeline-source">{e.sourceLabel}: </span>}
+                  {e.summary}
+                </span>
                 <span className="record-timeline-time">{new Date(e.createdAt).toLocaleString()}</span>
               </span>
             </li>

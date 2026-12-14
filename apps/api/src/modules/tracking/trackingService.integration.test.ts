@@ -5,6 +5,7 @@ import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { getRecord } from "../records/recordsService.js";
 import { createRecord } from "../records/recordsService.js";
+import { createAssociation } from "../associations/associationsService.js";
 import { getLastActivityTimestamps, getRecordTimeline, identifyVisitor, recordTrackingEvent } from "./trackingService.js";
 
 const dbAvailable = await isDbAvailable();
@@ -83,6 +84,109 @@ describe.skipIf(!dbAvailable)("website visitor tracking", () => {
       const identifiedSecond = await identifyVisitor(db, { tenantId, visitorToken: secondToken, email: "shared@example.com" });
 
       expect(identifiedSecond.recordId).toBe(identifiedFirst.recordId);
+    });
+  });
+});
+
+describe.skipIf(!dbAvailable)("parent-record timeline roll-up (added 2026-12-14, see docs/ARCHITECTURE.md -> \"Parent-record timeline roll-up\")", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("rolls up an associated Contact's activity onto a Company's timeline, tagged with its source", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const companyType = await getObjectTypeByName(db, tenantId, "company");
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+
+      const company = await createRecord(db, {
+        tenantId,
+        objectTypeId: companyType.id,
+        properties: { name: "Acme Inc" },
+        actorType: "USER",
+        actorId: "u1",
+      });
+      const contact = await createRecord(db, {
+        tenantId,
+        objectTypeId: contactType.id,
+        properties: { first_name: "Jane", email: "jane@example.com" },
+        actorType: "USER",
+        actorId: "u1",
+      });
+      await createAssociation(db, {
+        tenantId,
+        fromRecordId: contact.id,
+        toRecordId: company.id,
+        fromObjectType: "contact",
+        toObjectType: "company",
+        label: "employer",
+        actorType: "USER",
+        actorId: "u1",
+      });
+      await db.note.create({ data: { tenantId, recordId: contact.id, body: "Called Jane", authorType: "USER", authorId: "u1" } });
+
+      const companyTimeline = await getRecordTimeline(db, tenantId, company.id, undefined, "company");
+      const noteEntry = companyTimeline.find((e) => e.kind === "note");
+      expect(noteEntry).toBeTruthy();
+      expect(noteEntry!.sourceRecordId).toBe(contact.id);
+      // createRecord() called directly (bypassing the route layer that
+      // normally computes a contact's primaryLabel) leaves it null here -
+      // confirms the "Contact" fallback label this feature falls back to.
+      expect(noteEntry!.sourceLabel).toBe("Contact");
+
+      // The Company's own "record.create" audit entry is still present,
+      // unrolled (no sourceRecordId) - the roll-up adds to the Company's
+      // own feed, it doesn't replace it. (The contact has its own audit
+      // entries too, so filter specifically for an unrolled one.)
+      const ownEntry = companyTimeline.find((e) => e.kind === "audit" && e.sourceRecordId === undefined);
+      expect(ownEntry).toBeTruthy();
+    });
+  });
+
+  it("does not roll up anything for a non-Company object type", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const dealType = await getObjectTypeByName(db, tenantId, "deal");
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+
+      const deal = await createRecord(db, { tenantId, objectTypeId: dealType.id, properties: { name: "Big deal" }, actorType: "USER", actorId: "u1" });
+      const contact = await createRecord(db, {
+        tenantId,
+        objectTypeId: contactType.id,
+        properties: { first_name: "Jane", email: "jane@example.com" },
+        actorType: "USER",
+        actorId: "u1",
+      });
+      await createAssociation(db, {
+        tenantId,
+        fromRecordId: contact.id,
+        toRecordId: deal.id,
+        fromObjectType: "contact",
+        toObjectType: "deal",
+        label: "contact_of",
+        actorType: "USER",
+        actorId: "u1",
+      });
+      await db.note.create({ data: { tenantId, recordId: contact.id, body: "Called Jane", authorType: "USER", authorId: "u1" } });
+
+      const dealTimeline = await getRecordTimeline(db, tenantId, deal.id, undefined, "deal");
+      expect(dealTimeline.some((e) => e.sourceRecordId === contact.id)).toBe(false);
+    });
+  });
+
+  it("a Company with no associated contacts behaves exactly as before this feature", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const companyType = await getObjectTypeByName(db, tenantId, "company");
+      const company = await createRecord(db, { tenantId, objectTypeId: companyType.id, properties: { name: "Solo Inc" }, actorType: "USER", actorId: "u1" });
+
+      const timeline = await getRecordTimeline(db, tenantId, company.id, undefined, "company");
+      expect(timeline.every((e) => e.sourceRecordId === undefined)).toBe(true);
     });
   });
 });

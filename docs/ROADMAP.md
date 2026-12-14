@@ -917,6 +917,15 @@ part of that explicit list.
   empty. `WorkflowBuilder.tsx` gained a "Route by territory" mode. See
   `docs/ARCHITECTURE.md` -> "Territory-based record routing" and
   `docs/CHANGELOG.md` 2026-12-14.
+- **Parent-record timeline roll-up** (2026-12-14) - fifth and final item
+  from the sixth HubSpot-gap audit. A Company's timeline now rolls up
+  the activity of up to 20 associated Contacts, matching HubSpot's real
+  Company-specific behavior (no general parent/child mechanic was
+  introduced). `getRecordTimeline` gained an optional `objectTypeName`
+  param; `TimelineEntry`/`TimelineEntryDto` gained `sourceRecordId`/
+  `sourceLabel`, set only on a rolled-up entry. See
+  `docs/ARCHITECTURE.md` -> "Parent-record timeline roll-up" and
+  `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1214,3 +1223,7 @@ part of that explicit list.
 43. ~~Territory-based record routing~~ - **done 2026-12-14**. Fourth item
     from the sixth HubSpot-gap audit. See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Territory-based record routing".
+44. ~~Parent-record timeline roll-up~~ - **done 2026-12-14**. Fifth and
+    final item from the sixth HubSpot-gap audit. See the shipped-items
+    log above and `docs/ARCHITECTURE.md` -> "Parent-record timeline
+    roll-up".

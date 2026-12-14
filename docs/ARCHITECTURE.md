@@ -5135,6 +5135,55 @@ a "catch-all" checkbox in place of branch's "default path" one) with
 distribution strategy and fallback owner stay as one shared control
 below the rule list, not per-rule.
 
+## Parent-record timeline roll-up (added 2026-12-14)
+
+Fifth and final item from the sixth HubSpot-gap audit - HubSpot's real
+Company record shows a merged activity timeline: the Company's own
+events plus the activity of every Contact associated with it, so a rep
+viewing a Company doesn't have to click into each Contact separately.
+This is specific to Company in HubSpot - there's no general "parent/child
+object type" concept, and Nova's schema has none either - so it's
+implemented as a minimal, hardcoded `objectTypeName === "company"`
+special case rather than inventing a new generic parent/child mechanic
+nothing else needs.
+
+- `trackingService.ts`'s original `getRecordTimeline` body (the 8-source
+  fan-out: TrackingEvent, EmailSendLog, CallActivity, SmsMessage,
+  AuditLog, DocumentView, VideoView, Note) was factored unchanged into a
+  private `getOwnTimelineEntries(db, tenantId, recordId, take)`.
+- The new public `getRecordTimeline(db, tenantId, recordId, take = 100,
+  objectTypeName?)` always computes the record's own entries via
+  `getOwnTimelineEntries`. When `objectTypeName !== "company"` (every
+  object type except Company - unchanged behavior, including every
+  existing caller that doesn't pass `objectTypeName` at all), it returns
+  those entries exactly as before.
+- For a Company, it additionally looks up associated Contacts via a new
+  private `getAssociatedContactIds` - the same "walk `Association` rows
+  from either side, filter `CrmRecord` by the other object type's id"
+  query shape already used by `targetAccountsService.ts`'s
+  `getAssociatedRecordsByType` for the ABM "buying committee" feature,
+  capped at `ROLLUP_CONTACT_CAP = 20` contacts. The 8-source fan-out is
+  the same cost `getLastActivityTimestamps`'s own doc comment already
+  flags as "too expensive to call once per record for more than a
+  handful" - the cap keeps a Company with a large contact base bounded.
+  Each capped contact's own `getOwnTimelineEntries` result is merged in,
+  re-sorted newest-first, and re-sliced to `take`.
+- `TimelineEntry` (and the web's `TimelineEntryDto`) gained two optional
+  fields: `sourceRecordId`/`sourceLabel`, set only on an entry rolled up
+  from an associated Contact (unset for the Company's own entries, and
+  unset for every other object type, which never roll up anything).
+- Route (`trackingRoutes.ts`'s `GET /records/:objectTypeName/:id/
+  timeline`) now threads the already-captured `objectTypeName` path param
+  through to `getRecordTimeline` instead of discarding it.
+- Web (`RecordTimeline.tsx`): each entry's summary is prefixed with
+  `{sourceLabel}: ` when `sourceLabel` is present, styled via a new
+  `.record-timeline-source` CSS rule, so it's visually clear which
+  Contact an entry on a Company's timeline actually belongs to.
+- No visibility/permission filter was added for the rolled-up Contacts -
+  the existing single-record timeline view has no per-contact visibility
+  gate today, so none was introduced here either (scope decision, not an
+  oversight).
+
 ## Bulk actions on list/table views (added 2026-12-12)
 
 HubSpot's object list view lets you checkbox-select multiple records and

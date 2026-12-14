@@ -16,11 +16,15 @@ export async function trackingRoutes(app: FastifyInstance) {
   });
 
   // Same nesting/auth shape as associationsRoutes.ts's
-  // GET /records/:objectTypeName/:id/associations.
+  // GET /records/:objectTypeName/:id/associations. objectTypeName is
+  // threaded through (added 2026-12-14, see docs/ARCHITECTURE.md ->
+  // "Parent-record timeline roll-up") so getRecordTimeline can roll up
+  // associated Contacts' activity specifically when viewing a Company -
+  // every other object type's behavior is unchanged.
   app.get("/records/:objectTypeName/:id/timeline", async (req) => {
     const session = requireSession(req);
-    const { id } = req.params as { id: string };
-    return withTenant(session.tenantId, (db) => getRecordTimeline(db, session.tenantId, id));
+    const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
+    return withTenant(session.tenantId, (db) => getRecordTimeline(db, session.tenantId, id, undefined, objectTypeName));
   });
 
   // Bulk version of the above (added 2026-12-07, see docs/ARCHITECTURE.md ->

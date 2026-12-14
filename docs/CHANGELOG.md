@@ -2,6 +2,23 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Parent-record timeline roll-up
+
+Fifth and final item from the sixth HubSpot-gap audit. A Company's
+timeline now rolls up the activity of every associated Contact
+(capped at 20), matching HubSpot's real Company-specific behavior - no
+general parent/child mechanic was introduced. `trackingService.ts`'s
+`getRecordTimeline` gained an optional `objectTypeName` param; its
+original body was factored into a private `getOwnTimelineEntries`, with
+a new `getAssociatedContactIds` helper (same query shape as
+`targetAccountsService.ts`'s `getAssociatedRecordsByType`) fetching the
+Company's contacts for the roll-up. `TimelineEntry`/`TimelineEntryDto`
+gained `sourceRecordId`/`sourceLabel`, set only on a rolled-up entry.
+`trackingRoutes.ts` now threads `objectTypeName` through instead of
+discarding it. `RecordTimeline.tsx` prefixes a rolled-up entry's summary
+with its source Contact's name. New integration tests in
+`trackingService.integration.test.ts`.
+
 ## 2026-12-14 - Territory-based record routing
 
 Fourth item from the sixth HubSpot-gap audit. No new action type, no new

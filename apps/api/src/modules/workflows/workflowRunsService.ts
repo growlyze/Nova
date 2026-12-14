@@ -247,6 +247,44 @@ export async function listWorkflowRuns(
   };
 }
 
+/** Aggregate "Performance" view (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Workflow performance/enrollment analytics") -
+ * total enrolled (every WorkflowRun ever created for this workflow, a
+ * terminal run and a still-WAITING one both count), a breakdown by status,
+ * and a goal-met rate (GOAL_MET runs over ALL runs, not just finished ones -
+ * matches how HubSpot frames "goal met" as a fraction of everyone enrolled).
+ * `groupBy` does the counting in the database rather than pulling every run
+ * row into Node, since a busy workflow's run count can be in the thousands. */
+export async function getWorkflowRunStats(db: TenantDb, params: { tenantId: string; workflowId: string }) {
+  const counts = await db.workflowRun.groupBy({
+    by: ["status"],
+    where: { tenantId: params.tenantId, workflowId: params.workflowId },
+    _count: { _all: true },
+  });
+
+  const byStatus: Record<WorkflowRunStatus, number> = {
+    SUCCESS: 0,
+    PARTIAL_FAILURE: 0,
+    SKIPPED: 0,
+    FAILED: 0,
+    WAITING: 0,
+    GOAL_MET: 0,
+  };
+  for (const row of counts) byStatus[row.status] = row._count._all;
+
+  const totalEnrolled = Object.values(byStatus).reduce((sum, n) => sum + n, 0);
+
+  return {
+    totalEnrolled,
+    currentlyActive: byStatus.WAITING,
+    succeeded: byStatus.SUCCESS,
+    failed: byStatus.FAILED + byStatus.PARTIAL_FAILURE,
+    goalMet: byStatus.GOAL_MET,
+    goalMetRate: totalEnrolled > 0 ? byStatus.GOAL_MET / totalEnrolled : 0,
+    byStatus,
+  };
+}
+
 export async function getWorkflowRun(db: TenantDb, params: { tenantId: string; workflowId: string; runId: string }) {
   const run = await db.workflowRun.findFirstOrThrow({
     where: { id: params.runId, tenantId: params.tenantId, workflowId: params.workflowId },

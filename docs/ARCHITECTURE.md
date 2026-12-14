@@ -5607,6 +5607,35 @@ inline "Display: ... [Change]" editor that calls
 snippet (inline) and a `<script src="...widget.js">` snippet (everything
 else).
 
+## Workflow performance/enrollment analytics (added 2026-12-14)
+
+First item from a sixth fresh HubSpot-gap audit. The run-by-run history
+(`listWorkflowRuns`/`getWorkflowRun`, see "Workflow execution
+transparency" above) already had everything needed for an aggregate
+"Performance" view - it just had no aggregate endpoint. No new Prisma
+model: new `getWorkflowRunStats(db, {tenantId, workflowId})`
+(`workflowRunsService.ts`) does a `db.workflowRun.groupBy({by:
+["status"]})` count over the existing `WorkflowRun` rows (counts in the
+database rather than pulling every run into Node, since a busy workflow's
+run count can be in the thousands) and derives:
+
+- `totalEnrolled` - every run ever created for this workflow, terminal or
+  still `WAITING`.
+- `currentlyActive` - `WAITING` count.
+- `succeeded` / `failed` - `SUCCESS`, and `FAILED` + `PARTIAL_FAILURE`
+  combined.
+- `goalMet` / `goalMetRate` - `GOAL_MET` count, as a fraction of
+  `totalEnrolled` (not just finished runs - matches how HubSpot frames
+  "goal met" as a fraction of everyone enrolled, ever).
+- `byStatus` - the raw per-status counts, for anything the UI wants to
+  break out itself.
+
+Routed as `GET /workflows/:id/stats` (`workflowsRoutes.ts`). Web: a new
+`WorkflowStats` component (`WorkflowBuilder.tsx`) renders a single
+summary line above the existing `WorkflowHistory` run table on the
+workflow's "History" tab - hidden entirely until the workflow has at
+least one run.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

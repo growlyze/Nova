@@ -1192,6 +1192,16 @@ export interface WorkflowRunDetailDto extends WorkflowRunSummaryDto {
   steps: WorkflowRunStepDto[];
 }
 
+export interface WorkflowRunStatsDto {
+  totalEnrolled: number;
+  currentlyActive: number;
+  succeeded: number;
+  failed: number;
+  goalMet: number;
+  goalMetRate: number;
+  byStatus: Record<WorkflowRunStatus, number>;
+}
+
 export interface EmailSequenceStepDto {
   id: string;
   order: number;
@@ -1833,6 +1843,7 @@ export const api = {
     return request<{ runs: WorkflowRunSummaryDto[]; total: number }>(`/workflows/${workflowId}/runs${qs ? `?${qs}` : ""}`);
   },
   getWorkflowRun: (workflowId: string, runId: string) => request<WorkflowRunDetailDto>(`/workflows/${workflowId}/runs/${runId}`),
+  getWorkflowRunStats: (workflowId: string) => request<WorkflowRunStatsDto>(`/workflows/${workflowId}/stats`),
   listNotifications: (params?: { unreadOnly?: boolean; limit?: number }) => {
     const query = new URLSearchParams();
     if (params?.unreadOnly) query.set("unreadOnly", "true");

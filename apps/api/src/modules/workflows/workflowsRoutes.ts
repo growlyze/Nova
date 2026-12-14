@@ -16,7 +16,7 @@ import {
   setWorkflowReenrollment,
   updateWorkflowAction,
 } from "./workflowsService.js";
-import { getWorkflowRun, listWorkflowRuns } from "./workflowRunsService.js";
+import { getWorkflowRun, getWorkflowRunStats, listWorkflowRuns } from "./workflowRunsService.js";
 import { FilterConfigSchema } from "../../lib/conditionMatching.js";
 
 const TriggerEventEnum = z.enum([
@@ -146,6 +146,12 @@ export async function workflowsRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { workflowId, runId } = req.params as { workflowId: string; runId: string };
     return withTenant(session.tenantId, (db) => getWorkflowRun(db, { tenantId: session.tenantId, workflowId, runId }));
+  });
+
+  app.get("/workflows/:workflowId/stats", async (req) => {
+    const session = requireSession(req);
+    const { workflowId } = req.params as { workflowId: string };
+    return withTenant(session.tenantId, (db) => getWorkflowRunStats(db, { tenantId: session.tenantId, workflowId }));
   });
 
   app.patch("/workflows/:workflowId/active", async (req) => {

@@ -16,6 +16,7 @@ import {
   type WorkflowBranchArmDto,
   type WorkflowDto,
   type WorkflowRunDetailDto,
+  type WorkflowRunStatsDto,
   type WorkflowRunStatus,
   type WorkflowRunStepStatus,
   type WorkflowRunSummaryDto,
@@ -301,7 +302,10 @@ export function WorkflowBuilder() {
       </div>
 
       {tab === "history" ? (
-        <WorkflowHistory workflowId={workflow.id} />
+        <>
+          <WorkflowStats workflowId={workflow.id} />
+          <WorkflowHistory workflowId={workflow.id} />
+        </>
       ) : tab === "settings" ? (
         <WorkflowSettingsTab workflow={workflow} onChanged={refresh} />
       ) : (
@@ -537,6 +541,33 @@ function WorkflowSettingsTab({ workflow, onChanged }: { workflow: WorkflowDto; o
  * first expand, and cached in `details` - the list view only needs the
  * summary fields listWorkflowRuns already returns.
  */
+/**
+ * Workflow performance/enrollment analytics (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Workflow performance/enrollment analytics") - a
+ * one-line aggregate summary above the run-by-run history, from the same
+ * WorkflowRun rows WorkflowHistory already pages through. Fetched once per
+ * workflowId rather than folded into WorkflowHistory's own paginated
+ * `runs` state, since the stats cover ALL runs regardless of how many
+ * pages have been loaded.
+ */
+function WorkflowStats({ workflowId }: { workflowId: string }) {
+  const [stats, setStats] = useState<WorkflowRunStatsDto | null>(null);
+
+  useEffect(() => {
+    api.getWorkflowRunStats(workflowId).then(setStats).catch(() => setStats(null));
+  }, [workflowId]);
+
+  if (!stats || stats.totalEnrolled === 0) return null;
+
+  return (
+    <p className="nova-hint">
+      {stats.totalEnrolled} enrolled &middot; {stats.currentlyActive} currently active &middot; {stats.succeeded} succeeded &middot;{" "}
+      {stats.failed} failed
+      {stats.goalMet > 0 && <> &middot; {(stats.goalMetRate * 100).toFixed(1)}% met the goal</>}
+    </p>
+  );
+}
+
 function WorkflowHistory({ workflowId }: { workflowId: string }) {
   const [runs, setRuns] = useState<WorkflowRunSummaryDto[]>([]);
   const [total, setTotal] = useState(0);

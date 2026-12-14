@@ -4,7 +4,7 @@ import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord } from "../records/recordsService.js";
-import { getWorkflowRun, listWorkflowRuns } from "./workflowRunsService.js";
+import { getWorkflowRun, getWorkflowRunStats, listWorkflowRuns } from "./workflowRunsService.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -306,3 +306,106 @@ describe.skipIf(!dbAvailable)("workflow execution transparency", () => {
     expect(firstPage.runs[0].startedAt.getTime()).toBeGreaterThanOrEqual(firstPage.runs[1].startedAt.getTime());
   });
 });
+
+describe.skipIf(!dbAvailable)(
+  'workflow performance/enrollment analytics (added 2026-12-14, see docs/ARCHITECTURE.md -> "Workflow performance/enrollment analytics")',
+  () => {
+    let tenantId: string;
+
+    afterEach(async () => {
+      if (tenantId) await cleanupTestTenant(tenantId);
+    });
+
+    it("aggregates total enrolled, currently active, succeeded, failed, and goal-met rate across every status", async () => {
+      tenantId = await createTestTenant();
+      const workflowId = await withTenant(tenantId, async (db) => {
+        const contactType = await getObjectTypeByName(db, tenantId, "contact");
+        // The record is created BEFORE the workflow, so record_created never
+        // actually fires for it - every WorkflowRun below is a synthetic row
+        // this test seeds directly, not a side effect of createRecord. The
+        // aggregation under test only cares about the WorkflowRun rows that
+        // already exist, not how they got there (every other status is
+        // exercised via a real trigger in the "workflow execution
+        // transparency" describe block above).
+        const record = await createRecord(db, {
+          tenantId,
+          objectTypeId: contactType.id,
+          properties: { first_name: "Jane" },
+          actorType: "USER",
+          actorId: "u1",
+        });
+        const workflow = await createActiveWorkflow(db, {
+          tenantId,
+          triggerObjectType: "contact",
+          triggerEvent: "record_created",
+          actions: [],
+        });
+        const base = { tenantId, workflowId: workflow.id, objectType: "contact", recordId: record.id };
+        await db.workflowRun.createMany({
+          data: [
+            { ...base, status: "SUCCESS", finishedAt: new Date() },
+            { ...base, status: "SUCCESS", finishedAt: new Date() },
+            { ...base, status: "FAILED", finishedAt: new Date() },
+            { ...base, status: "PARTIAL_FAILURE", finishedAt: new Date() },
+            { ...base, status: "SKIPPED", finishedAt: new Date() },
+            { ...base, status: "WAITING", resumeAt: new Date(Date.now() + 60_000) },
+            { ...base, status: "GOAL_MET", finishedAt: new Date() },
+          ],
+        });
+        return workflow.id;
+      });
+
+      const stats = await withTenant(tenantId, (db) => getWorkflowRunStats(db, { tenantId, workflowId }));
+      expect(stats.totalEnrolled).toBe(7);
+      expect(stats.currentlyActive).toBe(1);
+      expect(stats.succeeded).toBe(2);
+      expect(stats.failed).toBe(2); // FAILED + PARTIAL_FAILURE
+      expect(stats.goalMet).toBe(1);
+      expect(stats.goalMetRate).toBeCloseTo(1 / 7);
+      expect(stats.byStatus).toMatchObject({ SUCCESS: 2, FAILED: 1, PARTIAL_FAILURE: 1, SKIPPED: 1, WAITING: 1, GOAL_MET: 1 });
+    });
+
+    it("returns all-zero stats for a workflow with no runs yet", async () => {
+      tenantId = await createTestTenant();
+      const workflowId = await withTenant(tenantId, async (db) => {
+        const workflow = await createActiveWorkflow(db, {
+          tenantId,
+          triggerObjectType: "contact",
+          triggerEvent: "record_created",
+          actions: [],
+        });
+        return workflow.id;
+      });
+
+      const stats = await withTenant(tenantId, (db) => getWorkflowRunStats(db, { tenantId, workflowId }));
+      expect(stats).toMatchObject({ totalEnrolled: 0, currentlyActive: 0, succeeded: 0, failed: 0, goalMet: 0, goalMetRate: 0 });
+    });
+
+    it("only aggregates runs for the given workflow, not every workflow in the tenant", async () => {
+      tenantId = await createTestTenant();
+      const { workflowAId, workflowBId } = await withTenant(tenantId, async (db) => {
+        const contactType = await getObjectTypeByName(db, tenantId, "contact");
+        const workflowA = await createActiveWorkflow(db, {
+          tenantId,
+          triggerObjectType: "contact",
+          triggerEvent: "record_created",
+          actions: [{ actionType: "update_property", config: { propertyName: "last_name", value: "A" } }],
+        });
+        const workflowB = await createActiveWorkflow(db, {
+          tenantId,
+          triggerObjectType: "contact",
+          triggerEvent: "record_created",
+          actions: [{ actionType: "update_property", config: {} }], // fails
+        });
+        const contactTypeId = contactType.id;
+        await createRecord(db, { tenantId, objectTypeId: contactTypeId, properties: { first_name: "Jane" }, actorType: "USER", actorId: "u1" });
+        return { workflowAId: workflowA.id, workflowBId: workflowB.id };
+      });
+
+      const statsA = await withTenant(tenantId, (db) => getWorkflowRunStats(db, { tenantId, workflowId: workflowAId }));
+      const statsB = await withTenant(tenantId, (db) => getWorkflowRunStats(db, { tenantId, workflowId: workflowBId }));
+      expect(statsA).toMatchObject({ totalEnrolled: 1, succeeded: 1, failed: 0 });
+      expect(statsB).toMatchObject({ totalEnrolled: 1, succeeded: 0, failed: 1 });
+    });
+  },
+);

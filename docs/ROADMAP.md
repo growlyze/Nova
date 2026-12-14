@@ -870,6 +870,14 @@ part of that explicit list.
   `Forms.tsx` gained display-rules controls and a per-form editor. See
   `docs/ARCHITECTURE.md` -> "Pop-up/slide-in lead-capture forms with
   display rules" and `docs/CHANGELOG.md` 2026-12-14.
+- **Workflow performance/enrollment analytics** (2026-12-14) - first item
+  from a sixth fresh HubSpot-gap audit. No new Prisma model - new
+  `getWorkflowRunStats` aggregates the existing `WorkflowRun` rows
+  (`totalEnrolled`/`currentlyActive`/`succeeded`/`failed`/`goalMet`/
+  `goalMetRate`/`byStatus`), routed as `GET /workflows/:id/stats`. Web: a
+  new `WorkflowStats` summary line above the run-history table on a
+  workflow's "History" tab. See `docs/ARCHITECTURE.md` -> "Workflow
+  performance/enrollment analytics" and `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1150,3 +1158,10 @@ part of that explicit list.
     directly on Deals, the CTA tool, and pop-up/slide-in lead-capture
     forms). See the shipped-items log above and `docs/ARCHITECTURE.md` ->
     "Pop-up/slide-in lead-capture forms with display rules".
+40. ~~Workflow performance/enrollment analytics~~ - **done 2026-12-14**.
+    First item from a sixth fresh HubSpot-gap audit (workflow performance
+    analytics, scheduled report/dashboard email digests, quote/CPQ
+    approvals, territory-based record routing, parent-record timeline
+    roll-up). See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Workflow performance/enrollment
+    analytics".

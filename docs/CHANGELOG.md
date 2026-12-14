@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Workflow performance/enrollment analytics
+
+First item from a sixth fresh HubSpot-gap audit. No new Prisma model -
+new `getWorkflowRunStats` (`workflowRunsService.ts`) aggregates the
+existing `WorkflowRun` rows via `db.workflowRun.groupBy({by: ["status"]})`
+into `totalEnrolled`/`currentlyActive`/`succeeded`/`failed`/`goalMet`/
+`goalMetRate`/`byStatus`. Routed as `GET /workflows/:id/stats`. Web: a new
+`WorkflowStats` summary line above the existing run-history table on a
+workflow's "History" tab. New integration tests.
+
 ## 2026-12-14 - Pop-up/slide-in lead-capture forms with display rules
 
 Fifth and final item from the fifth HubSpot-gap audit - closes it out. No

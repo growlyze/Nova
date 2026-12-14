@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
-import { getRecord } from "../records/recordsService.js";
-import { createLeadForm, getFormAnalytics, recordFormView, submitLeadForm } from "./leadFormsService.js";
+import { getRecord, ValidationError } from "../records/recordsService.js";
+import { createLeadForm, getFormAnalytics, recordFormView, submitLeadForm, updateLeadFormDisplay } from "./leadFormsService.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -91,3 +91,97 @@ describe.skipIf(!dbAvailable)("lead forms - view/conversion tracking and UTM att
     });
   });
 });
+
+describe.skipIf(!dbAvailable)(
+  'pop-up/slide-in lead-capture forms with display rules (added 2026-12-14, see docs/ARCHITECTURE.md -> "Pop-up/slide-in lead-capture forms with display rules")',
+  () => {
+    let tenantId: string;
+
+    afterEach(async () => {
+      if (tenantId) await cleanupTestTenant(tenantId);
+    });
+
+    it("defaults to inline with no trigger config, unchanged prior behavior", async () => {
+      tenantId = await createTestTenant();
+      const form = await withTenant(tenantId, (db) =>
+        createLeadForm(db, { tenantId, name: "Contact us", objectTypeName: "contact", fieldNames: ["email"], createdBy: "test" }),
+      );
+      expect(form.displayType).toBe("inline");
+      expect(form.triggerConfig).toBeNull();
+    });
+
+    it("rejects an unknown displayType", async () => {
+      tenantId = await createTestTenant();
+      await withTenant(tenantId, async (db) => {
+        await expect(
+          createLeadForm(db, {
+            tenantId,
+            name: "Bad form",
+            objectTypeName: "contact",
+            fieldNames: ["email"],
+            displayType: "carousel",
+            createdBy: "test",
+          }),
+        ).rejects.toThrow(ValidationError);
+      });
+    });
+
+    it("rejects a scroll_percent trigger outside 1-100", async () => {
+      tenantId = await createTestTenant();
+      await withTenant(tenantId, async (db) => {
+        await expect(
+          createLeadForm(db, {
+            tenantId,
+            name: "Bad trigger",
+            objectTypeName: "contact",
+            fieldNames: ["email"],
+            displayType: "popup",
+            triggerConfig: { trigger: "scroll_percent", percent: 150 },
+            createdBy: "test",
+          }),
+        ).rejects.toThrow(ValidationError);
+      });
+    });
+
+    it("creates a popup form with a time_delay trigger and reads it back", async () => {
+      tenantId = await createTestTenant();
+      const form = await withTenant(tenantId, (db) =>
+        createLeadForm(db, {
+          tenantId,
+          name: "Exit offer",
+          objectTypeName: "contact",
+          fieldNames: ["email"],
+          displayType: "popup",
+          triggerConfig: { trigger: "time_delay", delaySeconds: 10 },
+          createdBy: "test",
+        }),
+      );
+      expect(form.displayType).toBe("popup");
+      expect(form.triggerConfig).toMatchObject({ trigger: "time_delay", delaySeconds: 10 });
+    });
+
+    it("updateLeadFormDisplay can switch an existing form's display rules, then clear them back to inline", async () => {
+      tenantId = await createTestTenant();
+      const form = await withTenant(tenantId, (db) =>
+        createLeadForm(db, { tenantId, name: "Newsletter", objectTypeName: "contact", fieldNames: ["email"], createdBy: "test" }),
+      );
+
+      const updated = await withTenant(tenantId, (db) =>
+        updateLeadFormDisplay(db, {
+          tenantId,
+          formId: form.id,
+          displayType: "slide_in",
+          triggerConfig: { trigger: "scroll_percent", percent: 40 },
+        }),
+      );
+      expect(updated.displayType).toBe("slide_in");
+      expect(updated.triggerConfig).toMatchObject({ trigger: "scroll_percent", percent: 40 });
+
+      const cleared = await withTenant(tenantId, (db) =>
+        updateLeadFormDisplay(db, { tenantId, formId: form.id, displayType: "inline", triggerConfig: null }),
+      );
+      expect(cleared.displayType).toBe("inline");
+      expect(cleared.triggerConfig).toBeNull();
+    });
+  },
+);

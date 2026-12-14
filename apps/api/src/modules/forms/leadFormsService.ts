@@ -1,9 +1,42 @@
-import type { TenantDb } from "@nova/db";
-import { prisma, withTenant } from "@nova/db";
+import { Prisma, prisma, withTenant, type TenantDb } from "@nova/db";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
-import { createRecord, updateRecord } from "../records/recordsService.js";
+import { createRecord, updateRecord, ValidationError } from "../records/recordsService.js";
 import { hashPropertyValue } from "../properties/propertiesService.js";
 import { identifyVisitor } from "../tracking/trackingService.js";
+
+export const DISPLAY_TYPES = ["inline", "popup", "slide_in", "banner"] as const;
+export type LeadFormDisplayType = (typeof DISPLAY_TYPES)[number];
+
+export type LeadFormTriggerConfig =
+  | { trigger: "time_delay"; delaySeconds: number }
+  | { trigger: "scroll_percent"; percent: number }
+  | { trigger: "exit_intent" };
+
+/** Shared by createLeadForm and updateLeadFormDisplay - a bad
+ * displayType/triggerConfig must be rejected at the one place either can
+ * be set, not discovered later by the widget script silently doing
+ * nothing on a tenant's live site. */
+function validateDisplayRules(displayType: string, triggerConfig: unknown): asserts triggerConfig is LeadFormTriggerConfig | undefined {
+  if (!DISPLAY_TYPES.includes(displayType as LeadFormDisplayType)) {
+    throw new ValidationError(`displayType must be one of: ${DISPLAY_TYPES.join(", ")}`);
+  }
+  if (triggerConfig === undefined || triggerConfig === null) return;
+  if (typeof triggerConfig !== "object") throw new ValidationError("triggerConfig must be an object.");
+  const config = triggerConfig as Record<string, unknown>;
+  if (config.trigger === "time_delay") {
+    if (typeof config.delaySeconds !== "number" || config.delaySeconds <= 0) {
+      throw new ValidationError("time_delay trigger requires a positive delaySeconds.");
+    }
+  } else if (config.trigger === "scroll_percent") {
+    if (typeof config.percent !== "number" || config.percent <= 0 || config.percent > 100) {
+      throw new ValidationError("scroll_percent trigger requires a percent between 1 and 100.");
+    }
+  } else if (config.trigger === "exit_intent") {
+    // No further fields.
+  } else {
+    throw new ValidationError('trigger must be one of: time_delay, scroll_percent, exit_intent.');
+  }
+}
 
 export async function listLeadForms(db: TenantDb, tenantId: string) {
   return db.leadForm.findMany({
@@ -21,12 +54,17 @@ export async function createLeadForm(
     objectTypeName: string;
     fieldNames: string[];
     successMessage?: string;
+    displayType?: string;
+    triggerConfig?: LeadFormTriggerConfig;
     createdBy: string;
   },
 ) {
   const objectType = await getObjectTypeByName(db, params.tenantId, params.objectTypeName);
   const validNames = new Set(objectType.properties.map((p) => p.name));
   const fieldNames = params.fieldNames.filter((n) => validNames.has(n));
+
+  const displayType = params.displayType ?? "inline";
+  validateDisplayRules(displayType, params.triggerConfig);
 
   return db.leadForm.create({
     data: {
@@ -35,7 +73,30 @@ export async function createLeadForm(
       name: params.name,
       fieldNames,
       successMessage: params.successMessage,
+      displayType,
+      triggerConfig: displayType === "inline" || !params.triggerConfig ? undefined : params.triggerConfig,
       createdBy: params.createdBy,
+    },
+    include: { objectType: true },
+  });
+}
+
+/** Editing a form's display rules after creation - the only mutable
+ * fields on a LeadForm today (name/fieldNames/successMessage have no
+ * update path either, same scope-boundary reasoning as
+ * pipelinesService.ts's updateStageRequiredProperties). `triggerConfig:
+ * null` clears it (back to "show immediately"). */
+export async function updateLeadFormDisplay(
+  db: TenantDb,
+  params: { tenantId: string; formId: string; displayType: string; triggerConfig: LeadFormTriggerConfig | null },
+) {
+  validateDisplayRules(params.displayType, params.triggerConfig);
+  const form = await db.leadForm.findFirstOrThrow({ where: { id: params.formId, tenantId: params.tenantId } });
+  return db.leadForm.update({
+    where: { id: form.id },
+    data: {
+      displayType: params.displayType,
+      triggerConfig: params.displayType === "inline" || !params.triggerConfig ? Prisma.JsonNull : params.triggerConfig,
     },
     include: { objectType: true },
   });

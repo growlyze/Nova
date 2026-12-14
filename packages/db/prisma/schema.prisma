@@ -1877,6 +1877,23 @@ model LeadForm {
   // See SocialPost.campaignId's comment (added 2026-12-07).
   campaignId      String?
 
+  /// Pop-up/slide-in display rules (added 2026-12-14, see
+  /// docs/ARCHITECTURE.md -> "Pop-up/slide-in lead-capture forms with
+  /// display rules") - fifth and final item from the fifth HubSpot-gap
+  /// audit. "inline" (default) is the original, unchanged behavior: a
+  /// static <iframe> embed, always visible wherever it's dropped. "popup"
+  /// (centered modal overlay), "slide_in" (bottom-corner box), and
+  /// "banner" (full-width bar) are all rendered by the new widget.js
+  /// script (lib/popupFormScript.ts) instead of the plain iframe snippet -
+  /// see publicLeadFormRoutes.ts.
+  displayType     String   @default("inline")
+  /// Only meaningful when displayType != "inline" - null means "show
+  /// immediately" (same as inline's always-visible behavior). Shape:
+  /// { trigger: "time_delay", delaySeconds: number } |
+  /// { trigger: "scroll_percent", percent: number } |
+  /// { trigger: "exit_intent" }. Validated in leadFormsService.ts.
+  triggerConfig   Json?
+
   views LeadFormView[]
 
   @@index([tenantId, campaignId])

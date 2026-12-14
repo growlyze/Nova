@@ -1,8 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { withTenant } from "@nova/db";
+import { brand } from "@nova/config";
 import { ValidationError } from "../records/recordsService.js";
 import { getPublicLeadForm, recordFormView, submitLeadForm } from "./leadFormsService.js";
 import { renderLeadFormHtml, renderLeadFormResultHtml } from "./formRenderer.js";
+import { renderPopupFormScript } from "../../lib/popupFormScript.js";
 
 /**
  * Public, unauthenticated form serving and submission - registered under
@@ -55,6 +57,27 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
         .filter((p): p is NonNullable<typeof p> => !!p),
       visitorToken,
       utmSource,
+    });
+  });
+
+  // Pop-up/slide-in/banner display rules (added 2026-12-14) - a static JS
+  // file, same shape as lib/trackingScript.ts's own
+  // /public/tracking/:tenantSlug/t.js route. 404s for an "inline" form -
+  // the plain <iframe> snippet already covers that case, so a widget
+  // script for it would just be a second, redundant way to embed the
+  // same thing.
+  app.get("/public/forms/:tenantSlug/:formId/widget.js", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const { tenantSlug, formId } = req.params as { tenantSlug: string; formId: string };
+    const result = await getPublicLeadForm(tenantSlug, formId);
+    if (!result || result.form.displayType === "inline") return reply.code(404).send("Not found");
+
+    reply.type("application/javascript");
+    reply.header("Cache-Control", "public, max-age=300");
+    return renderPopupFormScript({
+      formId,
+      formUrl: `${brand.url}/public/forms/${tenantSlug}/${formId}`,
+      displayType: result.form.displayType as "popup" | "slide_in" | "banner",
+      triggerConfig: result.form.triggerConfig,
     });
   });
 

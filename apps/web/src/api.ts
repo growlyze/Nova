@@ -835,6 +835,12 @@ export interface FormAnalyticsDto {
   byDay: { day: string; views: number; submissions: number }[];
 }
 
+export type LeadFormDisplayType = "inline" | "popup" | "slide_in" | "banner";
+export type LeadFormTriggerConfig =
+  | { trigger: "time_delay"; delaySeconds: number }
+  | { trigger: "scroll_percent"; percent: number }
+  | { trigger: "exit_intent" };
+
 export interface LeadFormDto {
   id: string;
   name: string;
@@ -842,6 +848,12 @@ export interface LeadFormDto {
   successMessage: string;
   objectType: { name: string; label: string };
   embedUrl: string;
+  /** Only meaningful when displayType !== "inline" - see
+   * docs/ARCHITECTURE.md -> "Pop-up/slide-in lead-capture forms with
+   * display rules". */
+  widgetUrl: string | null;
+  displayType: LeadFormDisplayType;
+  triggerConfig: LeadFormTriggerConfig | null;
   createdAt: string;
 }
 
@@ -1363,9 +1375,17 @@ export const api = {
     request<BlogPostDto>(`/blog/posts/${postId}/schedule`, { method: "PATCH", body: JSON.stringify({ scheduledAt }) }),
   deleteBlogPost: (postId: string) => request<void>(`/blog/posts/${postId}`, { method: "DELETE" }),
   listLeadForms: () => request<LeadFormDto[]>("/lead-forms"),
-  createLeadForm: (data: { name: string; objectType: string; fieldNames: string[]; successMessage?: string }) =>
-    request<LeadFormDto>("/lead-forms", { method: "POST", body: JSON.stringify(data) }),
+  createLeadForm: (data: {
+    name: string;
+    objectType: string;
+    fieldNames: string[];
+    successMessage?: string;
+    displayType?: LeadFormDisplayType;
+    triggerConfig?: LeadFormTriggerConfig;
+  }) => request<LeadFormDto>("/lead-forms", { method: "POST", body: JSON.stringify(data) }),
   deleteLeadForm: (formId: string) => request<void>(`/lead-forms/${formId}`, { method: "DELETE" }),
+  updateLeadFormDisplay: (formId: string, data: { displayType: LeadFormDisplayType; triggerConfig: LeadFormTriggerConfig | null }) =>
+    request<LeadFormDto>(`/lead-forms/${formId}/display`, { method: "PATCH", body: JSON.stringify(data) }),
   getFormAnalytics: (formId: string) => request<FormAnalyticsDto>(`/lead-forms/${formId}/analytics`),
   listCtas: () => request<CtaDto[]>("/ctas"),
   createCta: (data: { name: string; buttonText: string; targetUrl: string }) =>

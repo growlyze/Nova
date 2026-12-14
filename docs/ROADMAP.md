@@ -859,6 +859,17 @@ part of that explicit list.
   New `CallsToAction.tsx` admin page patterned on `Forms.tsx`, routed at
   `/ctas`. See `docs/ARCHITECTURE.md` -> "Calls-to-action (CTA) tool" and
   `docs/CHANGELOG.md` 2026-12-14.
+- **Pop-up/slide-in lead-capture forms with display rules** (2026-12-14) -
+  fifth and final item from the fifth HubSpot-gap audit, closing it out.
+  No new Prisma model - `LeadForm` gains `displayType`
+  (`inline`/`popup`/`slide_in`/`banner`) and `triggerConfig: Json?`
+  (`time_delay`/`scroll_percent`/`exit_intent`). New
+  `updateLeadFormDisplay` (`PATCH /lead-forms/:id/display`) and a new
+  public `widget.js` script (`lib/popupFormScript.ts`) that shows the
+  form inside pop-up/slide-in/banner chrome once its trigger fires.
+  `Forms.tsx` gained display-rules controls and a per-form editor. See
+  `docs/ARCHITECTURE.md` -> "Pop-up/slide-in lead-capture forms with
+  display rules" and `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1132,9 +1143,10 @@ part of that explicit list.
 38. ~~Calls-to-action (CTA) tool~~ - **done 2026-12-14**. Fourth item from
     the fifth HubSpot-gap audit. See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Calls-to-action (CTA) tool".
-39. **Pop-up / slide-in lead-capture forms with display rules** -
-    `LeadForm` only supports a static `<iframe>` embed - no display type
-    (banner/box/slide-in) or trigger rules (time delay, scroll %, exit
-    intent). Needs new columns on the existing `LeadForm` model (no new
-    Prisma model) plus a small client-side JS widget. Fifth item from the
-    fifth audit.
+39. ~~Pop-up / slide-in lead-capture forms with display rules~~ - **done
+    2026-12-14**. Fifth and final item from the fifth audit - this closes
+    out every item from the fifth HubSpot-gap audit (exclude list support
+    for email blasts, required properties per pipeline stage, line items
+    directly on Deals, the CTA tool, and pop-up/slide-in lead-capture
+    forms). See the shipped-items log above and `docs/ARCHITECTURE.md` ->
+    "Pop-up/slide-in lead-capture forms with display rules".

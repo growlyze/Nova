@@ -5560,6 +5560,53 @@ create-form, a list of CTAs each showing live view/click analytics and
 an embed snippet, and a delete button. Routed at `/ctas`, nav entry under
 the "Marketing" group next to "Forms" in `navGroups.ts`.
 
+## Pop-up/slide-in lead-capture forms with display rules (added 2026-12-14)
+
+Fifth and final item from the fifth HubSpot-gap audit. `LeadForm` only
+supported a static `<iframe>` embed (now `displayType: "inline"`, the
+unchanged default/prior behavior) - no way to show a form as a pop-up,
+slide-in, or banner, or to gate it behind a trigger (time delay, scroll
+%, exit intent) the way HubSpot's own pop-up forms do. No new Prisma
+model - two new columns on the existing `LeadForm`:
+
+- `displayType: String @default("inline")` - `"inline" | "popup" |
+  "slide_in" | "banner"`.
+- `triggerConfig: Json?` - only meaningful when `displayType !==
+  "inline"`; null means "show immediately". Shape is one of
+  `{ trigger: "time_delay", delaySeconds }`, `{ trigger:
+  "scroll_percent", percent }`, or `{ trigger: "exit_intent" }`, shared
+  as a `LeadFormTriggerConfig` type between `leadFormsService.ts` (runtime
+  validation) and `leadFormsRoutes.ts` (a matching zod union).
+
+`createLeadForm` validates both fields; new `updateLeadFormDisplay` edits
+them on an existing form (the only mutable fields on a `LeadForm` today,
+same scope-boundary reasoning as `pipelinesService.ts`'s
+`updateStageRequiredProperties`) - routed via `PATCH
+/lead-forms/:id/display`.
+
+New public widget: `GET /public/forms/:tenantSlug/:formId/widget.js`
+(`publicLeadFormRoutes.ts`) 404s for an `"inline"` form (the plain
+`<iframe>` snippet already covers that case) and otherwise serves a
+self-contained script (`lib/popupFormScript.ts`, same "served as a real
+.js file, every browser API call defensively wrapped" posture as
+`lib/trackingScript.ts`, since this also runs on a tenant's own external
+site). The script waits for the configured trigger, then builds the
+pop-up/slide-in/banner chrome (overlay + centered box / bottom-corner box
+/ bottom bar, each with a close button) and injects the form's existing
+plain `<iframe>` endpoint inside it - the trigger/display logic is new,
+the form-serving endpoint itself is unchanged. A visitor who closes it
+gets a `localStorage` flag so it doesn't reappear on later page loads in
+that browser. Reads `window.nova.visitorId` (set by `trackingScript.ts`
+if that script is also on the page) to stamp the iframe's `visitorToken`
+query param, rather than duplicating that script's own visitor-id logic.
+
+Web: `Forms.tsx` gained a shared `DisplayRulesFields` control (display
+type + trigger type/value), used both in "New form" and in a per-form
+inline "Display: ... [Change]" editor that calls
+`updateLeadFormDisplay`. The embed section switches between the iframe
+snippet (inline) and a `<script src="...widget.js">` snippet (everything
+else).
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

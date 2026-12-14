@@ -3,14 +3,35 @@ import { z } from "zod";
 import { brand } from "@nova/config";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { createLeadForm, deleteLeadForm, getFormAnalytics, listLeadForms } from "./leadFormsService.js";
+import { createLeadForm, deleteLeadForm, getFormAnalytics, listLeadForms, updateLeadFormDisplay } from "./leadFormsService.js";
+
+const TriggerConfigSchema = z.union([
+  z.object({ trigger: z.literal("time_delay"), delaySeconds: z.number().positive() }),
+  z.object({ trigger: z.literal("scroll_percent"), percent: z.number().positive().max(100) }),
+  z.object({ trigger: z.literal("exit_intent") }),
+]);
 
 const CreateBody = z.object({
   name: z.string().min(1),
   objectType: z.string().min(1),
   fieldNames: z.array(z.string()).min(1),
   successMessage: z.string().optional(),
+  displayType: z.enum(["inline", "popup", "slide_in", "banner"]).optional(),
+  triggerConfig: TriggerConfigSchema.optional(),
 });
+
+const UpdateDisplayBody = z.object({
+  displayType: z.enum(["inline", "popup", "slide_in", "banner"]),
+  triggerConfig: TriggerConfigSchema.nullable(),
+});
+
+/** `widgetUrl` is only meaningful for a non-"inline" displayType - the
+ * widget script 404s for "inline" forms (see publicLeadFormRoutes.ts),
+ * so there's nothing useful to hand the web app for those. */
+function withEmbedUrls<T extends { id: string; displayType: string }>(form: T, tenantSlug: string) {
+  const base = `${brand.url}/public/forms/${tenantSlug}/${form.id}`;
+  return { ...form, embedUrl: base, widgetUrl: form.displayType === "inline" ? null : `${base}/widget.js` };
+}
 
 export async function leadFormsRoutes(app: FastifyInstance) {
   app.get("/lead-forms", async (req) => {
@@ -20,7 +41,7 @@ export async function leadFormsRoutes(app: FastifyInstance) {
         listLeadForms(db, session.tenantId),
         db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } }),
       ]);
-      return forms.map((f) => ({ ...f, embedUrl: `${brand.url}/public/forms/${tenant.slug}/${f.id}` }));
+      return forms.map((f) => withEmbedUrls(f, tenant.slug));
     });
   });
 
@@ -34,12 +55,14 @@ export async function leadFormsRoutes(app: FastifyInstance) {
         objectTypeName: body.objectType,
         fieldNames: body.fieldNames,
         successMessage: body.successMessage,
+        displayType: body.displayType,
+        triggerConfig: body.triggerConfig,
         createdBy: session.userId,
       });
       const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
       return { created, tenant };
     });
-    return reply.code(201).send({ ...created, embedUrl: `${brand.url}/public/forms/${tenant.slug}/${created.id}` });
+    return reply.code(201).send(withEmbedUrls(created, tenant.slug));
   });
 
   app.delete("/lead-forms/:id", async (req, reply) => {
@@ -47,6 +70,23 @@ export async function leadFormsRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     await withTenant(session.tenantId, (db) => deleteLeadForm(db, session.tenantId, id));
     return reply.code(204).send();
+  });
+
+  app.patch("/lead-forms/:id/display", async (req) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    const body = UpdateDisplayBody.parse(req.body);
+    const { updated, tenant } = await withTenant(session.tenantId, async (db) => {
+      const updated = await updateLeadFormDisplay(db, {
+        tenantId: session.tenantId,
+        formId: id,
+        displayType: body.displayType,
+        triggerConfig: body.triggerConfig,
+      });
+      const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
+      return { updated, tenant };
+    });
+    return withEmbedUrls(updated, tenant.slug);
   });
 
   app.get("/lead-forms/:id/analytics", async (req) => {

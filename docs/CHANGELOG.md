@@ -2,6 +2,22 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Pop-up/slide-in lead-capture forms with display rules
+
+Fifth and final item from the fifth HubSpot-gap audit - closes it out. No
+new Prisma model - `LeadForm` gains `displayType` (`inline`/`popup`/
+`slide_in`/`banner`, default `inline`, unchanged prior behavior) and
+`triggerConfig: Json?` (`time_delay`/`scroll_percent`/`exit_intent`,
+validated in `leadFormsService.ts`). New `updateLeadFormDisplay` edits an
+existing form's display rules via `PATCH /lead-forms/:id/display`. New
+`GET /public/forms/:tenantSlug/:formId/widget.js` serves a self-contained
+script (`lib/popupFormScript.ts`) that waits for the trigger, then shows
+the form inside pop-up/slide-in/banner chrome with a close button
+(remembered via `localStorage` so it doesn't reappear); 404s for inline
+forms. `Forms.tsx` gained display-rules controls on create and a
+per-form inline editor, plus a widget-script snippet alongside the
+existing iframe snippet. New integration tests.
+
 ## 2026-12-14 - Calls-to-action (CTA) tool
 
 Fourth item from the fifth HubSpot-gap audit. Two new small Prisma models:

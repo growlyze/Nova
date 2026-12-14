@@ -4,7 +4,7 @@ import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, ValidationError } from "../records/recordsService.js";
-import { addLineItem, getQuoteWithLineItems, setQuoteStatus } from "./quotesService.js";
+import { addLineItem, getDealLineItems, getQuoteWithLineItems, removeLineItem, setQuoteStatus } from "./quotesService.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -183,6 +183,75 @@ describe.skipIf(!dbAvailable)("quotes - line-item discounts & tax (added 2026-12
         actorId: "test",
       });
       expect((lineItem.properties as Record<string, unknown>).line_total).toBe(0);
+    });
+  });
+});
+
+describe.skipIf(!dbAvailable)("line items directly on Deals (added 2026-12-14, see docs/ARCHITECTURE.md -> \"Line items directly on Deals\")", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  async function makeDeal(tenantId: string) {
+    return withTenant(tenantId, async (db) => {
+      const dealType = await getObjectTypeByName(db, tenantId, "deal");
+      return createRecord(db, { tenantId, objectTypeId: dealType.id, properties: { name: "Test deal" }, actorType: "USER", actorId: "test" });
+    });
+  }
+
+  it("rejects a line item given neither a quoteId nor a dealId", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, async (db) => {
+      await expect(
+        addLineItem(db, { tenantId, productName: "Widget", quantity: 1, unitPrice: 10, actorId: "test" }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  it("rejects a line item given both a quoteId and a dealId", async () => {
+    tenantId = await createTestTenant();
+    const deal = await makeDeal(tenantId);
+    await withTenant(tenantId, async (db) => {
+      const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+      const quote = await createRecord(db, { tenantId, objectTypeId: quoteType.id, properties: { name: "Test quote" }, actorType: "USER", actorId: "test" });
+      await expect(
+        addLineItem(db, { tenantId, quoteId: quote.id, dealId: deal.id, productName: "Widget", quantity: 1, unitPrice: 10, actorId: "test" }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  it("adding a line item to a deal sets the deal's amount from the line item total, without a quote", async () => {
+    tenantId = await createTestTenant();
+    const deal = await makeDeal(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      const lineItem = await addLineItem(db, { tenantId, dealId: deal.id, productName: "Widget", quantity: 3, unitPrice: 50, actorId: "test" });
+      expect((lineItem.properties as Record<string, unknown>).line_total).toBe(150);
+
+      const dealType = await getObjectTypeByName(db, tenantId, "deal");
+      const fetched = await db.crmRecord.findFirstOrThrow({ where: { id: deal.id, tenantId, objectTypeId: dealType.id } });
+      expect((fetched.properties as Record<string, unknown>).amount).toBe(150);
+
+      const lineItems = await getDealLineItems(db, tenantId, deal.id);
+      expect(lineItems).toHaveLength(1);
+    });
+  });
+
+  it("removing a deal's line item recalculates the deal's amount back down", async () => {
+    tenantId = await createTestTenant();
+    const deal = await makeDeal(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      const first = await addLineItem(db, { tenantId, dealId: deal.id, productName: "Widget", quantity: 1, unitPrice: 100, actorId: "test" });
+      await addLineItem(db, { tenantId, dealId: deal.id, productName: "Gadget", quantity: 1, unitPrice: 25, actorId: "test" });
+
+      await removeLineItem(db, { tenantId, dealId: deal.id, lineItemId: first.id, actorId: "test" });
+
+      const dealType = await getObjectTypeByName(db, tenantId, "deal");
+      const fetched = await db.crmRecord.findFirstOrThrow({ where: { id: deal.id, tenantId, objectTypeId: dealType.id } });
+      expect((fetched.properties as Record<string, unknown>).amount).toBe(25);
     });
   });
 });

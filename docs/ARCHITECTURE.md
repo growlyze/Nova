@@ -5486,6 +5486,42 @@ board's existing inline `error` state - no separate error-handling path
 needed, since `request()`'s thrown `Error` already carries the server's
 message.
 
+## Line items directly on Deals (added 2026-12-14)
+
+Third item from the fifth HubSpot-gap audit. `addLineItem`
+(`quotesService.ts`) was hardcoded to require an existing `quoteId` - a
+rep couldn't attach a `quote_line_item` to a Deal without first creating
+a Quote, even though real HubSpot lets a rep add products straight onto a
+Deal. No new Prisma model needed - built entirely on the existing
+`quote_line_item` object type + `Association`, same as Quotes/CPQ itself.
+
+`addLineItem`/`removeLineItem` now take either `quoteId` or `dealId`
+(never both, never neither - a `ValidationError` otherwise). A deal-owned
+line item resolves catalog pricing against the tenant's default price
+book (a deal has no `price_book_id` override the way a quote does).
+Recalculating the owner's total writes `total_amount` for a quote,
+`amount` for a deal - matching real HubSpot, where a deal's amount
+becomes driven by its line items once any exist. New `getDealLineItems`
+mirrors `getQuoteWithLineItems` for the deal case. New `GET`/`POST`/
+`DELETE /deals/:dealId/line-items(/:lineItemId)` routes
+(`dealLineItemsRoutes.ts`), registered alongside the existing deal-splits
+routes.
+
+Fixed in the same change: `getLineItems` didn't filter out soft-deleted
+line items (recycle bin, see `recordsService.ts`'s `deleteRecord`) - its
+Association row survives a soft delete, so a "removed" line item kept
+counting toward the owner's recalculated total/amount. This was a
+pre-existing, untested bug in the quote path too (no prior test exercised
+`removeLineItem` with items remaining), caught here by a new deal
+line-item-removal test; fixed by filtering out `deletedAt !== null`
+records before summing.
+
+Web: `DealLineItems.tsx` - a card on the deal detail page, mounted
+unconditionally (self-hides for every object type but "deal") right
+above `DealSplits.tsx`, same catalog-pick/discount/tax form as
+`Quotes.tsx`'s line-item editor, pointed at `/deals/:dealId/line-items`
+instead of `/quotes/:quoteId/line-items`.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

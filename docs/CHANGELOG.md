@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Line items directly on Deals
+
+Third item from the fifth HubSpot-gap audit. `addLineItem`/`removeLineItem`
+(`quotesService.ts`) now take either `quoteId` or `dealId` - no new Prisma
+model, reuses the existing `quote_line_item` object type and `Association`.
+Recalculating the owner's total writes `amount` for a deal, `total_amount`
+for a quote unchanged. New `GET`/`POST`/`DELETE /deals/:dealId/line-items`
+routes. New `DealLineItems.tsx` card on the deal detail page. Also fixes a
+pre-existing bug: `getLineItems` wasn't filtering out soft-deleted line
+items, so a "removed" line item kept counting toward the recalculated
+total - caught by a new test, fixed for both quotes and deals.
+
 ## 2026-12-14 - Required properties per pipeline stage (stage-gating)
 
 Second item from the fifth HubSpot-gap audit. New nullable

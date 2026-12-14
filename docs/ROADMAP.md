@@ -840,6 +840,17 @@ part of that explicit list.
   inline via the board's existing error state. New integration tests. See
   `docs/ARCHITECTURE.md` -> "Required properties per pipeline stage
   (stage-gating)" and `docs/CHANGELOG.md` 2026-12-14.
+- **Line items directly on Deals (not just inside Quotes)** (2026-12-14) -
+  third item from the fifth HubSpot-gap audit. `addLineItem`/
+  `removeLineItem` (`quotesService.ts`) now take either `quoteId` or
+  `dealId` - no new Prisma model, reuses the existing `quote_line_item`
+  object type and `Association`. Recalculating the owner's total writes
+  `amount` for a deal, `total_amount` for a quote unchanged. New
+  `GET`/`POST`/`DELETE /deals/:dealId/line-items` routes. New
+  `DealLineItems.tsx` card on the deal detail page. Also fixes a
+  pre-existing bug where a soft-deleted ("removed") line item kept
+  counting toward the recalculated total. See `docs/ARCHITECTURE.md` ->
+  "Line items directly on Deals" and `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1106,13 +1117,10 @@ part of that explicit list.
     2026-12-14**. Second item from the fifth HubSpot-gap audit. See the
     shipped-items log above and `docs/ARCHITECTURE.md` -> "Required
     properties per pipeline stage (stage-gating)".
-37. **Line items directly on Deals (not just inside Quotes)** -
-    `addLineItem` (`quotesService.ts`) is hardcoded to require an
-    existing `quoteId` - there's no way to attach a `quote_line_item` to
-    a Deal without first creating a Quote, even though real HubSpot lets
-    a rep add products straight onto a Deal. No new Prisma model needed -
-    built entirely on the existing generic object/association system,
-    same as Quotes/CPQ itself. Third item from the fifth audit.
+37. ~~Line items directly on Deals (not just inside Quotes)~~ - **done
+    2026-12-14**. Third item from the fifth HubSpot-gap audit. See the
+    shipped-items log above and `docs/ARCHITECTURE.md` -> "Line items
+    directly on Deals".
 38. **Calls-to-action (CTA) tool** - no standalone, reusable, trackable
     CTA object exists (confirmed: no `CallToAction` model in
     `schema.prisma`) - only the on-page A/B-testing feature's hardcoded

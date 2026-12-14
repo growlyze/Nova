@@ -2992,6 +2992,15 @@ button.workflow-action-tile-selected {
   margin: 0;
 }
 
+/* Line items directly on Deals (added 2026-12-14) - same card chrome as
+   .deal-splits above, self-hidden for every object type except "deal".
+   See docs/ARCHITECTURE.md -> "Line items directly on Deals". */
+.deal-line-items {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
 .company-hierarchy-clear {
   margin-left: 0.5rem;
   font-size: 0.8rem;

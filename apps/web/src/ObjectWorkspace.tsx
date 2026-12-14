@@ -26,6 +26,7 @@ import { SlaCountdown } from "./SlaCountdown.js";
 import { CampaignAssets } from "./CampaignAssets.js";
 import { CompanyHierarchy } from "./CompanyHierarchy.js";
 import { DealSplits } from "./DealSplits.js";
+import { DealLineItems } from "./DealLineItems.js";
 import { RecordSidebar } from "./RecordSidebar.js";
 import { PlaybookPanel } from "./PlaybookPanel.js";
 import { coerceProperties, DuplicateWarning, PropertyInput, useUsersIfNeeded } from "./propertyFields.js";
@@ -1364,6 +1365,11 @@ function RecordDetail({
           />
           <CampaignAssets objectType={objectType.name} recordId={recordId} />
           <CompanyHierarchy objectType={objectType.name} recordId={recordId} />
+          <DealLineItems
+            objectType={objectType.name}
+            recordId={recordId}
+            dealCurrency={typeof record.properties.currency === "string" ? record.properties.currency : null}
+          />
           <DealSplits
             objectType={objectType.name}
             recordId={recordId}

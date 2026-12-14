@@ -1420,6 +1420,21 @@ export const api = {
   recalculateDealSplits: (dealId: string) =>
     request<CrmRecordDto[]>(`/deals/${dealId}/splits/recalculate`, { method: "POST" }),
   getDealSplitAttribution: () => request<DealSplitAttributionRowDto[]>("/reports/split-attribution"),
+  getDealLineItems: (dealId: string) => request<CrmRecordDto[]>(`/deals/${dealId}/line-items`),
+  addDealLineItem: (
+    dealId: string,
+    data: {
+      productName: string;
+      quantity: number;
+      unitPrice: number;
+      productId?: string;
+      discountType?: "percent" | "amount";
+      discountValue?: number;
+      taxRate?: number;
+    },
+  ) => request<CrmRecordDto>(`/deals/${dealId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
+  removeDealLineItem: (dealId: string, lineItemId: string) =>
+    request<void>(`/deals/${dealId}/line-items/${lineItemId}`, { method: "DELETE" }),
   listPriceBookEntries: (priceBookId: string) =>
     request<(CrmRecordDto & { productName: string })[]>(`/price-books/${priceBookId}/entries`),
   upsertPriceBookEntry: (priceBookId: string, data: { productId: string; unitPrice: number }) =>

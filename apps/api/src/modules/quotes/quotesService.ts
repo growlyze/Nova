@@ -21,29 +21,50 @@ const LINE_ITEM_LABEL = "line_item_of";
  * resolves through priceBooksService.ts (the quote's own price_book_id, or
  * the tenant's default book, or the product's base price) - see
  * addLineItem below.
+ *
+ * Line items directly on Deals (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Line items directly on Deals") - the same
+ * `quote_line_item` object type and `line_item_of` association label,
+ * just pointed at a `deal` record instead of a `quote` one (a distinct
+ * AssociationDefinition, since those are keyed by (fromObjectType,
+ * toObjectType, label) - no schema change needed). `addLineItem` /
+ * `removeLineItem` take either `quoteId` or `dealId` (never both); a
+ * deal's recalculated total writes `amount` instead of `total_amount` -
+ * matching real HubSpot, where a deal's amount becomes driven by its line
+ * items once any exist, same as a quote's total always has been.
  */
 
-async function getLineItems(db: TenantDb, tenantId: string, quoteId: string) {
+type LineItemOwner = { id: string; objectTypeName: "quote" | "deal" };
+
+async function getLineItems(db: TenantDb, tenantId: string, ownerId: string) {
   const associations = await db.association.findMany({
-    where: { tenantId, label: LINE_ITEM_LABEL, OR: [{ fromRecordId: quoteId }, { toRecordId: quoteId }] },
+    where: { tenantId, label: LINE_ITEM_LABEL, OR: [{ fromRecordId: ownerId }, { toRecordId: ownerId }] },
     include: { fromRecord: true, toRecord: true },
   });
-  return associations.map((a) => (a.fromRecordId === quoteId ? a.toRecord : a.fromRecord));
+  // Pre-existing bug fixed 2026-12-14 (surfaced by a new deal line-item
+  // removal test): a soft-deleted line item (recycle bin, see
+  // recordsService.ts's deleteRecord) still has its Association row, so
+  // without this filter it kept counting toward the owner's recalculated
+  // total/amount after "removal".
+  return associations
+    .map((a) => (a.fromRecordId === ownerId ? a.toRecord : a.fromRecord))
+    .filter((record) => record.deletedAt === null);
 }
 
-async function recalculateTotal(db: TenantDb, tenantId: string, quoteId: string) {
-  const lineItems = await getLineItems(db, tenantId, quoteId);
+async function recalculateTotal(db: TenantDb, tenantId: string, owner: LineItemOwner) {
+  const lineItems = await getLineItems(db, tenantId, owner.id);
   const total = lineItems.reduce((sum, item) => {
     const lineTotal = Number((item.properties as Record<string, unknown>).line_total);
     return sum + (Number.isFinite(lineTotal) ? lineTotal : 0);
   }, 0);
 
+  const propertyName = owner.objectTypeName === "deal" ? "amount" : "total_amount";
   await updateRecord(db, {
     tenantId,
-    recordId: quoteId,
-    properties: { total_amount: total },
+    recordId: owner.id,
+    properties: { [propertyName]: total },
     actorType: "SYSTEM",
-    actorId: `quote:${quoteId}`,
+    actorId: `${owner.objectTypeName}:${owner.id}`,
   });
 }
 
@@ -52,6 +73,12 @@ export async function getQuoteWithLineItems(db: TenantDb, tenantId: string, quot
   const quote = await db.crmRecord.findFirstOrThrow({ where: { id: quoteId, tenantId, objectTypeId: quoteType.id } });
   const lineItems = await getLineItems(db, tenantId, quoteId);
   return { quote, lineItems };
+}
+
+export async function getDealLineItems(db: TenantDb, tenantId: string, dealId: string) {
+  const dealType = await getObjectTypeByName(db, tenantId, "deal");
+  await db.crmRecord.findFirstOrThrow({ where: { id: dealId, tenantId, objectTypeId: dealType.id } });
+  return getLineItems(db, tenantId, dealId);
 }
 
 /**
@@ -79,15 +106,20 @@ export async function addLineItem(
   db: TenantDb,
   params: {
     tenantId: string;
-    quoteId: string;
+    /** Exactly one of quoteId/dealId must be set - see this file's doc
+     * comment above. */
+    quoteId?: string;
+    dealId?: string;
     productName: string;
     quantity: number;
     unitPrice: number;
     /** When set, the price actually charged is resolved server-side from
-     * the quote's effective price book (never the client-supplied
+     * the owner's effective price book (never the client-supplied
      * unitPrice above) - a catalog pick can't be used to sneak in an
      * arbitrary price. A manual, non-catalog line item (no productId) still
-     * uses unitPrice exactly as typed, unchanged behavior. */
+     * uses unitPrice exactly as typed, unchanged behavior. Only a quote has
+     * its own price_book_id override; a deal-owned line item always
+     * resolves against the tenant's default book. */
     productId?: string;
     /** "percent" (of the subtotal) or "amount" (flat) - ignored (no
      * discount applied) unless discountValue is also set. */
@@ -98,18 +130,23 @@ export async function addLineItem(
     actorId: string;
   },
 ) {
-  const [quoteType, lineItemType] = await Promise.all([
-    getObjectTypeByName(db, params.tenantId, "quote"),
+  if (!params.quoteId && !params.dealId) throw new ValidationError("A line item must be attached to a quote or a deal.");
+  if (params.quoteId && params.dealId) throw new ValidationError("A line item can't be attached to both a quote and a deal.");
+  const ownerObjectTypeName: "quote" | "deal" = params.quoteId ? "quote" : "deal";
+  const ownerId = (params.quoteId ?? params.dealId)!;
+
+  const [ownerType, lineItemType] = await Promise.all([
+    getObjectTypeByName(db, params.tenantId, ownerObjectTypeName),
     getObjectTypeByName(db, params.tenantId, "quote_line_item"),
   ]);
-  const quote = await db.crmRecord.findFirstOrThrow({ where: { id: params.quoteId, tenantId: params.tenantId, objectTypeId: quoteType.id } });
+  const owner = await db.crmRecord.findFirstOrThrow({ where: { id: ownerId, tenantId: params.tenantId, objectTypeId: ownerType.id } });
 
   let unitPrice = params.unitPrice;
   if (params.productId) {
     const priceBookId = await resolveEffectivePriceBookId(
       db,
       params.tenantId,
-      (quote.properties as Record<string, unknown>).price_book_id as string | null | undefined,
+      ownerObjectTypeName === "quote" ? ((owner.properties as Record<string, unknown>).price_book_id as string | null | undefined) : undefined,
     );
     unitPrice = await resolveEffectiveUnitPrice(db, params.tenantId, { productId: params.productId, priceBookId });
   }
@@ -148,24 +185,28 @@ export async function addLineItem(
   await createAssociation(db, {
     tenantId: params.tenantId,
     fromRecordId: lineItem.id,
-    toRecordId: params.quoteId,
+    toRecordId: ownerId,
     fromObjectType: "quote_line_item",
-    toObjectType: "quote",
+    toObjectType: ownerObjectTypeName,
     label: LINE_ITEM_LABEL,
     actorType: "USER",
     actorId: params.actorId,
   });
 
-  await recalculateTotal(db, params.tenantId, params.quoteId);
+  await recalculateTotal(db, params.tenantId, { id: ownerId, objectTypeName: ownerObjectTypeName });
   return lineItem;
 }
 
 export async function removeLineItem(
   db: TenantDb,
-  params: { tenantId: string; quoteId: string; lineItemId: string; actorId: string },
+  params: { tenantId: string; quoteId?: string; dealId?: string; lineItemId: string; actorId: string },
 ) {
+  if (!params.quoteId && !params.dealId) throw new ValidationError("A line item must be attached to a quote or a deal.");
+  const ownerObjectTypeName: "quote" | "deal" = params.quoteId ? "quote" : "deal";
+  const ownerId = (params.quoteId ?? params.dealId)!;
+
   await deleteRecord(db, { tenantId: params.tenantId, recordId: params.lineItemId, actorType: "USER", actorId: params.actorId });
-  await recalculateTotal(db, params.tenantId, params.quoteId);
+  await recalculateTotal(db, params.tenantId, { id: ownerId, objectTypeName: ownerObjectTypeName });
 }
 
 /**

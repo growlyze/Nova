@@ -42,6 +42,7 @@ import { ConversationRoutingError } from "./modules/conversations/conversationRo
 import { quotesRoutes } from "./modules/quotes/quotesRoutes.js";
 import { marketingEventsRoutes } from "./modules/marketingEvents/marketingEventsRoutes.js";
 import { dealSplitsRoutes } from "./modules/deals/dealSplitsRoutes.js";
+import { dealLineItemsRoutes } from "./modules/deals/dealLineItemsRoutes.js";
 import { priceBooksRoutes } from "./modules/priceBooks/priceBooksRoutes.js";
 import { searchRoutes } from "./modules/search/searchRoutes.js";
 import { currenciesRoutes } from "./modules/currencies/currenciesRoutes.js";
@@ -364,6 +365,7 @@ export async function buildServer() {
   await app.register(quotesRoutes);
   await app.register(marketingEventsRoutes);
   await app.register(dealSplitsRoutes);
+  await app.register(dealLineItemsRoutes);
   await app.register(publicQuoteRoutes);
   await app.register(priceBooksRoutes);
   await app.register(searchRoutes);

@@ -887,6 +887,18 @@ part of that explicit list.
   to its recipients. `Dashboards.tsx` gained a `DashboardDigestEditor`.
   See `docs/ARCHITECTURE.md` -> "Scheduled report/dashboard email digest"
   and `docs/CHANGELOG.md` 2026-12-14.
+- **Sign in/up with Google** (2026-12-14) - ad-hoc user request, not a
+  HubSpot-gap audit item. "Sign in with Google"/"Sign up with Google"
+  buttons on the auth screen, backed by a real OAuth2 Authorization Code
+  flow (separate Google Cloud client from the Calendar mini-app's).
+  `User.passwordHash` is now nullable for Google-only accounts. New
+  routes `GET /auth/google/start`, `GET /auth/google/callback`,
+  `POST /auth/google/complete-signup` (two-step signup, since Google
+  never provides a company name); new web route `/auth/google/continue`.
+  Scaffolded to the credential boundary like every other OAuth
+  integration - fails loudly but cleanly without real Google credentials
+  configured. See `docs/ARCHITECTURE.md` -> "Sign in/up with Google" and
+  `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 

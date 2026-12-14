@@ -1,7 +1,17 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { brand } from "@nova/config";
 import { prisma, withTenant } from "@nova/db";
-import { hashPassword, signSession, verifyPassword } from "../../lib/auth.js";
+import {
+  createGoogleAuthState,
+  createPendingGoogleSignupToken,
+  hashPassword,
+  signSession,
+  verifyGoogleAuthState,
+  verifyPassword,
+  verifyPendingGoogleSignupToken,
+} from "../../lib/auth.js";
+import { buildGoogleAuthUrl, exchangeCodeForIdentity } from "../../lib/googleAuthClient.js";
 import { slugify, randomSuffix } from "../../lib/slug.js";
 import { seedDefaultObjectTypes } from "../objectTypes/seedDefaults.js";
 import { ensureDefaultTicketPipeline } from "../helpdesk/helpDeskService.js";
@@ -27,49 +37,60 @@ const AcceptInviteBody = z.object({
   password: z.string().min(8),
 });
 
+const CompleteGoogleSignupBody = z.object({
+  pendingToken: z.string().min(1),
+  companyName: z.string().min(1),
+});
+
+/** Shared by POST /auth/signup and POST /auth/google/complete-signup -
+ * `passwordHash: null` for the Google path (see docs/ARCHITECTURE.md ->
+ * "Sign in/up with Google"), a real hash for the password path. */
+async function createTenantWithOwner(params: { companyName: string; name: string; email: string; passwordHash: string | null }) {
+  let slug = slugify(params.companyName);
+  let attempt = 0;
+  // retry on slug collision rather than failing the whole signup
+  while (attempt < 5) {
+    const existing = await prisma.tenant.findUnique({ where: { slug } });
+    if (!existing) break;
+    slug = `${slugify(params.companyName)}-${randomSuffix()}`;
+    attempt++;
+  }
+
+  const tenant = await prisma.tenant.create({
+    data: { name: params.companyName, slug },
+  });
+
+  const user = await withTenant(tenant.id, async (db) => {
+    const created = await db.user.create({
+      data: {
+        tenantId: tenant.id,
+        email: params.email,
+        name: params.name,
+        role: "owner",
+        passwordHash: params.passwordHash,
+      },
+    });
+    await seedDefaultObjectTypes(db, tenant.id);
+    await ensureDefaultTicketPipeline(db, tenant.id);
+    await recordAudit(db, {
+      tenantId: tenant.id,
+      actorType: "USER",
+      actorId: created.id,
+      action: "tenant.create",
+    });
+    return created;
+  });
+
+  return { user, tenant };
+}
+
 export async function authRoutes(app: FastifyInstance) {
   // Anti spam-tenant-creation - looser than login since a real new customer
   // only signs up once, but still bounded.
   app.post("/auth/signup", { config: { rateLimit: { max: 5, timeWindow: "1 hour" } } }, async (req, reply) => {
     const body = SignupBody.parse(req.body);
-
-    let slug = slugify(body.companyName);
-    let attempt = 0;
-    // retry on slug collision rather than failing the whole signup
-    while (attempt < 5) {
-      const existing = await prisma.tenant.findUnique({ where: { slug } });
-      if (!existing) break;
-      slug = `${slugify(body.companyName)}-${randomSuffix()}`;
-      attempt++;
-    }
-
     const passwordHash = await hashPassword(body.password);
-
-    const tenant = await prisma.tenant.create({
-      data: { name: body.companyName, slug },
-    });
-
-    const user = await withTenant(tenant.id, async (db) => {
-      const created = await db.user.create({
-        data: {
-          tenantId: tenant.id,
-          email: body.email,
-          name: body.name,
-          role: "owner",
-          passwordHash,
-        },
-      });
-      await seedDefaultObjectTypes(db, tenant.id);
-      await ensureDefaultTicketPipeline(db, tenant.id);
-      await recordAudit(db, {
-        tenantId: tenant.id,
-        actorType: "USER",
-        actorId: created.id,
-        action: "tenant.create",
-      });
-      return created;
-    });
-
+    const { user, tenant } = await createTenantWithOwner({ ...body, passwordHash });
     const token = signSession({ userId: user.id, tenantId: tenant.id, role: user.role });
     return reply.code(201).send({ token, tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug } });
   });
@@ -89,7 +110,7 @@ export async function authRoutes(app: FastifyInstance) {
     // `lookup_user_by_email` function instead, same pattern as
     // findActiveTokenByPlaintext (apiTokensService.ts).
     const rows = await prisma.$queryRaw<
-      Array<{ id: string; tenant_id: string; password_hash: string; role: string }>
+      Array<{ id: string; tenant_id: string; password_hash: string | null; role: string }>
     >`SELECT * FROM lookup_user_by_email(${body.email})`;
     const user = rows[0];
     if (!user || !(await verifyPassword(body.password, user.password_hash))) {
@@ -98,6 +119,107 @@ export async function authRoutes(app: FastifyInstance) {
 
     const token = signSession({ userId: user.id, tenantId: user.tenant_id, role: user.role });
     return reply.send({ token });
+  });
+
+  // "Sign in/up with Google" (added 2026-12-14, see docs/ARCHITECTURE.md ->
+  // "Sign in/up with Google") - a plain browser navigation (an <a href>,
+  // not a fetch), so this redirects straight to Google rather than
+  // returning a JSON {url} for the frontend to then navigate to itself.
+  // Unauthenticated, like /auth/login - there's no session yet.
+  app.get("/auth/google/start", async (req, reply) => {
+    const { intent } = z.object({ intent: z.enum(["login", "signup"]) }).parse(req.query);
+    try {
+      return reply.redirect(buildGoogleAuthUrl(createGoogleAuthState(intent)));
+    } catch {
+      // Not configured (no GOOGLE_AUTH_CLIENT_ID/SECRET yet) - redirect back
+      // with a clean error rather than a bare 500, same destination every
+      // other failure in this flow lands on.
+      return reply.redirect(`${brand.url}/auth/google/continue?error=google_auth_failed`);
+    }
+  });
+
+  // Google's redirect target. Every outcome redirects on to the web app's
+  // own /auth/google/continue (reachable pre-auth, same as /accept-invite -
+  // see App.tsx) rather than rendering anything itself, since this is an
+  // API server with no pages of its own.
+  app.get("/auth/google/callback", async (req, reply) => {
+    const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
+    const continueUrl = `${brand.url}/auth/google/continue`;
+    if (error || !code || !state) {
+      return reply.redirect(`${continueUrl}?error=google_auth_failed`);
+    }
+
+    let intent;
+    try {
+      ({ intent } = verifyGoogleAuthState(state));
+    } catch {
+      return reply.redirect(`${continueUrl}?error=google_auth_failed`);
+    }
+
+    let identity;
+    try {
+      identity = await exchangeCodeForIdentity(code);
+    } catch {
+      // Either GoogleAuthNotConfiguredError (no real credentials set) or
+      // GoogleAuthVerificationError (identity didn't check out) - both are
+      // the same dead end for the visitor, so one error code covers both.
+      return reply.redirect(`${continueUrl}?error=google_auth_failed`);
+    }
+
+    // Same "oldest match wins" resolution as /auth/login's own
+    // lookup_user_by_email call - email isn't enforced globally unique
+    // (only per-tenant), so this is a known simplification, not new here.
+    const rows = await prisma.$queryRaw<Array<{ id: string; tenant_id: string; role: string }>>`
+      SELECT id, "tenantId" as tenant_id, role FROM lookup_user_by_email(${identity.email})
+    `;
+    const existing = rows[0];
+
+    if (existing) {
+      const token = signSession({ userId: existing.id, tenantId: existing.tenant_id, role: existing.role });
+      return reply.redirect(`${continueUrl}?token=${encodeURIComponent(token)}`);
+    }
+
+    if (intent === "login") {
+      return reply.redirect(`${continueUrl}?error=no_account`);
+    }
+
+    // intent === "signup", no existing user - a Nova tenant needs a company
+    // name Google never provides, so hand back a short-lived signed token
+    // instead of creating anything yet (see POST /auth/google/complete-signup).
+    const pendingToken = createPendingGoogleSignupToken({ email: identity.email, name: identity.name });
+    return reply.redirect(
+      `${continueUrl}?pendingToken=${encodeURIComponent(pendingToken)}&name=${encodeURIComponent(identity.name)}&email=${encodeURIComponent(identity.email)}`,
+    );
+  });
+
+  // Same rate limit as /auth/signup - this is the other route capable of
+  // creating a brand-new tenant.
+  app.post("/auth/google/complete-signup", { config: { rateLimit: { max: 5, timeWindow: "1 hour" } } }, async (req, reply) => {
+    const body = CompleteGoogleSignupBody.parse(req.body);
+
+    let claims;
+    try {
+      claims = verifyPendingGoogleSignupToken(body.pendingToken);
+    } catch {
+      return reply.code(400).send({ error: "This sign-up link has expired - please try signing up with Google again" });
+    }
+
+    // Re-check for a race: someone could have signed up with this email via
+    // a different path (or clicked the Google button twice) between the
+    // callback and this submit.
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM lookup_user_by_email(${claims.email})`;
+    if (rows[0]) {
+      return reply.code(409).send({ error: "An account with this email already exists - try logging in instead" });
+    }
+
+    const { user, tenant } = await createTenantWithOwner({
+      companyName: body.companyName,
+      name: claims.name,
+      email: claims.email,
+      passwordHash: null,
+    });
+    const token = signSession({ userId: user.id, tenantId: tenant.id, role: user.role });
+    return reply.code(201).send({ token, tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug } });
   });
 
   // Unauthenticated - the invited person has no session yet. Identity and

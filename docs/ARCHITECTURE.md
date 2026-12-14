@@ -5674,6 +5674,60 @@ Web: a `DashboardDigestEditor` (`Dashboards.tsx`), same collapsed-line-
 until-edited shape as `Forms.tsx`'s `FormDisplayEditor` - a frequency
 `<select>` plus a recipient checkbox list drawn from `listUsers()`.
 
+## Sign in/up with Google (added 2026-12-14)
+
+An ad-hoc user request, not a HubSpot-gap audit item - adds "Sign in with
+Google"/"Sign up with Google" buttons next to the existing password
+form. A separate Google Cloud OAuth client from the Calendar mini-app's
+(`GOOGLE_AUTH_CLIENT_ID`/`SECRET`, different scopes/redirect URI) - see
+`.env.example`.
+
+`User.passwordHash` is now `String?` - null means "this account only
+ever signed in via Google, it has no password". `verifyPassword` returns
+`false` immediately for a null hash instead of throwing; `changeOwnPassword`
+(`usersService.ts`) skips the current-password check entirely when the
+stored hash is null, letting a Google-only user set their first password
+without a misleading "incorrect password" error.
+
+Flow, built on Google's OAuth2 Authorization Code grant with identity
+verified via Google's own `tokeninfo` endpoint (`lib/googleAuthClient.ts`,
+same "trust the provider's official endpoint" posture as
+`googleCalendarClient.ts`):
+
+- `GET /auth/google/start?intent=login|signup` - a plain `<a href>`
+  navigation (not a fetch), 302s straight to Google with a signed,
+  short-lived `state` carrying the intent (`createGoogleAuthState`,
+  `lib/auth.ts`).
+- `GET /auth/google/callback` - verifies `state`, exchanges the code for
+  a verified `{email, name}`, then resolves the account via the same
+  `lookup_user_by_email` SQL function `/auth/login` already uses (oldest
+  tenant wins on an email shared across tenants - an existing
+  simplification, not new here). Found -> signs a session and redirects
+  to the web app with `?token=`. Not found + `intent=login` -> redirects
+  with `?error=no_account`. Not found + `intent=signup` -> Google never
+  provides a company name, so a Nova tenant can't be created yet; issues
+  a signed 15-minute "pending signup" token instead and redirects to
+  `/auth/google/continue?pendingToken=...`.
+- `POST /auth/google/complete-signup` - takes the pending token plus a
+  company name, re-checks for a race, then creates the tenant/owner via
+  the same `createTenantWithOwner` helper `/auth/signup` uses (shared
+  code, extracted this change), with `passwordHash: null`.
+
+All three routes are unauthenticated and listed in `plugins/auth.ts`'s
+`PUBLIC_ROUTES`, same as `/auth/login`/`/auth/signup`. Not configured
+(no real Google credentials) fails loudly but cleanly - every failure
+path redirects to `/auth/google/continue?error=google_auth_failed`
+rather than a bare 500, same "scaffolded to the credential boundary"
+convention as every other OAuth integration (ad platforms, QuickBooks).
+
+Web: `/auth/google/continue` is a new pre-auth-reachable path handled in
+`App.tsx` the same way as `/accept-invite` - plain `window.location`
+inspection before `BrowserRouter` mounts. `GoogleAuthContinue.tsx` reads
+`token`/`pendingToken`/`error` from the query string: a `token` logs the
+user in immediately; a `pendingToken` shows a one-field "company name"
+form that completes the signup; an `error` shows a plain message with a
+link back to the login form.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

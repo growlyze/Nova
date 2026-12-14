@@ -24,6 +24,16 @@ const PUBLIC_ROUTES = new Set([
   // from the signed invite token, not a bearer header (see
   // modules/users/usersService.ts).
   "/auth/accept-invite",
+  // "Sign in/up with Google" (added 2026-12-14, see docs/ARCHITECTURE.md ->
+  // "Sign in/up with Google") - same reasoning as the two routes above:
+  // none of these three carry a bearer token yet. /start and /callback are
+  // a plain browser navigation; identity in /callback comes from a signed
+  // `state` param, not a header (same pattern as the OAuth callbacks
+  // below). /complete-signup is the one POST here, gated by its own
+  // short-lived signed pending-signup token instead of a session.
+  "/auth/google/start",
+  "/auth/google/callback",
+  "/auth/google/complete-signup",
   // Stripe's signature check is the authentication here - see
   // modules/billing/billingWebhookRoutes.ts.
   "/billing/webhook",

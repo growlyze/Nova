@@ -33,6 +33,18 @@ export const env = {
     clientId: process.env.GOOGLE_CALENDAR_CLIENT_ID ?? "",
     clientSecret: process.env.GOOGLE_CALENDAR_CLIENT_SECRET ?? "",
   },
+  // "Sign in/up with Google" (added 2026-12-14) - a separate Google Cloud
+  // OAuth client from googleCalendar above (different scopes/redirect URI,
+  // and this one is live on every tenant's own login/signup page rather
+  // than an opt-in per-tenant integration). Same credential-boundary
+  // scaffold as every other provider below: empty by default, cleanly
+  // rejected (not a crash) until real credentials are supplied. See
+  // apps/api/src/lib/googleAuthClient.ts and docs/ARCHITECTURE.md -> "Sign
+  // in/up with Google".
+  googleAuth: {
+    clientId: process.env.GOOGLE_AUTH_CLIENT_ID ?? "",
+    clientSecret: process.env.GOOGLE_AUTH_CLIENT_SECRET ?? "",
+  },
   // Ad platform + social scheduling integrations (added 2026-12-01) -
   // scaffolded to the credential boundary, same as googleCalendar above:
   // one app-level OAuth app per platform (registered once, shared across

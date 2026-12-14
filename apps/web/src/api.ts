@@ -1243,6 +1243,15 @@ export const api = {
     }),
   login: (data: { email: string; password: string }) =>
     request<{ token: string }>("/auth/login", { method: "POST", body: JSON.stringify(data) }),
+  // "Sign in/up with Google" (added 2026-12-14, see docs/ARCHITECTURE.md ->
+  // "Sign in/up with Google") - a plain navigation URL, not a fetch call
+  // (the browser follows this to Google itself) - see AuthScreen.tsx.
+  googleAuthStartUrl: (intent: "login" | "signup") => `/api/auth/google/start?intent=${intent}`,
+  completeGoogleSignup: (data: { pendingToken: string; companyName: string }) =>
+    request<{ token: string; tenant: { id: string; name: string; slug: string } }>("/auth/google/complete-signup", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
   listObjectTypes: () => request<ObjectTypeDto[]>("/object-types"),
   listRecords: (objectType: string, opts?: { filter?: ListFilterConfig; take?: number; skip?: number; search?: string }) => {
     const params = new URLSearchParams();

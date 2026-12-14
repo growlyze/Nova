@@ -2,6 +2,24 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Sign in/up with Google
+
+Ad-hoc request, not a HubSpot-gap audit item. Adds "Sign in with
+Google"/"Sign up with Google" buttons to the auth screen. New separate
+OAuth client config (`GOOGLE_AUTH_CLIENT_ID`/`SECRET`, distinct from the
+Calendar mini-app's). `User.passwordHash` is now nullable - a
+Google-only account has none; `verifyPassword`/`changeOwnPassword`
+handle that cleanly. New routes `GET /auth/google/start`,
+`GET /auth/google/callback`, `POST /auth/google/complete-signup`
+(two-step signup since Google never provides a company name). New web
+route `/auth/google/continue` (`GoogleAuthContinue.tsx`), handled the
+same way as `/accept-invite`. Not configured in this environment yet -
+scaffolded to the credential boundary like every other OAuth
+integration; fails loudly but cleanly until real Google Cloud
+credentials are supplied. Full test coverage (`auth.test.ts`,
+`googleAuthClient.test.ts`, new cases in
+`authRoutes.integration.test.ts`).
+
 ## 2026-12-14 - Scheduled report/dashboard email digest
 
 Second item from a sixth HubSpot-gap audit. No new Prisma model - three

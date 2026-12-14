@@ -4,6 +4,7 @@ import { getToken } from "./api.js";
 import { AuthScreen } from "./AuthScreen.js";
 import { LandingPage } from "./LandingPage.js";
 import { AcceptInvite } from "./AcceptInvite.js";
+import { GoogleAuthContinue } from "./GoogleAuthContinue.js";
 import { SessionProvider } from "./session.js";
 import { ObjectTypesProvider } from "./objectTypesContext.js";
 import { Layout } from "./Layout.js";
@@ -68,6 +69,22 @@ export default function App() {
   // email link has no token yet (and shouldn't be forced through signup).
   if (window.location.pathname === "/accept-invite") {
     return <AcceptInvite onAccepted={() => setAuthed(true)} />;
+  }
+
+  // "Sign in/up with Google" (added 2026-12-14, see docs/ARCHITECTURE.md ->
+  // "Sign in/up with Google") - where GET /auth/google/callback redirects
+  // back to, same "reachable regardless of auth state" treatment as
+  // /accept-invite above.
+  if (window.location.pathname === "/auth/google/continue") {
+    return (
+      <GoogleAuthContinue
+        onAuthed={() => setAuthed(true)}
+        onBack={() => {
+          window.history.replaceState({}, "", "/");
+          setShowAuth({ mode: "login" });
+        }}
+      />
+    );
   }
 
   if (!authed) {

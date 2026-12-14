@@ -302,7 +302,12 @@ model User {
   email     String
   name      String
   role      String   @default("member") // owner | admin | member
-  passwordHash String
+  /// Nullable (added 2026-12-14, see docs/ARCHITECTURE.md -> "Sign in/up
+  /// with Google") - null for an account created via "Sign up with
+  /// Google" that's never set a traditional password. Password login
+  /// (authRoutes.ts) and changeOwnPassword (usersService.ts) both treat
+  /// null as "no password to check" rather than erroring.
+  passwordHash String?
   createdAt DateTime @default(now())
   permissionSetId String?
   permissionSet   PermissionSet? @relation(fields: [permissionSetId], references: [id], onDelete: SetNull)

@@ -187,9 +187,15 @@ export async function changeOwnPassword(
   params: { tenantId: string; userId: string; currentPassword: string; newPassword: string },
 ) {
   const user = await db.user.findFirstOrThrow({ where: { id: params.userId, tenantId: params.tenantId } });
-  const valid = await verifyPassword(params.currentPassword, user.passwordHash);
-  if (!valid) {
-    throw new InvalidCurrentPasswordError("Current password is incorrect");
+  // null passwordHash (added 2026-12-14, see docs/ARCHITECTURE.md -> "Sign
+  // in/up with Google") means a Google-signup account that's never set a
+  // traditional password - nothing to verify, this call sets the first
+  // one, rather than rejecting with a misleading "incorrect" error.
+  if (user.passwordHash) {
+    const valid = await verifyPassword(params.currentPassword, user.passwordHash);
+    if (!valid) {
+      throw new InvalidCurrentPasswordError("Current password is incorrect");
+    }
   }
   const passwordHash = await hashPassword(params.newPassword);
   await db.user.update({ where: { id: params.userId }, data: { passwordHash } });

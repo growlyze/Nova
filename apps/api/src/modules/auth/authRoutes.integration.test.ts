@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
-import { hashPassword, verifySession } from "../../lib/auth.js";
+import { createPendingGoogleSignupToken, hashPassword, verifySession } from "../../lib/auth.js";
 import { buildServer } from "../../server.js";
 
 const dbAvailable = await isDbAvailable();
@@ -90,5 +90,89 @@ describe.skipIf(!dbAvailable)("POST /auth/login", () => {
       payload: { email: "nobody@example.com", password: "WhateverPassword1" },
     });
     expect(res.statusCode).toBe(401);
+  });
+
+  // "Sign in/up with Google" (added 2026-12-14, see docs/ARCHITECTURE.md ->
+  // "Sign in/up with Google") - passwordHash is nullable for exactly this
+  // kind of account; password login must reject it the same generic way as
+  // a wrong password, not treat null as "any password matches".
+  it("rejects password login for a Google-only account (null passwordHash)", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, (db) =>
+      db.user.create({ data: { tenantId, email: "googleuser@example.com", name: "Google User", role: "owner", passwordHash: null } }),
+    );
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/login",
+      payload: { email: "googleuser@example.com", password: "anything-at-all" },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe.skipIf(!dbAvailable)('POST /auth/google/complete-signup (added 2026-12-14, see docs/ARCHITECTURE.md -> "Sign in/up with Google")', () => {
+  let tenantId: string;
+  let app: Awaited<ReturnType<typeof buildServer>>;
+
+  beforeAll(async () => {
+    app = await buildServer();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("creates a new tenant + owner user with a null passwordHash", async () => {
+    const pendingToken = createPendingGoogleSignupToken({ email: "newgoogleuser@example.com", name: "New Google User" });
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/google/complete-signup",
+      payload: { pendingToken, companyName: "Acme via Google" },
+    });
+
+    expect(res.statusCode).toBe(201);
+    const { token, tenant } = res.json() as { token: string; tenant: { id: string; name: string; slug: string } };
+    tenantId = tenant.id;
+    expect(tenant.name).toBe("Acme via Google");
+
+    const claims = verifySession(token);
+    expect(claims.tenantId).toBe(tenant.id);
+    expect(claims.role).toBe("owner");
+
+    const user = await withTenant(tenantId, (db) => db.user.findUniqueOrThrow({ where: { id: claims.userId } }));
+    expect(user.email).toBe("newgoogleuser@example.com");
+    expect(user.name).toBe("New Google User");
+    expect(user.passwordHash).toBeNull();
+  });
+
+  it("rejects an expired/invalid pending token", async () => {
+    tenantId = ""; // no tenant created in this test - don't re-cleanup the previous test's
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/google/complete-signup",
+      payload: { pendingToken: "not-a-real-token", companyName: "Acme" },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("rejects completing signup for an email that already has an account", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, (db) =>
+      db.user.create({ data: { tenantId, email: "alreadyexists@example.com", name: "Existing", role: "owner", passwordHash: "x" } }),
+    );
+    const pendingToken = createPendingGoogleSignupToken({ email: "alreadyexists@example.com", name: "Existing" });
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/google/complete-signup",
+      payload: { pendingToken, companyName: "Another Co" },
+    });
+    expect(res.statusCode).toBe(409);
   });
 });

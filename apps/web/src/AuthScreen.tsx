@@ -52,6 +52,10 @@ export function AuthScreen({
           Log in
         </button>
       </div>
+      <a className="google-auth-button" href={api.googleAuthStartUrl(mode)}>
+        {mode === "signup" ? "Sign up with Google" : "Sign in with Google"}
+      </a>
+      <div className="auth-divider">or</div>
       <form onSubmit={submit}>
         {mode === "signup" && (
           <>

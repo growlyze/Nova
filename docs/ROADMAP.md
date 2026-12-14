@@ -899,6 +899,15 @@ part of that explicit list.
   integration - fails loudly but cleanly without real Google credentials
   configured. See `docs/ARCHITECTURE.md` -> "Sign in/up with Google" and
   `docs/CHANGELOG.md` 2026-12-14.
+- **Quote/CPQ approval process** (2026-12-14) - third item from the sixth
+  HubSpot-gap audit. No new Prisma model - `quote`'s `status` ENUM gains
+  `pending_approval`/`approved`/`rejected`, plus new `approver_id`
+  (`USER` fieldType) and `approval_note` properties. New
+  `requestQuoteApproval`/`approveQuote`/`rejectQuote`
+  (`quotesService.ts`), gated to the quote's assigned approver or an
+  owner/admin. `Quotes.tsx` gained a `QuoteApproval` component. See
+  `docs/ARCHITECTURE.md` -> "Quote/CPQ approval process" and
+  `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1190,3 +1199,6 @@ part of that explicit list.
     Second item from the sixth HubSpot-gap audit. See the shipped-items
     log above and `docs/ARCHITECTURE.md` -> "Scheduled report/dashboard
     email digest".
+42. ~~Quote/CPQ approval process~~ - **done 2026-12-14**. Third item from
+    the sixth HubSpot-gap audit. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Quote/CPQ approval process".

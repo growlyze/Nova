@@ -4,6 +4,7 @@ import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, deleteRecord, updateRecord, ValidationError } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
 import { resolveEffectivePriceBookId, resolveEffectiveUnitPrice } from "../priceBooks/priceBooksService.js";
+import { ForbiddenError } from "../../lib/roles.js";
 
 const LINE_ITEM_LABEL = "line_item_of";
 
@@ -277,6 +278,95 @@ export async function setQuoteStatus(
     tenantId: params.tenantId,
     recordId: params.quoteId,
     properties,
+    actorType: params.actorType,
+    actorId: params.actorId,
+  });
+}
+
+async function getQuoteRecord(db: TenantDb, tenantId: string, quoteId: string) {
+  const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+  return db.crmRecord.findFirstOrThrow({ where: { id: quoteId, tenantId, objectTypeId: quoteType.id } });
+}
+
+/** Only this quote's assigned approver, or an owner/admin, may approve or
+ * reject it - same owner/admin bypass tier used by every other capability
+ * check in this app (lib/roles.ts), reused here rather than invented fresh
+ * since there's no permission-set capability granular enough for "approve
+ * this one quote" and HubSpot's own approval feature works the same way
+ * (the named approver, or an account admin, can act on it). */
+async function assertCanActOnApproval(db: TenantDb, params: { tenantId: string; quote: { properties: unknown }; actorUserId: string }) {
+  const approverId = (params.quote.properties as Record<string, unknown>).approver_id;
+  if (approverId && approverId === params.actorUserId) return;
+  const actor = await db.user.findUniqueOrThrow({ where: { id: params.actorUserId } });
+  if (actor.role === "owner" || actor.role === "admin") return;
+  throw new ForbiddenError("Only this quote's assigned approver, or an owner/admin, can approve or reject it.");
+}
+
+/**
+ * Quote/CPQ approval process (added 2026-12-14, see docs/ARCHITECTURE.md ->
+ * "Quote/CPQ approval process") - HubSpot's real "quote approvals": before
+ * a quote is sent, a rep can route it to a manager for sign-off instead of
+ * sending it straight away. Only `draft` or a previously `rejected` quote
+ * can (re)enter the approval queue - a quote already `pending_approval`,
+ * `approved`, or further along shouldn't silently restart the process.
+ */
+export async function requestQuoteApproval(
+  db: TenantDb,
+  params: { tenantId: string; quoteId: string; approverUserId: string; actorType: ActorType; actorId: string },
+) {
+  const quote = await getQuoteRecord(db, params.tenantId, params.quoteId);
+  const status = (quote.properties as Record<string, unknown>).status ?? "draft";
+  if (status !== "draft" && status !== "rejected") {
+    throw new ValidationError(`Can't request approval for a quote that's already "${status}".`);
+  }
+
+  const approverExists = await db.user.count({ where: { tenantId: params.tenantId, id: params.approverUserId } });
+  if (!approverExists) throw new ValidationError("Approver must be a user in this tenant.");
+
+  // Clears any previous rejection note on resubmission - nothing stale left
+  // over from a prior round.
+  return updateRecord(db, {
+    tenantId: params.tenantId,
+    recordId: params.quoteId,
+    properties: { status: "pending_approval", approver_id: params.approverUserId, approval_note: null },
+    actorType: params.actorType,
+    actorId: params.actorId,
+  });
+}
+
+export async function approveQuote(
+  db: TenantDb,
+  params: { tenantId: string; quoteId: string; actorUserId: string; actorType: ActorType; actorId: string },
+) {
+  const quote = await getQuoteRecord(db, params.tenantId, params.quoteId);
+  if ((quote.properties as Record<string, unknown>).status !== "pending_approval") {
+    throw new ValidationError("Only a quote pending approval can be approved.");
+  }
+  await assertCanActOnApproval(db, { tenantId: params.tenantId, quote, actorUserId: params.actorUserId });
+
+  return updateRecord(db, {
+    tenantId: params.tenantId,
+    recordId: params.quoteId,
+    properties: { status: "approved" },
+    actorType: params.actorType,
+    actorId: params.actorId,
+  });
+}
+
+export async function rejectQuote(
+  db: TenantDb,
+  params: { tenantId: string; quoteId: string; note?: string; actorUserId: string; actorType: ActorType; actorId: string },
+) {
+  const quote = await getQuoteRecord(db, params.tenantId, params.quoteId);
+  if ((quote.properties as Record<string, unknown>).status !== "pending_approval") {
+    throw new ValidationError("Only a quote pending approval can be rejected.");
+  }
+  await assertCanActOnApproval(db, { tenantId: params.tenantId, quote, actorUserId: params.actorUserId });
+
+  return updateRecord(db, {
+    tenantId: params.tenantId,
+    recordId: params.quoteId,
+    properties: { status: "rejected", approval_note: params.note?.trim() || null },
     actorType: params.actorType,
     actorId: params.actorId,
   });

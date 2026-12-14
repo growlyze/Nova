@@ -4,7 +4,17 @@ import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, ValidationError } from "../records/recordsService.js";
-import { addLineItem, getDealLineItems, getQuoteWithLineItems, removeLineItem, setQuoteStatus } from "./quotesService.js";
+import { ForbiddenError } from "../../lib/roles.js";
+import {
+  addLineItem,
+  approveQuote,
+  getDealLineItems,
+  getQuoteWithLineItems,
+  rejectQuote,
+  removeLineItem,
+  requestQuoteApproval,
+  setQuoteStatus,
+} from "./quotesService.js";
 
 const dbAvailable = await isDbAvailable();
 
@@ -183,6 +193,146 @@ describe.skipIf(!dbAvailable)("quotes - line-item discounts & tax (added 2026-12
         actorId: "test",
       });
       expect((lineItem.properties as Record<string, unknown>).line_total).toBe(0);
+    });
+  });
+});
+
+describe.skipIf(!dbAvailable)("quote/CPQ approval process (added 2026-12-14, see docs/ARCHITECTURE.md -> \"Quote/CPQ approval process\")", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  async function makeQuote(tenantId: string, status = "draft") {
+    return withTenant(tenantId, async (db) => {
+      const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+      return createRecord(db, {
+        tenantId,
+        objectTypeId: quoteType.id,
+        properties: { name: "Test quote", status },
+        actorType: "USER",
+        actorId: "test",
+      });
+    });
+  }
+
+  it("moves a draft quote to pending_approval and records the approver", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      const approver = await db.user.create({ data: { tenantId, email: "manager@example.com", name: "Manager", role: "member", passwordHash: "x" } });
+      await requestQuoteApproval(db, { tenantId, quoteId: quote.id, approverUserId: approver.id, actorType: "USER", actorId: "test" });
+
+      const { quote: fetched } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      const props = fetched.properties as Record<string, unknown>;
+      expect(props.status).toBe("pending_approval");
+      expect(props.approver_id).toBe(approver.id);
+    });
+  });
+
+  it("rejects requesting approval for an approver outside the tenant", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      await expect(
+        requestQuoteApproval(db, { tenantId, quoteId: quote.id, approverUserId: "no-such-user", actorType: "USER", actorId: "test" }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  it("rejects requesting approval for a quote that isn't draft or rejected", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId, "sent");
+
+    await withTenant(tenantId, async (db) => {
+      const approver = await db.user.create({ data: { tenantId, email: "manager@example.com", name: "Manager", role: "member", passwordHash: "x" } });
+      await expect(
+        requestQuoteApproval(db, { tenantId, quoteId: quote.id, approverUserId: approver.id, actorType: "USER", actorId: "test" }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  it("lets the assigned approver approve a pending quote", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      const approver = await db.user.create({ data: { tenantId, email: "manager@example.com", name: "Manager", role: "member", passwordHash: "x" } });
+      await requestQuoteApproval(db, { tenantId, quoteId: quote.id, approverUserId: approver.id, actorType: "USER", actorId: "test" });
+      await approveQuote(db, { tenantId, quoteId: quote.id, actorUserId: approver.id, actorType: "USER", actorId: approver.id });
+
+      const { quote: fetched } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect((fetched.properties as Record<string, unknown>).status).toBe("approved");
+    });
+  });
+
+  it("rejects approval from someone who isn't the assigned approver or an owner/admin", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      const approver = await db.user.create({ data: { tenantId, email: "manager@example.com", name: "Manager", role: "member", passwordHash: "x" } });
+      const bystander = await db.user.create({ data: { tenantId, email: "rep@example.com", name: "Rep", role: "member", passwordHash: "x" } });
+      await requestQuoteApproval(db, { tenantId, quoteId: quote.id, approverUserId: approver.id, actorType: "USER", actorId: "test" });
+
+      await expect(
+        approveQuote(db, { tenantId, quoteId: quote.id, actorUserId: bystander.id, actorType: "USER", actorId: bystander.id }),
+      ).rejects.toThrow(ForbiddenError);
+    });
+  });
+
+  it("lets an owner approve a pending quote even if they aren't the assigned approver", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      const approver = await db.user.create({ data: { tenantId, email: "manager@example.com", name: "Manager", role: "member", passwordHash: "x" } });
+      const owner = await db.user.create({ data: { tenantId, email: "owner@example.com", name: "Owner", role: "owner", passwordHash: "x" } });
+      await requestQuoteApproval(db, { tenantId, quoteId: quote.id, approverUserId: approver.id, actorType: "USER", actorId: "test" });
+      await approveQuote(db, { tenantId, quoteId: quote.id, actorUserId: owner.id, actorType: "USER", actorId: owner.id });
+
+      const { quote: fetched } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect((fetched.properties as Record<string, unknown>).status).toBe("approved");
+    });
+  });
+
+  it("rejecting a pending quote records the note and lets it be resubmitted", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      const approver = await db.user.create({ data: { tenantId, email: "manager@example.com", name: "Manager", role: "member", passwordHash: "x" } });
+      await requestQuoteApproval(db, { tenantId, quoteId: quote.id, approverUserId: approver.id, actorType: "USER", actorId: "test" });
+      await rejectQuote(db, { tenantId, quoteId: quote.id, note: "Discount too deep", actorUserId: approver.id, actorType: "USER", actorId: approver.id });
+
+      const { quote: afterReject } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      const rejectedProps = afterReject.properties as Record<string, unknown>;
+      expect(rejectedProps.status).toBe("rejected");
+      expect(rejectedProps.approval_note).toBe("Discount too deep");
+
+      // Resubmitting clears the stale note from the prior round.
+      await requestQuoteApproval(db, { tenantId, quoteId: quote.id, approverUserId: approver.id, actorType: "USER", actorId: "test" });
+      const { quote: resubmitted } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      const resubmittedProps = resubmitted.properties as Record<string, unknown>;
+      expect(resubmittedProps.status).toBe("pending_approval");
+      expect(resubmittedProps.approval_note).toBeNull();
+    });
+  });
+
+  it("rejects approving/rejecting a quote that isn't pending_approval", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId, "draft");
+
+    await withTenant(tenantId, async (db) => {
+      await expect(
+        approveQuote(db, { tenantId, quoteId: quote.id, actorUserId: "test", actorType: "USER", actorId: "test" }),
+      ).rejects.toThrow(ValidationError);
+      await expect(
+        rejectQuote(db, { tenantId, quoteId: quote.id, actorUserId: "test", actorType: "USER", actorId: "test" }),
+      ).rejects.toThrow(ValidationError);
     });
   });
 });

@@ -1471,6 +1471,11 @@ export const api = {
   ) => request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
   removeQuoteLineItem: (quoteId: string, lineItemId: string) =>
     request<void>(`/quotes/${quoteId}/line-items/${lineItemId}`, { method: "DELETE" }),
+  requestQuoteApproval: (quoteId: string, approverUserId: string) =>
+    request<CrmRecordDto>(`/quotes/${quoteId}/request-approval`, { method: "POST", body: JSON.stringify({ approverUserId }) }),
+  approveQuote: (quoteId: string) => request<CrmRecordDto>(`/quotes/${quoteId}/approve`, { method: "POST" }),
+  rejectQuote: (quoteId: string, note?: string) =>
+    request<CrmRecordDto>(`/quotes/${quoteId}/reject`, { method: "POST", body: JSON.stringify({ note }) }),
   getMarketingEvent: (eventId: string) => request<EventWithRegistrationsDto>(`/marketing-events/${eventId}`),
   registerEventContact: (eventId: string, contactId: string) =>
     request<CrmRecordDto>(`/marketing-events/${eventId}/registrations`, { method: "POST", body: JSON.stringify({ contactId }) }),

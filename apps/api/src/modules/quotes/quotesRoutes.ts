@@ -2,7 +2,15 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { addLineItem, getQuoteWithLineItems, removeLineItem } from "./quotesService.js";
+import { addLineItem, approveQuote, getQuoteWithLineItems, rejectQuote, removeLineItem, requestQuoteApproval } from "./quotesService.js";
+
+const RequestApprovalBody = z.object({
+  approverUserId: z.string().min(1),
+});
+
+const RejectQuoteBody = z.object({
+  note: z.string().optional(),
+});
 
 const AddLineItemBody = z.object({
   productName: z.string().min(1),
@@ -54,5 +62,46 @@ export async function quotesRoutes(app: FastifyInstance) {
       removeLineItem(db, { tenantId: session.tenantId, quoteId, lineItemId, actorId: session.userId }),
     );
     return reply.code(204).send();
+  });
+
+  // Quote/CPQ approval process (added 2026-12-14, see docs/ARCHITECTURE.md
+  // -> "Quote/CPQ approval process").
+  app.post("/quotes/:quoteId/request-approval", async (req) => {
+    const session = requireSession(req);
+    const { quoteId } = req.params as { quoteId: string };
+    const body = RequestApprovalBody.parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      requestQuoteApproval(db, {
+        tenantId: session.tenantId,
+        quoteId,
+        approverUserId: body.approverUserId,
+        actorType: "USER",
+        actorId: session.userId,
+      }),
+    );
+  });
+
+  app.post("/quotes/:quoteId/approve", async (req) => {
+    const session = requireSession(req);
+    const { quoteId } = req.params as { quoteId: string };
+    return withTenant(session.tenantId, (db) =>
+      approveQuote(db, { tenantId: session.tenantId, quoteId, actorUserId: session.userId, actorType: "USER", actorId: session.userId }),
+    );
+  });
+
+  app.post("/quotes/:quoteId/reject", async (req) => {
+    const session = requireSession(req);
+    const { quoteId } = req.params as { quoteId: string };
+    const body = RejectQuoteBody.parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      rejectQuote(db, {
+        tenantId: session.tenantId,
+        quoteId,
+        note: body.note,
+        actorUserId: session.userId,
+        actorType: "USER",
+        actorId: session.userId,
+      }),
+    );
   });
 }

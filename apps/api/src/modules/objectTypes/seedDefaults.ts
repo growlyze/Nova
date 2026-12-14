@@ -547,12 +547,26 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
         name: "status",
         label: "Status",
         fieldType: "ENUM",
-        options: { choices: ["draft", "sent", "accepted", "declined"] },
+        // pending_approval/approved/rejected added 2026-12-14 (see
+        // docs/ARCHITECTURE.md -> "Quote/CPQ approval process") - a quote
+        // only ever enters these three via requestQuoteApproval/
+        // approveQuote/rejectQuote (quotesService.ts), never free-form.
+        options: { choices: ["draft", "pending_approval", "approved", "rejected", "sent", "accepted", "declined"] },
         group: "Quote information",
         isPinned: true,
       },
       { name: "expiration_date", label: "Expiration date", fieldType: "DATE", group: "Quote information" },
       { name: "total_amount", label: "Total amount", fieldType: "NUMBER", group: "Quote information", isPinned: true },
+      // Quote approval process (added 2026-12-14) - set only by
+      // requestQuoteApproval (quotesService.ts), same "USER fieldType
+      // reused everywhere there's an assignee" convention as owner_id
+      // above. Reusing the USER fieldType also means setting it fires the
+      // existing generic notifyUserPropertyAssignments hook for free - the
+      // approver gets notified with no new notification plumbing.
+      { name: "approver_id", label: "Approver", fieldType: "USER", group: "Quote information" },
+      // Set only by rejectQuote - the reason shown to the rep so they know
+      // what to fix before resubmitting.
+      { name: "approval_note", label: "Approval note", fieldType: "TEXT", group: "Quote information" },
       // Which price_book this quote's catalog line items price against -
       // same "another record's id as a plain string property" pattern as
       // price_book_entry's own price_book_id/product_id above. Left unset,

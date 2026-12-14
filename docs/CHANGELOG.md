@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Quote/CPQ approval process
+
+Third item from the sixth HubSpot-gap audit. No new Prisma model -
+`quote`'s `status` ENUM gains `pending_approval`/`approved`/`rejected`,
+plus new `approver_id` (`USER` fieldType) and `approval_note` properties.
+New `requestQuoteApproval`/`approveQuote`/`rejectQuote`
+(`quotesService.ts`), routed as `POST /quotes/:id/request-approval`,
+`POST /quotes/:id/approve`, `POST /quotes/:id/reject`. Approve/reject are
+gated to the quote's assigned approver or an owner/admin (`ForbiddenError`
+otherwise). `Quotes.tsx` gained a `QuoteApproval` component. New
+integration tests.
+
 ## 2026-12-14 - Sign in/up with Google
 
 Ad-hoc request, not a HubSpot-gap audit item. Adds "Sign in with

@@ -5728,6 +5728,54 @@ user in immediately; a `pendingToken` shows a one-field "company name"
 form that completes the signup; an `error` shows a plain message with a
 link back to the login form.
 
+## Quote/CPQ approval process (added 2026-12-14)
+
+Third item from the sixth HubSpot-gap audit - HubSpot's real "quote
+approvals": before sending a quote, a rep can route it to a manager for
+sign-off instead of sending it straight away. No new Prisma model - built
+entirely on the existing generic `quote` object type (`seedDefaults.ts`):
+
+- `status`'s ENUM choices gain three new values -
+  `pending_approval`/`approved`/`rejected`, alongside the existing
+  `draft`/`sent`/`accepted`/`declined`. A quote only ever enters these
+  three via the new service functions below, never free-form.
+- `approver_id: USER` - same `fieldType: "USER"` convention as every
+  other "assignee" property (`owner_id`, `assigned_to_user_id`, ...).
+  Setting it fires the existing generic `notifyUserPropertyAssignments`
+  hook for free - the approver gets notified with no new notification
+  plumbing.
+- `approval_note: TEXT` - the reason shown to the rep when rejected.
+
+Three new functions in `quotesService.ts`:
+
+- `requestQuoteApproval` - only a `draft` or previously `rejected` quote
+  can (re)enter the queue; validates the approver is a user in this
+  tenant; sets `status: "pending_approval"` and `approver_id`, clearing
+  any stale `approval_note` from a prior round.
+- `approveQuote` / `rejectQuote` - both require `status ===
+  "pending_approval"`, and both are gated to only the quote's assigned
+  approver, or an owner/admin - same owner/admin-bypass tier
+  (`lib/roles.ts`) used by every other capability check in this app,
+  reused here rather than inventing a new one, since there's no
+  permission-set capability granular enough for "approve this one quote"
+  and real HubSpot's own feature works the same way (the named approver,
+  or an account admin, can act on it). A mismatch throws the existing
+  `ForbiddenError` (already mapped to 403 app-wide).
+
+Routed as `POST /quotes/:id/request-approval`, `POST /quotes/:id/approve`,
+`POST /quotes/:id/reject`. Same "dedicated route enforces the guard, the
+generic property-update path stays open" posture as stage-gating
+(`moveRecordToStage`) - this doesn't lock down `PATCH` on a quote's raw
+`status` property, consistent with the rest of this app's permission
+model (an edit-capable user can already set `status` directly, e.g. to
+record a verbal/offline agreement - see `setQuoteStatus`'s own doc
+comment).
+
+Web: a new `QuoteApproval` component (`Quotes.tsx`) above the line-item
+table - a "Request approval from..." picker on `draft`/`rejected`, an
+"Approve"/"Reject" pair (shown only to the assigned approver or an
+owner/admin) on `pending_approval`, and the rejection note on `rejected`.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -1,9 +1,115 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type CrmRecordDto, type QuoteWithLineItemsDto } from "./api.js";
+import { api, type CrmRecordDto, type QuoteWithLineItemsDto, type UserDto } from "./api.js";
 import { useSession } from "./session.js";
 import { formatMoney } from "./money.js";
 
-const STATUSES = ["draft", "sent", "accepted", "declined"];
+const STATUSES = ["draft", "pending_approval", "approved", "rejected", "sent", "accepted", "declined"];
+
+/**
+ * Quote/CPQ approval process (added 2026-12-14, see docs/ARCHITECTURE.md ->
+ * "Quote/CPQ approval process") - "Request approval" picks an approver and
+ * moves the quote to pending_approval; only that approver (or an
+ * owner/admin, enforced server-side in quotesService.ts) sees the
+ * Approve/Reject buttons. A rejected quote shows its note and can be
+ * resubmitted from scratch.
+ */
+function QuoteApproval({
+  quote,
+  users,
+  myUserId,
+  myRole,
+  onChanged,
+}: {
+  quote: CrmRecordDto;
+  users: UserDto[];
+  myUserId: string;
+  myRole: string;
+  onChanged: () => void;
+}) {
+  const [approverId, setApproverId] = useState("");
+  const [rejectNote, setRejectNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const status = String(quote.properties.status ?? "draft");
+  const currentApproverId = String(quote.properties.approver_id ?? "");
+  const canActOnApproval = myRole === "owner" || myRole === "admin" || currentApproverId === myUserId;
+
+  async function requestApproval(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.requestQuoteApproval(quote.id, approverId);
+      setApproverId("");
+      setError(null);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to request approval");
+    }
+  }
+
+  async function approve() {
+    try {
+      await api.approveQuote(quote.id);
+      setError(null);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to approve quote");
+    }
+  }
+
+  async function reject() {
+    try {
+      await api.rejectQuote(quote.id, rejectNote || undefined);
+      setRejectNote("");
+      setError(null);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reject quote");
+    }
+  }
+
+  return (
+    <div className="nova-hint">
+      {error && <p className="error">{error}</p>}
+      {(status === "draft" || status === "rejected") && (
+        <form className="inline-form" onSubmit={requestApproval}>
+          <select value={approverId} onChange={(e) => setApproverId(e.target.value)} required>
+            <option value="">Request approval from...</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+          <button type="submit">Request approval</button>
+        </form>
+      )}
+      {status === "pending_approval" && (
+        <p>
+          Pending approval from {users.find((u) => u.id === currentApproverId)?.name ?? "someone"}.
+          {canActOnApproval && (
+            <>
+              {" "}
+              <button type="button" onClick={approve}>
+                Approve
+              </button>{" "}
+              <input placeholder="Rejection note (optional)" value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} />{" "}
+              <button type="button" onClick={reject}>
+                Reject
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {status === "approved" && <p>Approved - ready to send.</p>}
+      {status === "rejected" && (
+        <p>
+          Rejected{quote.properties.approval_note ? `: ${String(quote.properties.approval_note)}` : "."} Request approval again above
+          once it's fixed.
+        </p>
+      )}
+    </div>
+  );
+}
 
 function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () => void }) {
   const { me } = useSession();
@@ -13,6 +119,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
   const [bookPrices, setBookPrices] = useState<Record<string, number>>({});
   const [currencies, setCurrencies] = useState<CrmRecordDto[]>([]);
   const [baseCurrency, setBaseCurrency] = useState("USD");
+  const [users, setUsers] = useState<UserDto[]>([]);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [productName, setProductName] = useState("");
   const [quantity, setQuantity] = useState(1);
@@ -36,6 +143,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
     api.listRecords("product").then(setProducts).catch(() => setProducts([]));
     api.listRecords("price_book").then(setPriceBooks).catch(() => setPriceBooks([]));
     api.listRecords("currency").then(setCurrencies).catch(() => setCurrencies([]));
+    api.listUsers().then(setUsers).catch(() => setUsers([]));
     api
       .getBaseCurrency()
       .then((r) => setBaseCurrency(r.code))
@@ -186,6 +294,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
         </a>
       </div>
       {error && <p className="error">{error}</p>}
+      <QuoteApproval quote={data.quote} users={users} myUserId={me.userId} myRole={me.role} onChanged={load} />
       {String(data.quote.properties.status ?? "") === "accepted" && !!data.quote.properties.signed_by_name && (
         <div className="nova-hint">
           Signed by {String(data.quote.properties.signed_by_name)}

@@ -5522,6 +5522,44 @@ above `DealSplits.tsx`, same catalog-pick/discount/tax form as
 `Quotes.tsx`'s line-item editor, pointed at `/deals/:dealId/line-items`
 instead of `/quotes/:quoteId/line-items`.
 
+## Calls-to-action (CTA) tool (added 2026-12-14)
+
+Fourth item from the fifth HubSpot-gap audit. No standalone, reusable,
+trackable CTA object existed - only the on-page A/B-testing feature's
+hardcoded conversion button, which isn't reusable across pages. Built
+with the same embeddable-iframe + view/click-tracking shape as Lead
+Forms (`leadFormsService.ts`), two new small Prisma models:
+
+- `CallToAction` - `name`, `buttonText`, `targetUrl`, `createdBy`.
+  `createCta` rejects a non-http(s) `targetUrl` at creation time via
+  `lib/html.ts`'s existing `safeUrl` (no new URL-validation code).
+- `CtaEvent` - one row per view/click, `isClick: Boolean` playing the
+  same role `LeadFormView.isConversion` does; `getCtaAnalytics` is
+  live-computed, same as `getFormAnalytics`.
+
+Both get RLS via `packages/db/sql/enable-rls.sql`'s existing table-array
+loop (no join-based policy needed - both carry a direct `tenantId`).
+
+Public flow (`publicCtaRoutes.ts`): `GET /public/cta/:tenantSlug/:ctaId`
+renders a plain `<a>` button (`ctaRenderer.ts`, iframe-embeddable, no JS
+needed) and records a view; the button's href is
+`/public/cta/:tenantSlug/:ctaId/click`, NOT `targetUrl` directly - that
+route records a click, re-checks `safeUrl` defensively (a redirect route
+is exactly the kind of place a stored value should never be trusted
+blind), and then 302-redirects to the real destination. This two-hop
+path is the only way clicks get measured at all. Rate-limited
+(60/minute) like every other unauthenticated write-capable route.
+
+Deliberately NOT wired into the generic campaign-asset-attribution
+system (`campaignAssetsService.ts`, which EmailBlast/LandingPage/
+BlogPost/LeadForm/SocialPost all plug into) in this first pass - adding a
+6th asset type there was out of scope for the audit item this closes.
+
+Web: `CallsToAction.tsx`, patterned directly on `Forms.tsx` - a
+create-form, a list of CTAs each showing live view/click analytics and
+an embed snippet, and a delete button. Routed at `/ctas`, nav entry under
+the "Marketing" group next to "Forms" in `navGroups.ts`.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

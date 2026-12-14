@@ -190,6 +190,8 @@ model Tenant {
   chatflowOptions        ChatflowOption[]
   subscriptionTypes      SubscriptionType[]
   subscriptionTypeOptOuts SubscriptionTypeOptOut[]
+  callToActions          CallToAction[]
+  ctaEvents              CtaEvent[]
 }
 
 /// A tenant-defined, named checklist of capabilities - the customizable
@@ -2282,4 +2284,46 @@ model EmailBlast {
   winningVariant    String?   // A | B, set once finalized
 
   @@index([tenantId, campaignId])
+}
+
+/// Calls-to-action (CTA) tool (added 2026-12-14, see docs/ARCHITECTURE.md
+/// -> "Calls-to-action (CTA) tool") - fourth item from the fifth
+/// HubSpot-gap audit. A standalone, reusable, trackable button/banner a
+/// marketer creates once and embeds anywhere via <iframe> (same pattern
+/// as LeadForm) - distinct from the existing on-page A/B-testing feature's
+/// hardcoded conversion button, which isn't reusable across pages. Clicks
+/// route through a tracked redirect (publicCtaRoutes.ts) so views/clicks
+/// are measured before the visitor reaches targetUrl. Deliberately not
+/// wired into the generic campaign-asset-attribution system
+/// (campaignAssetsService.ts) in this first pass - out of scope for the
+/// audit item this closes.
+model CallToAction {
+  id         String   @id @default(uuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String
+  buttonText String
+  targetUrl  String
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  events CtaEvent[]
+
+  @@index([tenantId])
+}
+
+/// One row per view/click of a CallToAction's embed - same
+/// live-aggregated, never-a-rolling-counter shape as LeadFormView
+/// (`isClick` here plays the same role LeadFormView.isConversion does).
+model CtaEvent {
+  id        String       @id @default(uuid())
+  tenantId  String
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ctaId     String
+  cta       CallToAction @relation(fields: [ctaId], references: [id], onDelete: Cascade)
+  isClick   Boolean      @default(false)
+  referrer  String?
+  createdAt DateTime     @default(now())
+
+  @@index([tenantId, ctaId])
 }

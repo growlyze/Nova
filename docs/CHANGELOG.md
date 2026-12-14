@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Calls-to-action (CTA) tool
+
+Fourth item from the fifth HubSpot-gap audit. Two new small Prisma models:
+`CallToAction` (name/buttonText/targetUrl) and `CtaEvent` (one row per
+view/click, same `isClick` flag shape as `LeadFormView.isConversion`).
+`createCta` rejects a non-http(s) `targetUrl` via the existing `safeUrl`
+helper. New public embed/click-tracking flow
+(`GET /public/cta/:tenantSlug/:ctaId` renders a button, its href points at
+`/public/cta/:tenantSlug/:ctaId/click`, which records the click and
+302-redirects to the real destination - the only way clicks get
+measured). New `CallsToAction.tsx` admin page (patterned on `Forms.tsx`),
+routed at `/ctas`. New integration tests. RLS added for both new tables.
+
 ## 2026-12-14 - Line items directly on Deals
 
 Third item from the fifth HubSpot-gap audit. `addLineItem`/`removeLineItem`

@@ -851,6 +851,14 @@ part of that explicit list.
   pre-existing bug where a soft-deleted ("removed") line item kept
   counting toward the recalculated total. See `docs/ARCHITECTURE.md` ->
   "Line items directly on Deals" and `docs/CHANGELOG.md` 2026-12-14.
+- **Calls-to-action (CTA) tool** (2026-12-14) - fourth item from the
+  fifth HubSpot-gap audit. Two new small Prisma models: `CallToAction`
+  and `CtaEvent` (view/click tracking, same `isClick` flag shape as
+  `LeadFormView.isConversion`). New public embed + click-tracking
+  redirect flow, rate-limited like other unauthenticated write routes.
+  New `CallsToAction.tsx` admin page patterned on `Forms.tsx`, routed at
+  `/ctas`. See `docs/ARCHITECTURE.md` -> "Calls-to-action (CTA) tool" and
+  `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1121,13 +1129,9 @@ part of that explicit list.
     2026-12-14**. Third item from the fifth HubSpot-gap audit. See the
     shipped-items log above and `docs/ARCHITECTURE.md` -> "Line items
     directly on Deals".
-38. **Calls-to-action (CTA) tool** - no standalone, reusable, trackable
-    CTA object exists (confirmed: no `CallToAction` model in
-    `schema.prisma`) - only the on-page A/B-testing feature's hardcoded
-    conversion button. Needs 2 new small Prisma models
-    (`CallToAction` + a view/click tracking pair) plus a public embed/
-    redirect route and a simple admin page, patterned on the existing
-    Lead Forms feature. Fourth item from the fifth audit.
+38. ~~Calls-to-action (CTA) tool~~ - **done 2026-12-14**. Fourth item from
+    the fifth HubSpot-gap audit. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Calls-to-action (CTA) tool".
 39. **Pop-up / slide-in lead-capture forms with display rules** -
     `LeadForm` only supports a static `<iframe>` embed - no display type
     (banner/box/slide-in) or trigger rules (time delay, scroll %, exit

@@ -31,7 +31,8 @@ BEGIN
       'TrackingVisitor', 'TrackingEvent', 'LeadFormView',
       'DocumentShare', 'VideoShare', 'SlackIntegration', 'ObjectListPreference',
       'QuickBooksConnection', 'RecordSidebarPreference', 'Notification',
-      'ConversationRoutingRule', 'SubscriptionType', 'SubscriptionTypeOptOut'
+      'ConversationRoutingRule', 'SubscriptionType', 'SubscriptionTypeOptOut',
+      'CallToAction', 'CtaEvent'
     ])
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

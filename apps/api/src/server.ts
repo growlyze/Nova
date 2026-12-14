@@ -31,6 +31,8 @@ import { publicAbTestRoutes } from "./modules/pages/publicAbTestRoutes.js";
 import { AbTestSlugConflictError } from "./modules/pages/abTestsService.js";
 import { leadFormsRoutes } from "./modules/forms/leadFormsRoutes.js";
 import { publicLeadFormRoutes } from "./modules/forms/publicLeadFormRoutes.js";
+import { ctaRoutes } from "./modules/cta/ctaRoutes.js";
+import { publicCtaRoutes } from "./modules/cta/publicCtaRoutes.js";
 import { bookingPagesRoutes } from "./modules/meetings/bookingPagesRoutes.js";
 import { publicBookingPageRoutes } from "./modules/meetings/publicBookingPageRoutes.js";
 import { conversationsRoutes } from "./modules/conversations/conversationsRoutes.js";
@@ -357,6 +359,8 @@ export async function buildServer() {
   await app.register(publicAbTestRoutes);
   await app.register(leadFormsRoutes);
   await app.register(publicLeadFormRoutes);
+  await app.register(ctaRoutes);
+  await app.register(publicCtaRoutes);
   await app.register(bookingPagesRoutes);
   await app.register(publicBookingPageRoutes);
   await app.register(conversationsRoutes);

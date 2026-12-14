@@ -845,6 +845,22 @@ export interface LeadFormDto {
   createdAt: string;
 }
 
+export interface CtaDto {
+  id: string;
+  name: string;
+  buttonText: string;
+  targetUrl: string;
+  embedUrl: string;
+  createdAt: string;
+}
+
+export interface CtaAnalyticsDto {
+  ctaId: string;
+  totalViews: number;
+  totalClicks: number;
+  clickThroughRate: number;
+}
+
 export const LIST_OPERATORS = [
   "equals",
   "not_equals",
@@ -1351,6 +1367,11 @@ export const api = {
     request<LeadFormDto>("/lead-forms", { method: "POST", body: JSON.stringify(data) }),
   deleteLeadForm: (formId: string) => request<void>(`/lead-forms/${formId}`, { method: "DELETE" }),
   getFormAnalytics: (formId: string) => request<FormAnalyticsDto>(`/lead-forms/${formId}/analytics`),
+  listCtas: () => request<CtaDto[]>("/ctas"),
+  createCta: (data: { name: string; buttonText: string; targetUrl: string }) =>
+    request<CtaDto>("/ctas", { method: "POST", body: JSON.stringify(data) }),
+  deleteCta: (ctaId: string) => request<void>(`/ctas/${ctaId}`, { method: "DELETE" }),
+  getCtaAnalytics: (ctaId: string) => request<CtaAnalyticsDto>(`/ctas/${ctaId}/analytics`),
   listBookingPages: () => request<BookingPageDto[]>("/booking-pages"),
   createBookingPage: (data: { name: string; durationMinutes?: number; hostTimezone?: string; rotationUserIds?: string[] }) =>
     request<BookingPageDto>("/booking-pages", { method: "POST", body: JSON.stringify(data) }),

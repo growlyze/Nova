@@ -15,6 +15,7 @@ import { Pages } from "./Pages.js";
 import { Lists } from "./Lists.js";
 import { Marketplace } from "./Marketplace.js";
 import { Forms } from "./Forms.js";
+import { CallsToAction } from "./CallsToAction.js";
 import { BookingPages } from "./BookingPages.js";
 import { DataQuality } from "./DataQuality.js";
 import { MyTasks } from "./MyTasks.js";
@@ -114,6 +115,7 @@ export default function App() {
               <Route path="marketplace" element={<Marketplace />} />
               <Route path="automation-platforms" element={<AutomationPlatforms />} />
               <Route path="forms" element={<Forms />} />
+              <Route path="ctas" element={<CallsToAction />} />
               <Route path="booking-pages" element={<BookingPages />} />
               <Route path="data-quality" element={<DataQuality />} />
               <Route path="my-tasks" element={<MyTasks />} />

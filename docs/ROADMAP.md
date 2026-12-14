@@ -878,6 +878,15 @@ part of that explicit list.
   new `WorkflowStats` summary line above the run-history table on a
   workflow's "History" tab. See `docs/ARCHITECTURE.md` -> "Workflow
   performance/enrollment analytics" and `docs/CHANGELOG.md` 2026-12-14.
+- **Scheduled report/dashboard email digest** (2026-12-14) - second item
+  from the sixth HubSpot-gap audit. No new Prisma model - `Dashboard`
+  gains `digestFrequency`, `digestRecipientUserIds: String[]`, and
+  `lastDigestSentAt`. New `setDashboardDigest` (`PATCH
+  /dashboards/:id/digest`); new hourly poller
+  (`dashboardDigestProcessor.ts`) emails each due dashboard's live result
+  to its recipients. `Dashboards.tsx` gained a `DashboardDigestEditor`.
+  See `docs/ARCHITECTURE.md` -> "Scheduled report/dashboard email digest"
+  and `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1165,3 +1174,7 @@ part of that explicit list.
     roll-up). See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Workflow performance/enrollment
     analytics".
+41. ~~Scheduled report/dashboard email digest~~ - **done 2026-12-14**.
+    Second item from the sixth HubSpot-gap audit. See the shipped-items
+    log above and `docs/ARCHITECTURE.md` -> "Scheduled report/dashboard
+    email digest".

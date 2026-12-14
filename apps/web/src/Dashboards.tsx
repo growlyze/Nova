@@ -1,11 +1,90 @@
 import { useEffect, useState } from "react";
-import { api, type CustomReportDto, type DashboardDto, type DashboardResultDto, type SavedReportDto } from "./api.js";
+import { api, type CustomReportDto, type DashboardDigestFrequency, type DashboardDto, type DashboardResultDto, type SavedReportDto, type UserDto } from "./api.js";
 import { BreakdownChart } from "./Charts.js";
+
+/**
+ * Scheduled report/dashboard email digest (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Scheduled report/dashboard email digest") -
+ * second item from a sixth HubSpot-gap audit. Same collapsed-line-until-
+ * edited shape as Forms.tsx's FormDisplayEditor.
+ */
+function DashboardDigestEditor({ dashboard, users, onSaved }: { dashboard: DashboardDto; users: UserDto[]; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [frequency, setFrequency] = useState<DashboardDigestFrequency | "off">(dashboard.digestFrequency ?? "off");
+  const [recipientUserIds, setRecipientUserIds] = useState<string[]>(dashboard.digestRecipientUserIds);
+  const [error, setError] = useState<string | null>(null);
+
+  function startEditing() {
+    setFrequency(dashboard.digestFrequency ?? "off");
+    setRecipientUserIds(dashboard.digestRecipientUserIds);
+    setError(null);
+    setEditing(true);
+  }
+
+  function toggleRecipient(userId: string) {
+    setRecipientUserIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]));
+  }
+
+  async function save() {
+    try {
+      await api.setDashboardDigest(dashboard.id, {
+        frequency: frequency === "off" ? null : frequency,
+        recipientUserIds: frequency === "off" ? [] : recipientUserIds,
+      });
+      setEditing(false);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save digest settings");
+    }
+  }
+
+  if (!editing) {
+    return (
+      <p className="nova-hint">
+        Email digest: {dashboard.digestFrequency ? `${dashboard.digestFrequency} to ${dashboard.digestRecipientUserIds.length} recipient(s)` : "off"}{" "}
+        <button type="button" className="link-button" onClick={startEditing}>
+          Change
+        </button>
+      </p>
+    );
+  }
+
+  return (
+    <div className="inline-form">
+      {error && <p className="error">{error}</p>}
+      <label>
+        Frequency{" "}
+        <select value={frequency} onChange={(e) => setFrequency(e.target.value as DashboardDigestFrequency | "off")}>
+          <option value="off">Off</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+        </select>
+      </label>
+      {frequency !== "off" && (
+        <fieldset>
+          <legend>Recipients</legend>
+          {users.map((u) => (
+            <label key={u.id}>
+              <input type="checkbox" checked={recipientUserIds.includes(u.id)} onChange={() => toggleRecipient(u.id)} /> {u.name}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <button type="button" onClick={save}>
+        Save
+      </button>
+      <button type="button" onClick={() => setEditing(false)}>
+        Cancel
+      </button>
+    </div>
+  );
+}
 
 export function Dashboards() {
   const [dashboards, setDashboards] = useState<DashboardDto[]>([]);
   const [savedReports, setSavedReports] = useState<SavedReportDto[]>([]);
   const [customReports, setCustomReports] = useState<CustomReportDto[]>([]);
+  const [users, setUsers] = useState<UserDto[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [result, setResult] = useState<DashboardResultDto | null>(null);
   const [name, setName] = useState("");
@@ -13,14 +92,16 @@ export function Dashboards() {
 
   async function refresh() {
     try {
-      const [dashboardList, savedList, customList] = await Promise.all([
+      const [dashboardList, savedList, customList, userList] = await Promise.all([
         api.listDashboards(),
         api.listSavedReports(),
         api.listCustomReports(),
+        api.listUsers(),
       ]);
       setDashboards(dashboardList);
       setSavedReports(savedList);
       setCustomReports(customList);
+      setUsers(userList);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load dashboards");
@@ -97,6 +178,7 @@ export function Dashboards() {
         {selected && (
           <div className="dashboard-detail">
             <h3>{selected.name}</h3>
+            <DashboardDigestEditor dashboard={selected} users={users} onSaved={refresh} />
 
             <h4>Pinned reports</h4>
             <ul>

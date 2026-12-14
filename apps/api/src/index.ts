@@ -7,6 +7,7 @@ import { processAllDueSocialPosts } from "./modules/social/socialPostsService.js
 import { processAllDueWorkflowDelays } from "./modules/workflows/workflowDelayProcessor.js";
 import { processAllDueDateTriggers } from "./modules/workflows/dateTriggerProcessor.js";
 import { purgeAllExpiredRecycleBinRecords } from "./modules/records/recycleBinProcessor.js";
+import { processAllDueDashboardDigests } from "./modules/dashboards/dashboardDigestProcessor.js";
 import { processAllDueEmailBlastTests } from "./modules/emailBlasts/emailBlastTestProcessor.js";
 import { processAllDueScheduledBlogPosts } from "./modules/blog/blogScheduleProcessor.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
@@ -100,3 +101,12 @@ const RECYCLE_BIN_PURGE_INTERVAL_MS = 86_400_000;
 setInterval(() => {
   purgeAllExpiredRecycleBinRecords().catch((err) => app.log.error({ err }, "recycle bin purge failed"));
 }, RECYCLE_BIN_PURGE_INTERVAL_MS);
+
+// Hourly, same day-level-granularity reasoning as the date-trigger poller
+// above - the coarsest digest frequency is daily, so there's no "due at
+// this exact minute" state to miss. See docs/ARCHITECTURE.md -> "Scheduled
+// report/dashboard email digest".
+const DASHBOARD_DIGEST_POLL_INTERVAL_MS = 3_600_000;
+setInterval(() => {
+  processAllDueDashboardDigests().catch((err) => app.log.error({ err }, "dashboard digest processing failed"));
+}, DASHBOARD_DIGEST_POLL_INTERVAL_MS);

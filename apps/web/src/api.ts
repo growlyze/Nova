@@ -403,12 +403,16 @@ export interface SavedReportDto {
 }
 
 export type DashboardTileRef = { type: "saved" | "custom"; id: string };
+export type DashboardDigestFrequency = "daily" | "weekly";
 
 export interface DashboardDto {
   id: string;
   name: string;
   tiles: DashboardTileRef[];
   createdAt: string;
+  digestFrequency: DashboardDigestFrequency | null;
+  digestRecipientUserIds: string[];
+  lastDigestSentAt: string | null;
 }
 
 export type ChartType = "BAR" | "LINE" | "PIE" | "NUMBER";
@@ -1326,6 +1330,8 @@ export const api = {
   setDashboardTiles: (dashboardId: string, tiles: DashboardTileRef[]) =>
     request<DashboardDto>(`/dashboards/${dashboardId}/tiles`, { method: "PATCH", body: JSON.stringify({ tiles }) }),
   getDashboardResult: (dashboardId: string) => request<DashboardResultDto>(`/dashboards/${dashboardId}/result`),
+  setDashboardDigest: (dashboardId: string, data: { frequency: DashboardDigestFrequency | null; recipientUserIds: string[] }) =>
+    request<DashboardDto>(`/dashboards/${dashboardId}/digest`, { method: "PATCH", body: JSON.stringify(data) }),
   listCustomReports: () => request<CustomReportDto[]>("/custom-reports"),
   createCustomReport: (data: {
     name: string;

@@ -1760,6 +1760,16 @@ model Dashboard {
   tiles     Json     @default("[]")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  /// Scheduled email digest (added 2026-12-14, see docs/ARCHITECTURE.md ->
+  /// "Scheduled report/dashboard email digest") - second item from a sixth
+  /// HubSpot-gap audit. Null digestFrequency means "off" (default,
+  /// unchanged prior behavior). When set, dashboardDigestProcessor.ts's
+  /// poller emails every tile's current breakdown to
+  /// digestRecipientUserIds once per digestFrequency interval.
+  digestFrequency        String? // "daily" | "weekly" | null
+  digestRecipientUserIds String[]  @default([])
+  lastDigestSentAt       DateTime?
 }
 
 /// The flexible report type SavedReport isn't: group one object type's

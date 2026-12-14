@@ -5636,6 +5636,44 @@ summary line above the existing `WorkflowHistory` run table on the
 workflow's "History" tab - hidden entirely until the workflow has at
 least one run.
 
+## Scheduled report/dashboard email digest (added 2026-12-14)
+
+Second item from a sixth fresh HubSpot-gap audit - "subscribe to this
+dashboard" as a recurring email snapshot. No new Prisma model: three new
+nullable columns on the existing `Dashboard`:
+
+- `digestFrequency: String?` - `"daily" | "weekly" | null`; null (the
+  default) means off, unchanged prior behavior.
+- `digestRecipientUserIds: String[]` - Nova users (not raw email
+  addresses), same "pick from the tenant's own users" convention as
+  `ConversationRoutingRule.userIds`.
+- `lastDigestSentAt: DateTime?` - when the digest last actually sent;
+  drives the due-check below.
+
+`setDashboardDigest` (`dashboardsService.ts`) replaces the whole digest
+config at once (same "send everything you want kept" convention as
+`setDashboardTiles`) - rejects a `frequency` with zero recipients, and
+rejects any recipient who isn't a user in this tenant. Setting
+`frequency: null` also clears `digestRecipientUserIds` back to `[]`.
+Routed as `PATCH /dashboards/:id/digest`.
+
+New hourly poller (`dashboardDigestProcessor.ts`, registered in
+`index.ts` alongside the other single-instance pollers - no job queue
+yet, see `docs/ROADMAP.md`) - same per-tenant iteration shape as
+`processAllDueScheduledBlogPosts`/`processAllDueDateTriggers`. A digest
+is due when `lastDigestSentAt` is null or older than its frequency's
+interval (24h / 7d). Due dashboards get their live `getDashboardResult`
+rendered into a plain-text summary (top 5 rows per tile) and emailed via
+the existing `sendEmail(..., category: "transactional")` to each
+recipient's address - transactional, not marketing, since this is an
+internal team notification, not a subscriber send (no suppression check,
+no unsubscribe footer). One recipient's send failing doesn't block the
+rest, same `try/catch`-per-recipient posture as `sendEmailBlast`.
+
+Web: a `DashboardDigestEditor` (`Dashboards.tsx`), same collapsed-line-
+until-edited shape as `Forms.tsx`'s `FormDisplayEditor` - a frequency
+`<select>` plus a recipient checkbox list drawn from `listUsers()`.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

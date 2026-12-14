@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Scheduled report/dashboard email digest
+
+Second item from a sixth HubSpot-gap audit. No new Prisma model - three
+new nullable columns on `Dashboard`: `digestFrequency`
+(`"daily"|"weekly"|null`), `digestRecipientUserIds: String[]` (Nova
+users, same convention as `ConversationRoutingRule.userIds`), and
+`lastDigestSentAt`. New `setDashboardDigest` (`PATCH
+/dashboards/:id/digest`) replaces the whole config at once, rejecting a
+frequency with no recipients or a recipient outside the tenant. New
+hourly poller (`dashboardDigestProcessor.ts`) emails each due
+dashboard's live result (top 5 rows per tile, plain text) to its
+recipients via the existing `sendEmail(..., category: "transactional")`.
+`Dashboards.tsx` gained a `DashboardDigestEditor`. New integration tests.
+
 ## 2026-12-14 - Workflow performance/enrollment analytics
 
 First item from a sixth fresh HubSpot-gap audit. No new Prisma model -

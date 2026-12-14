@@ -141,6 +141,10 @@ function describeConfig(actionType: string, config: Record<string, unknown>): st
     case "rotate_owner": {
       const strategyLabel =
         config.strategy === "random" ? "randomly" : config.strategy === "load_balanced" ? "to whoever has the fewest" : "round robin";
+      const rules = config.rules as { label: string }[] | undefined;
+      if (rules && rules.length > 0) {
+        return `Rotate owner (${strategyLabel}) by territory: ${rules.map((r) => r.label || "(untitled)").join(", ")}`;
+      }
       const poolLabel = config.teamName ? `team "${String(config.teamName)}"` : `${(config.userNames as string[] | undefined)?.length ?? 0} people`;
       return `Rotate owner (${strategyLabel}) across ${poolLabel}`;
     }
@@ -846,6 +850,71 @@ function ActionEditorPanel({
   );
   const [rotateFallbackUserId, setRotateFallbackUserId] = useState(String(existingConfig.fallbackUserId ?? ""));
 
+  // Territory-based record routing (added 2026-12-14, see
+  // docs/ARCHITECTURE.md -> "Territory-based record routing") - an
+  // alternate mode of the same "rotate_owner" action: instead of one fixed
+  // pool for every record, each rule below picks the pool for a record by
+  // matching its own properties, first rule to match wins (same shape as
+  // a "branch" step's own paths below, just picking a pool instead of a
+  // path). Distribute strategy and fallback owner stay shared across every
+  // rule - only the candidate pool varies per rule.
+  const existingTerritoryRules =
+    (existingConfig.rules as
+      | { id: string; label: string; condition: ListFilterCondition | null; teamId?: string; userIds?: string[] }[]
+      | undefined) ?? [];
+  const [rotationMode, setRotationMode] = useState<"single" | "territory">(existingTerritoryRules.length > 0 ? "territory" : "single");
+  const [territoryRules, setTerritoryRules] = useState<
+    {
+      id: string;
+      label: string;
+      isDefault: boolean;
+      condProperty: string;
+      condOperator: ListOperator;
+      condValue: string;
+      poolType: "team" | "people";
+      teamId: string;
+      userIds: string[];
+    }[]
+  >(
+    existingTerritoryRules.length > 0
+      ? existingTerritoryRules.map((r) => ({
+          id: r.id,
+          label: r.label,
+          isDefault: r.condition === null,
+          condProperty: r.condition?.property ?? "",
+          condOperator: (r.condition?.operator as ListOperator) ?? "equals",
+          condValue: r.condition?.value !== undefined ? String(r.condition.value) : "",
+          poolType: r.teamId ? "team" : "people",
+          teamId: r.teamId ?? "",
+          userIds: r.userIds ?? [],
+        }))
+      : [
+          {
+            id: crypto.randomUUID(),
+            label: "",
+            isDefault: false,
+            condProperty: "",
+            condOperator: "equals",
+            condValue: "",
+            poolType: "people",
+            teamId: "",
+            userIds: [],
+          },
+        ],
+  );
+
+  function updateTerritoryRule(index: number, patch: Partial<(typeof territoryRules)[number]>) {
+    setTerritoryRules((rows) => rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  }
+
+  function toggleTerritoryRuleUser(index: number, userId: string) {
+    setTerritoryRules((rows) =>
+      rows.map((r, i) =>
+        i === index ? { ...r, userIds: r.userIds.includes(userId) ? r.userIds.filter((id) => id !== userId) : [...r.userIds, userId] } : r,
+      ),
+    );
+  }
+
   const [marketingEvents, setMarketingEvents] = useState<CrmRecordDto[]>([]);
   const [registerEventId, setRegisterEventId] = useState(String(existingConfig.eventId ?? ""));
 
@@ -940,6 +1009,27 @@ function ActionEditorPanel({
       case "enroll_in_sequence":
         return { sequenceId: enrollSequenceId, sequenceName: sequences.find((s) => s.id === enrollSequenceId)?.name };
       case "rotate_owner":
+        if (rotationMode === "territory") {
+          return {
+            strategy: rotateStrategy,
+            fallbackUserId: rotateFallbackUserId || undefined,
+            rules: territoryRules.map((r) => ({
+              id: r.id,
+              label: r.label,
+              condition: r.isDefault
+                ? null
+                : {
+                    property: r.condProperty,
+                    operator: r.condOperator,
+                    value: r.condOperator === "is_empty" || r.condOperator === "is_not_empty" ? undefined : r.condValue,
+                  },
+              teamId: r.poolType === "team" ? r.teamId : undefined,
+              teamName: r.poolType === "team" ? teams.find((t) => t.id === r.teamId)?.name : undefined,
+              userIds: r.poolType === "people" ? r.userIds : undefined,
+              userNames: r.poolType === "people" ? r.userIds.map((id) => users.find((u) => u.id === id)?.name ?? id) : undefined,
+            })),
+          };
+        }
         return rotatePoolType === "team"
           ? { teamId: rotateTeamId, teamName: teams.find((t) => t.id === rotateTeamId)?.name, strategy: rotateStrategy, fallbackUserId: rotateFallbackUserId || undefined }
           : {
@@ -977,6 +1067,15 @@ function ActionEditorPanel({
       case "enroll_in_sequence":
         return !!enrollSequenceId;
       case "rotate_owner":
+        if (rotationMode === "territory") {
+          return (
+            !!rotateFallbackUserId &&
+            territoryRules.length > 0 &&
+            territoryRules.every(
+              (r) => r.label.trim() && (r.isDefault || r.condProperty.trim()) && (r.poolType === "team" ? !!r.teamId : r.userIds.length > 0),
+            )
+          );
+        }
         return (rotatePoolType === "team" ? !!rotateTeamId : rotateUserIds.length > 0) && !!rotateFallbackUserId;
       case "register_for_marketing_event":
         return !!registerEventId;
@@ -1171,30 +1270,139 @@ function ActionEditorPanel({
         <div>
           <p className="nova-hint">Sets this record's "Owner" property - distributed across a team or a hand-picked list of people.</p>
           <label className="workflow-condition-toggle">
-            <input type="radio" checked={rotatePoolType === "team"} onChange={() => setRotatePoolType("team")} /> A team
+            <input type="radio" checked={rotationMode === "single"} onChange={() => setRotationMode("single")} /> One pool for every record
           </label>
-          {rotatePoolType === "team" && (
-            <select value={rotateTeamId} onChange={(e) => setRotateTeamId(e.target.value)}>
-              <option value="">Select a team...</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.members.length} {t.members.length === 1 ? "member" : "members"})
-                </option>
-              ))}
-            </select>
-          )}
           <label className="workflow-condition-toggle">
-            <input type="radio" checked={rotatePoolType === "people"} onChange={() => setRotatePoolType("people")} /> Specific people
+            <input type="radio" checked={rotationMode === "territory"} onChange={() => setRotationMode("territory")} /> Route by territory
           </label>
-          {rotatePoolType === "people" && (
-            <div className="workflow-branch-arm-row">
-              {users.map((u) => (
-                <label key={u.id} className="workflow-condition-toggle">
-                  <input type="checkbox" checked={rotateUserIds.includes(u.id)} onChange={() => toggleRotateUser(u.id)} /> {u.name}
-                </label>
+
+          {rotationMode === "single" && (
+            <>
+              <label className="workflow-condition-toggle">
+                <input type="radio" checked={rotatePoolType === "team"} onChange={() => setRotatePoolType("team")} /> A team
+              </label>
+              {rotatePoolType === "team" && (
+                <select value={rotateTeamId} onChange={(e) => setRotateTeamId(e.target.value)}>
+                  <option value="">Select a team...</option>
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.members.length} {t.members.length === 1 ? "member" : "members"})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <label className="workflow-condition-toggle">
+                <input type="radio" checked={rotatePoolType === "people"} onChange={() => setRotatePoolType("people")} /> Specific people
+              </label>
+              {rotatePoolType === "people" && (
+                <div className="workflow-branch-arm-row">
+                  {users.map((u) => (
+                    <label key={u.id} className="workflow-condition-toggle">
+                      <input type="checkbox" checked={rotateUserIds.includes(u.id)} onChange={() => toggleRotateUser(u.id)} /> {u.name}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {rotationMode === "territory" && (
+            <div>
+              <p className="nova-hint">
+                Each territory below has its own condition, checked in order - the first one that matches this record picks its pool.
+                Mark one territory "always (catch-all)" to cover anything the others miss; otherwise a record matching none of them
+                gets the fallback owner below.
+              </p>
+              {territoryRules.map((rule, i) => (
+                <div key={rule.id} className="workflow-branch-arm-row">
+                  <input
+                    placeholder={`Territory ${i + 1} name`}
+                    value={rule.label}
+                    onChange={(e) => updateTerritoryRule(i, { label: e.target.value })}
+                  />
+                  <label className="workflow-condition-toggle">
+                    <input type="checkbox" checked={rule.isDefault} onChange={(e) => updateTerritoryRule(i, { isDefault: e.target.checked })} />{" "}
+                    Always (catch-all)
+                  </label>
+                  {!rule.isDefault && (
+                    <div className="inline-form">
+                      <input
+                        placeholder="property"
+                        value={rule.condProperty}
+                        onChange={(e) => updateTerritoryRule(i, { condProperty: e.target.value })}
+                      />
+                      <select
+                        value={rule.condOperator}
+                        onChange={(e) => updateTerritoryRule(i, { condOperator: e.target.value as ListOperator })}
+                      >
+                        {LIST_OPERATORS.map((op) => (
+                          <option key={op} value={op}>
+                            {op}
+                          </option>
+                        ))}
+                      </select>
+                      {rule.condOperator !== "is_empty" && rule.condOperator !== "is_not_empty" && (
+                        <input placeholder="value" value={rule.condValue} onChange={(e) => updateTerritoryRule(i, { condValue: e.target.value })} />
+                      )}
+                    </div>
+                  )}
+                  <label className="workflow-condition-toggle">
+                    <input type="radio" checked={rule.poolType === "team"} onChange={() => updateTerritoryRule(i, { poolType: "team" })} /> A team
+                  </label>
+                  {rule.poolType === "team" && (
+                    <select value={rule.teamId} onChange={(e) => updateTerritoryRule(i, { teamId: e.target.value })}>
+                      <option value="">Select a team...</option>
+                      {teams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.members.length} {t.members.length === 1 ? "member" : "members"})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <label className="workflow-condition-toggle">
+                    <input type="radio" checked={rule.poolType === "people"} onChange={() => updateTerritoryRule(i, { poolType: "people" })} />{" "}
+                    Specific people
+                  </label>
+                  {rule.poolType === "people" && (
+                    <div className="workflow-branch-arm-row">
+                      {users.map((u) => (
+                        <label key={u.id} className="workflow-condition-toggle">
+                          <input type="checkbox" checked={rule.userIds.includes(u.id)} onChange={() => toggleTerritoryRuleUser(i, u.id)} /> {u.name}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {territoryRules.length > 1 && (
+                    <button type="button" className="danger-button" onClick={() => setTerritoryRules((rows) => rows.filter((_, idx) => idx !== i))}>
+                      Remove territory
+                    </button>
+                  )}
+                </div>
               ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setTerritoryRules((rows) => [
+                    ...rows,
+                    {
+                      id: crypto.randomUUID(),
+                      label: "",
+                      isDefault: false,
+                      condProperty: "",
+                      condOperator: "equals",
+                      condValue: "",
+                      poolType: "people",
+                      teamId: "",
+                      userIds: [],
+                    },
+                  ])
+                }
+              >
+                + Add territory
+              </button>
             </div>
           )}
+
           <label className="workflow-scope-label">
             Distribute
             <select value={rotateStrategy} onChange={(e) => setRotateStrategy(e.target.value as typeof rotateStrategy)}>
@@ -1204,7 +1412,7 @@ function ActionEditorPanel({
             </select>
           </label>
           <label className="workflow-scope-label">
-            Fallback owner (used if the pool above is empty)
+            Fallback owner (used if the pool above is empty{rotationMode === "territory" ? ", or no territory matches" : ""})
             <select value={rotateFallbackUserId} onChange={(e) => setRotateFallbackUserId(e.target.value)}>
               <option value="">Select a person...</option>
               {users.map((u) => (

@@ -5082,6 +5082,59 @@ same `sequenceName`/`teamName`/`userNames` convention `enroll_in_sequence`
 already uses for its human-readable step summary - the display name is
 captured in `config` at save time rather than looked up again later.
 
+## Territory-based record routing (added 2026-12-14)
+
+Fourth item from the sixth HubSpot-gap audit - HubSpot's real territory
+management: route a record to a specific team/person based on matching
+ITS OWN property values (e.g. "if state = Texas, assign to the Texas
+team"), rather than `rotate_owner`'s original single fixed pool shared
+by every record a run touches. No new action type, no new Prisma model -
+an additive, backward-compatible extension of `rotate_owner`'s existing
+`config` shape (`workflowEngine.ts`): an optional `rules` array.
+
+- `rules: {id, label, condition: FilterCondition | null, teamId?,
+  userIds?}[]` - same shape as a `branch` action's arms (see "Workflow
+  branching" above): evaluated in array order, first rule whose
+  `condition` matches the target record's own properties wins (`null` =
+  always matches, the catch-all - put it last). Reuses `matchesCondition`
+  (`lib/conditionMatching.ts`), the same primitive `branch`/the `delay`
+  and plain action `condition` gate already use - no new
+  criteria-matching code.
+- When `rules` is present and non-empty, `rotate_owner` fetches EACH
+  target record (not just the triggering one - matters when `scopeConfig`
+  targets associated records, since different associated records can
+  land in different territories) and resolves that one target's own pool
+  from its matched rule's `teamId`/`userIds`, same `TeamMembership`
+  resolution as the original single-pool path. A record matching no
+  rule, or whose matched rule's pool is empty (e.g. an empty team),
+  falls back to the action's `fallbackUserId` - required whenever `rules`
+  is used, same "pool unavailable" posture as the original shape.
+- `strategy` (round_robin/random/load_balanced) and `ruleLastAssignedIndex`
+  (round_robin position, keyed by rule id so each territory rotates
+  independently of the others - same "persist onto the action's own JSON
+  config" convention as the original `lastAssignedIndex`) are shared
+  across every rule; only the candidate pool varies per rule. The
+  strategy-picking logic itself is factored into a shared
+  `pickRotationOwner` helper so the original single-pool path and the new
+  per-rule path call the exact same round_robin/random/load_balanced
+  code, rather than duplicating it.
+- Config-save-time validation (`workflowsService.ts`'s new
+  `assertValidTerritoryRulesConfig`, called from `addWorkflowAction`/
+  `updateWorkflowAction`): a non-empty `rules` list needs at least one
+  rule, with unique ids - same two checks `assertValidBranchConfig`
+  already makes for branch arms, since a territory rule is the same
+  "condition picks a path" shape just reused for picking a pool. Whether
+  an individual rule has a pool (`teamId` or non-empty `userIds`) is left
+  to runtime, same as the original single-pool shape has always done.
+
+**Builder UI** (`WorkflowBuilder.tsx`): the `rotate_owner` panel gains a
+"One pool for every record" vs "Route by territory" toggle. Territory
+mode clones `branch`'s repeatable-arm editor (label + condition per row,
+a "catch-all" checkbox in place of branch's "default path" one) with
+`rotate_owner`'s own team/people pool picker nested inside each row;
+distribution strategy and fallback owner stay as one shared control
+below the rule list, not per-rule.
+
 ## Bulk actions on list/table views (added 2026-12-12)
 
 HubSpot's object list view lets you checkbox-select multiple records and

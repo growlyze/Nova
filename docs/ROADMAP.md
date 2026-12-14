@@ -908,6 +908,15 @@ part of that explicit list.
   owner/admin. `Quotes.tsx` gained a `QuoteApproval` component. See
   `docs/ARCHITECTURE.md` -> "Quote/CPQ approval process" and
   `docs/CHANGELOG.md` 2026-12-14.
+- **Territory-based record routing** (2026-12-14) - fourth item from the
+  sixth HubSpot-gap audit. No new action type, no new Prisma model - an
+  additive extension of `rotate_owner`'s `config`: an optional `rules`
+  array (same shape as a `branch` action's arms) that picks each target
+  record's pool by matching its own properties, first rule to match wins,
+  falling back to `fallbackUserId` when none match or the matched pool is
+  empty. `WorkflowBuilder.tsx` gained a "Route by territory" mode. See
+  `docs/ARCHITECTURE.md` -> "Territory-based record routing" and
+  `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1202,3 +1211,6 @@ part of that explicit list.
 42. ~~Quote/CPQ approval process~~ - **done 2026-12-14**. Third item from
     the sixth HubSpot-gap audit. See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Quote/CPQ approval process".
+43. ~~Territory-based record routing~~ - **done 2026-12-14**. Fourth item
+    from the sixth HubSpot-gap audit. See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Territory-based record routing".

@@ -33,6 +33,31 @@ function assertValidBranchConfig(actionType: string, config: unknown) {
   }
 }
 
+/** Territory-based record routing (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Territory-based record routing") - a
+ * "rotate_owner" action's `rules` (if present) must carry at least one
+ * rule, with unique ids - same two checks `assertValidBranchConfig` makes
+ * for a "branch" action's arms, since a territory rule is the exact same
+ * shape (a condition picking a path) just reused for picking a pool
+ * instead of a branch. Each rule's own "does it have a pool" check
+ * (teamId or non-empty userIds) is left to runtime (workflowEngine.ts),
+ * same as the single-pool rotate_owner shape has always done. */
+function assertValidTerritoryRulesConfig(actionType: string, config: unknown) {
+  if (actionType !== "rotate_owner") return;
+  const rules = (config as { rules?: { id?: string }[] }).rules;
+  if (!rules) return;
+  if (rules.length === 0) {
+    throw new WorkflowActionValidationError('A "rotate_owner" action\'s "rules" must have at least one rule, or be omitted entirely.');
+  }
+  const ids = new Set<string>();
+  for (const rule of rules) {
+    if (!rule.id || ids.has(rule.id)) {
+      throw new WorkflowActionValidationError("Each territory rule needs its own unique id.");
+    }
+    ids.add(rule.id);
+  }
+}
+
 /** A non-branch action's `branchArmId` (if set) must reference an arm id
  * some "branch" action in this same workflow actually declared - otherwise
  * it can never run (executeActionsFrom only ever adds REAL arm ids to its
@@ -127,6 +152,7 @@ export async function addWorkflowAction(
     );
   }
   assertValidBranchConfig(params.actionType, params.config);
+  assertValidTerritoryRulesConfig(params.actionType, params.config);
   assertValidBranchArmReference(workflow.actions, params.branchArmId);
 
   // max(order)+1, not actions.length: once an action can be deleted (see
@@ -192,6 +218,7 @@ export async function updateWorkflowAction(
     );
   }
   assertValidBranchConfig(params.actionType, params.config);
+  assertValidTerritoryRulesConfig(params.actionType, params.config);
   assertValidBranchArmReference(
     workflow.actions.filter((a) => a.id !== params.actionId),
     params.branchArmId,

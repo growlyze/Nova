@@ -2,6 +2,22 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Territory-based record routing
+
+Fourth item from the sixth HubSpot-gap audit. No new action type, no new
+Prisma model - an additive extension of the existing `rotate_owner`
+workflow action's `config`: an optional `rules` array (same shape as a
+`branch` action's arms - a condition picking a path, reused here to pick
+a pool). When present, each target record's pool is resolved from the
+first rule whose condition matches ITS OWN properties, instead of every
+target sharing one fixed pool; falls back to `fallbackUserId` when no
+rule matches or the matched pool is empty. Strategy-picking logic
+(`round_robin`/`random`/`load_balanced`) is now a shared
+`pickRotationOwner` helper used by both the original single-pool path and
+the new per-rule path. New `assertValidTerritoryRulesConfig` validation
+in `workflowsService.ts`. `WorkflowBuilder.tsx` gained a "Route by
+territory" mode cloning the branch-arm editor. New integration tests.
+
 ## 2026-12-14 - Quote/CPQ approval process
 
 Third item from the sixth HubSpot-gap audit. No new Prisma model -

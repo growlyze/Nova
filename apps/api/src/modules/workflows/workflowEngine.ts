@@ -167,6 +167,76 @@ async function recordMatchesGoal(db: TenantDb, ctx: TriggerContext, goalConditio
   return matchesFilter(record.properties as Record<string, unknown>, goalCondition);
 }
 
+/** Territory-based record routing (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Territory-based record routing") - one entry in
+ * a "rotate_owner" action's `rules` list. Same shape as a `BranchArm`'s
+ * condition (a single FilterCondition, `null` meaning "always matches" -
+ * the catch-all, which should be last), plus its own pool - exactly
+ * `rotate_owner`'s existing teamId/userIds fields, just one per rule
+ * instead of one for the whole action. */
+export interface TerritoryRule {
+  id: string;
+  label: string;
+  condition: FilterCondition | null;
+  teamId?: string;
+  userIds?: string[];
+}
+
+interface RotateOwnerConfig {
+  teamId?: string;
+  userIds?: string[];
+  strategy?: "round_robin" | "random" | "load_balanced";
+  fallbackUserId?: string;
+  lastAssignedIndex?: number;
+  /** When present and non-empty, routes each target record to the pool of
+   * the first rule whose condition matches ITS OWN properties, instead of
+   * every target sharing the single teamId/userIds pool above (which are
+   * then unused). A record matching no rule, or whose matched rule's pool
+   * is empty, falls back to `fallbackUserId` - required whenever `rules`
+   * is used. */
+  rules?: TerritoryRule[];
+  /** Round-robin position per rule id, so each territory's rotation is
+   * independent of the others - same "persist onto the action's own JSON
+   * config" convention as the single-pool `lastAssignedIndex` above. */
+  ruleLastAssignedIndex?: Record<string, number>;
+}
+
+/** Picks one owner from `candidates` for a single target record, per
+ * `strategy` - the exact same three strategies `rotate_owner` has always
+ * supported, factored out so the territory-rules path (one pool per
+ * matched rule) and the original single-pool path can share this instead
+ * of duplicating it. Returns `nextIndex` only for round_robin (the
+ * caller persists it; random/load_balanced have no position to track). */
+async function pickRotationOwner(
+  db: TenantDb,
+  ctx: TriggerContext,
+  candidates: string[],
+  strategy: "round_robin" | "random" | "load_balanced",
+  lastIndex: number,
+): Promise<{ ownerId: string; nextIndex?: number }> {
+  if (strategy === "random") {
+    return { ownerId: candidates[Math.floor(Math.random() * candidates.length)] };
+  }
+  if (strategy === "load_balanced") {
+    // "Load" = how many records of this object type each candidate
+    // already owns, tenant-wide - same reasoning as the single-pool path.
+    const counts = await Promise.all(
+      candidates.map((candidateId) =>
+        db.crmRecord.count({
+          where: { tenantId: ctx.tenantId, objectTypeId: ctx.objectTypeId, properties: { path: ["owner_id"], equals: candidateId } },
+        }),
+      ),
+    );
+    let bestIndex = 0;
+    for (let i = 1; i < counts.length; i++) {
+      if (counts[i] < counts[bestIndex]) bestIndex = i;
+    }
+    return { ownerId: candidates[bestIndex] };
+  }
+  const nextIndex = (lastIndex + 1) % candidates.length;
+  return { ownerId: candidates[nextIndex], nextIndex };
+}
+
 /** Exported for direct unit testing (constructing a WorkflowActionRow-shaped
  * object and calling this skips the full trigger-matching machinery -
  * see workflowEngine.test.ts). Does NOT handle "delay" - that action type
@@ -429,25 +499,73 @@ export async function runAction(
     }
 
     case "rotate_owner": {
-      const config = action.config as {
-        teamId?: string;
-        userIds?: string[];
-        strategy?: "round_robin" | "random" | "load_balanced";
-        fallbackUserId?: string;
-        lastAssignedIndex?: number;
-      };
+      const config = action.config as RotateOwnerConfig;
+      const strategy = config.strategy ?? "round_robin";
+      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
+
+      // Territory-based routing (added 2026-12-14, see
+      // docs/ARCHITECTURE.md -> "Territory-based record routing") - rules
+      // present means the pool is chosen PER TARGET RECORD by matching its
+      // own properties against `rules` in array order (first match wins,
+      // same precedence as a "branch" action's arms), instead of every
+      // target sharing one fixed teamId/userIds pool. No rules (the
+      // original, still-supported shape) behaves exactly as before this
+      // feature - a single pool for every target.
+      if (config.rules && config.rules.length > 0) {
+        if (!config.fallbackUserId) {
+          throw new Error('rotate_owner action with "rules" requires a "fallbackUserId"');
+        }
+        const ruleLastAssignedIndex = { ...(config.ruleLastAssignedIndex ?? {}) };
+        let indexChanged = false;
+
+        for (const targetId of targetIds) {
+          const record = await db.crmRecord.findUnique({ where: { id: targetId } });
+          const properties = (record?.properties as Record<string, unknown>) ?? {};
+          const rule = config.rules.find((r) => r.condition === null || matchesCondition(properties, r.condition));
+
+          const candidates = rule
+            ? rule.teamId
+              ? (await db.teamMembership.findMany({ where: { tenantId: ctx.tenantId, teamId: rule.teamId }, select: { userId: true } })).map(
+                  (m) => m.userId,
+                )
+              : (rule.userIds ?? [])
+            : [];
+
+          let ownerId = config.fallbackUserId;
+          if (rule && candidates.length > 0) {
+            const picked = await pickRotationOwner(db, ctx, candidates, strategy, ruleLastAssignedIndex[rule.id] ?? -1);
+            ownerId = picked.ownerId;
+            if (picked.nextIndex !== undefined) {
+              ruleLastAssignedIndex[rule.id] = picked.nextIndex;
+              indexChanged = true;
+            }
+          }
+
+          await updateRecord(db, {
+            tenantId: ctx.tenantId,
+            recordId: targetId,
+            properties: { owner_id: ownerId },
+            actorType: "SYSTEM",
+            actorId: `workflow-action:${action.id}`,
+            triggerChainDepth: depth + 1,
+          });
+        }
+
+        if (indexChanged) {
+          await db.workflowAction.update({ where: { id: action.id }, data: { config: { ...config, ruleLastAssignedIndex } as object } });
+        }
+        return;
+      }
+
       if (!config.teamId && (!config.userIds || config.userIds.length === 0)) {
         throw new Error('rotate_owner action requires either "teamId" or a non-empty "userIds"');
       }
-      const strategy = config.strategy ?? "round_robin";
 
       const candidates = config.teamId
         ? (await db.teamMembership.findMany({ where: { tenantId: ctx.tenantId, teamId: config.teamId }, select: { userId: true } })).map(
             (m) => m.userId,
           )
         : config.userIds!;
-
-      const targetIds = await resolveTargetRecordIds(db, ctx, action.scopeConfig);
 
       // Empty pool (e.g. a team with no members) falls back to the
       // required fallback owner for every target - same shape as
@@ -512,7 +630,7 @@ export async function runAction(
       }
 
       if (strategy === "round_robin") {
-        await db.workflowAction.update({ where: { id: action.id }, data: { config: { ...config, lastAssignedIndex: nextIndex } } });
+        await db.workflowAction.update({ where: { id: action.id }, data: { config: { ...config, lastAssignedIndex: nextIndex } as object } });
       }
       return;
     }

@@ -527,6 +527,15 @@ model PipelineStage {
   isClosedWon  Boolean  @default(false)
   isClosedLost Boolean  @default(false)
 
+  /// Required properties / stage-gating (added 2026-12-14, see
+  /// docs/ARCHITECTURE.md -> "Required properties per pipeline stage").
+  /// string[] of property names that must already be set (non-empty) on a
+  /// record BEFORE it can move into this stage - null/empty means no
+  /// gating, unchanged prior behavior. Checked in
+  /// pipelinesService.ts's moveRecordToStage, same "empty" definition
+  /// recordsService.ts's isRequired check already uses.
+  requiredProperties Json?
+
   @@unique([pipelineId, order])
 }
 

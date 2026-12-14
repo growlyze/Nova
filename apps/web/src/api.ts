@@ -106,6 +106,7 @@ export interface PipelineStageDto {
   probability: number;
   isClosedWon: boolean;
   isClosedLost: boolean;
+  requiredProperties: string[] | null;
 }
 
 export interface PipelineDto {
@@ -1242,12 +1243,19 @@ export const api = {
     request<PipelineDto[]>(`/pipelines${objectType ? `?objectType=${encodeURIComponent(objectType)}` : ""}`),
   createPipeline: (objectTypeName: string, name: string) =>
     request<PipelineDto>("/pipelines", { method: "POST", body: JSON.stringify({ objectTypeName, name }) }),
-  addStage: (pipelineId: string, stage: { name: string; order: number; isClosedWon?: boolean; isClosedLost?: boolean }) =>
-    request<PipelineStageDto>(`/pipelines/${pipelineId}/stages`, { method: "POST", body: JSON.stringify(stage) }),
-  moveRecordToStage: (objectType: string, recordId: string, stageId: string) =>
+  addStage: (
+    pipelineId: string,
+    stage: { name: string; order: number; isClosedWon?: boolean; isClosedLost?: boolean; requiredProperties?: string[] },
+  ) => request<PipelineStageDto>(`/pipelines/${pipelineId}/stages`, { method: "POST", body: JSON.stringify(stage) }),
+  updateStageRequiredProperties: (stageId: string, requiredProperties: string[] | null) =>
+    request<PipelineStageDto>(`/pipeline-stages/${stageId}/required-properties`, {
+      method: "PATCH",
+      body: JSON.stringify({ requiredProperties }),
+    }),
+  moveRecordToStage: (objectType: string, recordId: string, stageId: string, properties?: Record<string, unknown>) =>
     request<CrmRecordDto>(`/records/${objectType}/${recordId}/stage`, {
       method: "PATCH",
-      body: JSON.stringify({ stageId }),
+      body: JSON.stringify({ stageId, properties }),
     }),
   getPipelineReport: (pipelineId: string, valueProperty?: string) =>
     request<PipelineReportDto>(

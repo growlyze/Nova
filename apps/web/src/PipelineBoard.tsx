@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, type CrmRecordDto, type PipelineDto, type PipelineReportDto } from "./api.js";
+import {
+  api,
+  type CrmRecordDto,
+  type PipelineDto,
+  type PipelineReportDto,
+  type PipelineStageDto,
+  type PropertyDefinitionDto,
+} from "./api.js";
 import { formatMoney } from "./money.js";
 
 const DEFAULT_STAGES: Array<{ name: string; isClosedWon?: boolean; isClosedLost?: boolean }> = [
@@ -36,6 +43,8 @@ export function PipelineBoard() {
   // recordId -> last activity, or null if there's genuinely none yet (not
   // "not loaded" - that's represented by the key being absent).
   const [lastActivity, setLastActivity] = useState<Record<string, string | null>>({});
+  const [dealProperties, setDealProperties] = useState<PropertyDefinitionDto[]>([]);
+  const [editingStageId, setEditingStageId] = useState<string | null>(null);
 
   async function load() {
     try {
@@ -72,6 +81,10 @@ export function PipelineBoard() {
       .getBaseCurrency()
       .then((r) => setBaseCurrency(r.code))
       .catch(() => setBaseCurrency("USD"));
+    api
+      .listObjectTypes()
+      .then((types) => setDealProperties(types.find((t) => t.name === "deal")?.properties ?? []))
+      .catch(() => setDealProperties([]));
   }, []);
 
   async function createDefaultPipeline() {
@@ -116,6 +129,16 @@ export function PipelineBoard() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to move deal");
+    }
+  }
+
+  async function saveRequiredProperties(stageId: string, requiredProperties: string[]) {
+    try {
+      await api.updateStageRequiredProperties(stageId, requiredProperties.length > 0 ? requiredProperties : null);
+      setEditingStageId(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update required fields");
     }
   }
 
@@ -175,7 +198,23 @@ export function PipelineBoard() {
               <h3>
                 {stage.name}
                 {stageReport && <span className="pipeline-column-count"> ({stageReport.count})</span>}
+                <button
+                  type="button"
+                  className="pipeline-column-settings"
+                  title="Required fields for this stage"
+                  onClick={() => setEditingStageId(editingStageId === stage.id ? null : stage.id)}
+                >
+                  ⚙
+                </button>
               </h3>
+              {editingStageId === stage.id && (
+                <StageRequiredPropertiesEditor
+                  stage={stage}
+                  properties={dealProperties}
+                  onSave={(names) => saveRequiredProperties(stage.id, names)}
+                  onCancel={() => setEditingStageId(null)}
+                />
+              )}
               {deals
                 .filter((d) => d.properties.stage_id === stage.id)
                 .map((deal) => (
@@ -208,6 +247,52 @@ export function PipelineBoard() {
         })}
       </div>
     </section>
+  );
+}
+
+/**
+ * Required properties / stage-gating (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Required properties per pipeline stage") - a
+ * multi-select of the deal object type's own properties, since the gate can
+ * only reference fields that already exist on the record.
+ */
+function StageRequiredPropertiesEditor({
+  stage,
+  properties,
+  onSave,
+  onCancel,
+}: {
+  stage: PipelineStageDto;
+  properties: PropertyDefinitionDto[];
+  onSave: (names: string[]) => void;
+  onCancel: () => void;
+}) {
+  const [selected, setSelected] = useState<string[]>(stage.requiredProperties ?? []);
+
+  function toggle(name: string) {
+    setSelected((prev) => (prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]));
+  }
+
+  return (
+    <div className="pipeline-stage-settings">
+      <p className="nova-hint">Require these fields before a deal can move into "{stage.name}":</p>
+      <div className="pipeline-stage-settings-list">
+        {properties.map((p) => (
+          <label key={p.name}>
+            <input type="checkbox" checked={selected.includes(p.name)} onChange={() => toggle(p.name)} />
+            {p.label}
+          </label>
+        ))}
+      </div>
+      <div className="inline-form">
+        <button type="button" onClick={() => onSave(selected)}>
+          Save
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 

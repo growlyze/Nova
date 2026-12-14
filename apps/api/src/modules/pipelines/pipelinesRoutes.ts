@@ -11,6 +11,7 @@ import {
   getPipelineReport,
   listPipelines,
   moveRecordToStage,
+  updateStageRequiredProperties,
 } from "./pipelinesService.js";
 
 const CreatePipelineBody = z.object({
@@ -25,6 +26,12 @@ const AddStageBody = z.object({
   probability: z.number().min(0).max(1).optional(),
   isClosedWon: z.boolean().optional(),
   isClosedLost: z.boolean().optional(),
+  requiredProperties: z.array(z.string().min(1)).optional(),
+});
+
+const MoveToStageBody = z.object({
+  stageId: z.string().uuid(),
+  properties: z.record(z.string(), z.unknown()).optional(),
 });
 
 export async function pipelinesRoutes(app: FastifyInstance) {
@@ -89,16 +96,27 @@ export async function pipelinesRoutes(app: FastifyInstance) {
   app.patch("/records/:objectTypeName/:id/stage", async (req) => {
     const session = requireSession(req);
     const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
-    const { stageId } = z.object({ stageId: z.string().uuid() }).parse(req.body);
+    const { stageId, properties } = MoveToStageBody.parse(req.body);
     return withTenant(session.tenantId, (db) =>
       moveRecordToStage(db, {
         tenantId: session.tenantId,
         objectTypeName,
         recordId: id,
         stageId,
+        properties,
         actorType: "USER",
         actorId: session.userId,
       }),
     );
+  });
+
+  // Required properties / stage-gating (added 2026-12-14) - the only
+  // mutable field on a stage today, same scope reasoning as
+  // updateStageRequiredProperties's own doc comment.
+  app.patch("/pipeline-stages/:stageId/required-properties", async (req) => {
+    const session = requireSession(req);
+    const { stageId } = req.params as { stageId: string };
+    const { requiredProperties } = z.object({ requiredProperties: z.array(z.string().min(1)).nullable() }).parse(req.body);
+    return withTenant(session.tenantId, (db) => updateStageRequiredProperties(db, { tenantId: session.tenantId, stageId, requiredProperties }));
   });
 }

@@ -827,6 +827,19 @@ part of that explicit list.
   composer. New integration tests covering a plain send and an A/B test
   send. See `docs/ARCHITECTURE.md` -> "Exclude list support for email
   blasts" and `docs/CHANGELOG.md` 2026-12-12.
+- **Required properties per pipeline stage (stage-gating)** (2026-12-14) -
+  second item from the fifth HubSpot-gap audit. New nullable
+  `PipelineStage.requiredProperties: Json?`. `moveRecordToStage` now
+  rejects a move with `StageRequiredPropertiesError` (400, missing
+  properties' labels) when a required property is still empty on the
+  record - the move can supply the missing fields in the same call via a
+  new `properties` param. New `updateStageRequiredProperties` to set/clear
+  a stage's gate after creation. Web: a gear toggle on each
+  `PipelineBoard` column opens a checkbox picker of the deal object
+  type's properties; a blocked drag-and-drop move surfaces the error
+  inline via the board's existing error state. New integration tests. See
+  `docs/ARCHITECTURE.md` -> "Required properties per pipeline stage
+  (stage-gating)" and `docs/CHANGELOG.md` 2026-12-14.
 
 ## Next (in rough priority order)
 
@@ -1089,14 +1102,10 @@ part of that explicit list.
     First item from a fifth fresh HubSpot-gap audit. See the
     shipped-items log above and `docs/ARCHITECTURE.md` -> "Exclude list
     support for email blasts".
-36. **Required properties per pipeline stage (stage-gating)** -
-    `PipelineStage` has no concept of "this stage requires these
-    properties to be set" - `moveRecordToStage`
-    (`pipelinesService.ts`) does a bare `updateRecord` with zero
-    validation, so a deal can be dragged into "Closed Won" with no
-    `amount`/`close_date`. Needs a nullable `requiredProperties: Json?`
-    column on `PipelineStage` (small migration) and a check in
-    `moveRecordToStage`. Second item from the fifth audit.
+36. ~~Required properties per pipeline stage (stage-gating)~~ - **done
+    2026-12-14**. Second item from the fifth HubSpot-gap audit. See the
+    shipped-items log above and `docs/ARCHITECTURE.md` -> "Required
+    properties per pipeline stage (stage-gating)".
 37. **Line items directly on Deals (not just inside Quotes)** -
     `addLineItem` (`quotesService.ts`) is hardcoded to require an
     existing `quoteId` - there's no way to attach a `quote_line_item` to

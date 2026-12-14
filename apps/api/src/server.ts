@@ -79,6 +79,7 @@ import { incomingWebhooksRoutes } from "./modules/webhooks/incomingWebhooksRoute
 import { inboundWebhookRoutes } from "./modules/webhooks/inboundWebhookRoutes.js";
 import { assistantRoutes } from "./ai/assistantRoutes.js";
 import { ValidationError, UniqueConstraintError, RecordNotVisibleError } from "./modules/records/recordsService.js";
+import { StageRequiredPropertiesError } from "./modules/pipelines/pipelinesService.js";
 import { PropertyConflictError } from "./modules/properties/propertiesService.js";
 import { CardinalityViolationError } from "./modules/associations/associationsService.js";
 import { PageSlugConflictError } from "./modules/pages/pagesService.js";
@@ -175,7 +176,8 @@ export async function buildServer() {
       error instanceof InvalidCallOutcomeError ||
       error instanceof InvalidCurrentPasswordError ||
       error instanceof ChatflowStateError ||
-      error instanceof ConversationRoutingError
+      error instanceof ConversationRoutingError ||
+      error instanceof StageRequiredPropertiesError
     ) {
       return reply.code(400).send({ error: error.message });
     }

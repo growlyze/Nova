@@ -2,6 +2,24 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-14 - Required properties per pipeline stage (stage-gating)
+
+Second item from the fifth HubSpot-gap audit. New nullable
+`PipelineStage.requiredProperties: Json?` (list of property names).
+`moveRecordToStage` now rejects a stage move with `StageRequiredPropertiesError`
+(400) when any required property is still empty on the record, reusing
+the same "empty" definition `recordsService.ts`'s required-field check
+already uses. The move can supply the missing fields in the same call via
+a new `properties` param, so a UI can collect-and-submit in one request.
+New `updateStageRequiredProperties` to set/clear a stage's gate after
+creation, routed via `PATCH /pipeline-stages/:stageId/required-properties`.
+Web: a "⚙" toggle on each `PipelineBoard` column opens a checkbox picker
+of the deal object type's properties; a blocked drag-and-drop move
+surfaces the server's error message inline via the board's existing error
+state. New integration tests covering the blocked case, the allowed
+case, the merged-properties case, an ungated-stage regression check, and
+setting/clearing the gate.
+
 ## 2026-12-12 - Exclude list support for email blasts
 
 First item from a fifth HubSpot-gap audit. New nullable

@@ -276,6 +276,31 @@ th {
   color: var(--color-text-muted);
 }
 
+.pipeline-column-settings {
+  float: right;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.pipeline-stage-settings {
+  background: var(--color-surface);
+  border-radius: 6px;
+  padding: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.pipeline-stage-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
 /* Deal-rot staleness badge (added 2026-12-07) - same traffic-light
    reasoning as .sla-pill above: amber/red are real semantic states here
    ("is this deal going stale"), not an arbitrary tenant picklist value. */

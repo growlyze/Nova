@@ -1,9 +1,25 @@
-import type { TenantDb } from "@nova/db";
+import { Prisma, type TenantDb } from "@nova/db";
 import type { ActorType } from "@prisma/client";
 import { recordAudit } from "../audit/auditService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { updateRecord } from "../records/recordsService.js";
 import { convertToBase, listCurrencies } from "../currencies/currenciesService.js";
+
+/** Thrown by moveRecordToStage when the destination stage has
+ * `requiredProperties` set and the record is missing one or more of them -
+ * see that function's doc comment. */
+export class StageRequiredPropertiesError extends Error {
+  constructor(public readonly missingLabels: string[]) {
+    super(`Missing required properties to move into this stage: ${missingLabels.join(", ")}`);
+  }
+}
+
+/** Same "empty" definition recordsService.ts's isRequired check already
+ * uses, reused here so stage-gating and record-creation required-field
+ * validation agree on what "missing" means. */
+function isEmptyValue(value: unknown): boolean {
+  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
 
 /**
  * Pipeline stage is just a regular property ("stage_id") on the record, like
@@ -66,6 +82,10 @@ export async function addStage(
     probability?: number;
     isClosedWon?: boolean;
     isClosedLost?: boolean;
+    /** Required properties / stage-gating (added 2026-12-14) - optional
+     * list of property names that must be set before a record can move
+     * into this stage. Omitted/empty means no gating. */
+    requiredProperties?: string[];
   },
 ) {
   return db.pipelineStage.create({
@@ -76,6 +96,28 @@ export async function addStage(
       probability: params.probability ?? 0,
       isClosedWon: params.isClosedWon ?? false,
       isClosedLost: params.isClosedLost ?? false,
+      requiredProperties: params.requiredProperties && params.requiredProperties.length > 0 ? params.requiredProperties : undefined,
+    },
+  });
+}
+
+/** Editing a stage's required-properties list after creation - the only
+ * mutable field on a PipelineStage today (name/order/probability/
+ * isClosedWon/isClosedLost have no update path either, same as before this
+ * feature - adding one for those wasn't in scope here). `null`/`[]` clears
+ * the gate entirely. */
+export async function updateStageRequiredProperties(
+  db: TenantDb,
+  params: { tenantId: string; stageId: string; requiredProperties: string[] | null },
+) {
+  const stage = await db.pipelineStage.findFirstOrThrow({
+    where: { id: params.stageId, pipeline: { tenantId: params.tenantId } },
+  });
+  return db.pipelineStage.update({
+    where: { id: stage.id },
+    data: {
+      requiredProperties:
+        params.requiredProperties && params.requiredProperties.length > 0 ? params.requiredProperties : Prisma.JsonNull,
     },
   });
 }
@@ -391,9 +433,24 @@ export async function getMrrByMonthReport(db: TenantDb, params: { tenantId: stri
   return { pipelineId: pipeline.id, pipelineName: pipeline.name, months };
 }
 
-/** Validates the stage actually belongs to a pipeline for this record's
+/**
+ * Validates the stage actually belongs to a pipeline for this record's
  * object type before delegating to the generic property-update path - a
- * safety check the plain PATCH /records endpoint doesn't have. */
+ * safety check the plain PATCH /records endpoint doesn't have.
+ *
+ * Required properties / stage-gating (added 2026-12-14, see
+ * docs/ARCHITECTURE.md -> "Required properties per pipeline stage"): if
+ * the destination stage has `requiredProperties` set, every one of them
+ * must already be non-empty on the record - checked against the record's
+ * CURRENT properties merged with whatever `properties` this same call is
+ * also setting (so a UI can collect the missing fields and submit them
+ * together with the stage move in one request, matching how HubSpot's own
+ * stage-gating modal works, instead of forcing a separate edit-then-retry
+ * round trip). Throws StageRequiredPropertiesError (mapped to a 400) with
+ * the missing properties' labels if anything is still missing after that
+ * merge - the move itself does not happen, the record is left exactly as
+ * it was.
+ */
 export async function moveRecordToStage(
   db: TenantDb,
   params: {
@@ -401,6 +458,7 @@ export async function moveRecordToStage(
     objectTypeName: string;
     recordId: string;
     stageId: string;
+    properties?: Record<string, unknown>;
     actorType: ActorType;
     actorId: string;
   },
@@ -410,10 +468,22 @@ export async function moveRecordToStage(
     include: { pipeline: true },
   });
 
+  const requiredProperties = (stage.requiredProperties as string[] | null) ?? [];
+  if (requiredProperties.length > 0) {
+    const record = await db.crmRecord.findFirstOrThrow({ where: { id: params.recordId, tenantId: params.tenantId } });
+    const merged = { ...(record.properties as Record<string, unknown>), ...(params.properties ?? {}) };
+    const missing = requiredProperties.filter((name) => isEmptyValue(merged[name]));
+    if (missing.length > 0) {
+      const objectType = await getObjectTypeByName(db, params.tenantId, params.objectTypeName);
+      const labelByName = new Map(objectType.properties.map((p) => [p.name, p.label]));
+      throw new StageRequiredPropertiesError(missing.map((name) => labelByName.get(name) ?? name));
+    }
+  }
+
   return updateRecord(db, {
     tenantId: params.tenantId,
     recordId: params.recordId,
-    properties: { pipeline_id: stage.pipelineId, stage_id: stage.id },
+    properties: { ...(params.properties ?? {}), pipeline_id: stage.pipelineId, stage_id: stage.id },
     actorType: params.actorType,
     actorId: params.actorId,
   });

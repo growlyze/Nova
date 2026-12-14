@@ -5449,6 +5449,43 @@ Web: an optional "Exclude: [list name]" dropdown next to the existing
 audience-list picker in the blast composer, and the blast list table
 shows "(excl. [name])" next to the audience list name when one is set.
 
+## Required properties per pipeline stage (stage-gating) (added 2026-12-14)
+
+Second item from the fifth HubSpot-gap audit. `moveRecordToStage` did a bare
+property update with zero validation - any deal could move into "Closed
+Won" with no amount set, no close date, nothing. HubSpot's own pipeline
+stage-gating blocks a stage move until specific properties are filled in.
+
+New nullable `PipelineStage.requiredProperties: Json?` (a `string[]` of
+property names, null/empty = no gating, unchanged prior behavior).
+`moveRecordToStage` checks every required property is non-empty on the
+record - using the exact same "empty" definition (`undefined`/`null`/
+`""`/empty array) `recordsService.ts`'s own `isRequired` validation already
+uses - and throws `StageRequiredPropertiesError` (mapped to a 400) with the
+missing properties' labels if anything is missing. The move does not
+happen; the record is left exactly as it was.
+
+The check merges the record's CURRENT properties with an optional new
+`properties` param on the same `moveRecordToStage` call, so a UI can
+collect the missing fields and submit them together with the stage move
+in one request - matching how HubSpot's own stage-gating modal works -
+instead of forcing a separate edit-then-retry round trip.
+
+New `updateStageRequiredProperties` lets an existing stage's gate be set
+or cleared after creation (the only mutable field on a stage today -
+name/order/probability/isClosedWon/isClosedLost have no update path
+either, unchanged scope). Routed via `PATCH
+/pipeline-stages/:stageId/required-properties`.
+
+Web: `PipelineBoard.tsx`'s stage column header gained a "⚙" toggle that
+opens a checkbox multi-select of the deal object type's own properties
+(since a gate can only reference fields that already exist on the
+record) and saves via `updateStageRequiredProperties`. A blocked drag-and-
+drop move surfaces `StageRequiredPropertiesError`'s message through the
+board's existing inline `error` state - no separate error-handling path
+needed, since `request()`'s thrown `Error` already carries the server's
+message.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

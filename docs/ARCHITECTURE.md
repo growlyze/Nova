@@ -1207,6 +1207,34 @@ only read `NUMBER` properties (`calculatedProperties.ts`'s
   `null`, same "not computable right now" tolerance as a missing numeric
   property - no new failure mode.
 
+## FILE custom property type (added 2026-12-15)
+
+Phase 1 ("Core CRM" -> "Objects & Properties") second upgrade - closes a
+long-standing parity gap (HubSpot has had a File property type on
+custom objects for years; Nova's `FieldType` enum had no equivalent).
+Deliberately the smallest possible implementation: reuses the already-
+existing generic upload endpoint (`POST /uploads`, `lib/objectStorage.ts`,
+built earlier for sales documents/videos) rather than adding any new
+storage model.
+
+- A `FILE` property's value is just the uploaded object's public URL -
+  a plain string in `CrmRecord.properties`, exactly like `URL`. No new
+  Prisma model, no dedicated column; only the `FieldType` enum gained a
+  value.
+- `propertyFields.tsx`'s `PropertyInput` renders a new `FileInput`
+  component for it: a file picker that calls `api.uploadFile` (the same
+  client helper `SalesDocuments.tsx`/`Videos.tsx` already use) and stores
+  the returned URL via `onChange`, plus a "View uploaded file" link when
+  a value is already set. `coerceProperties` needed no change - a `FILE`
+  value is a plain string like any other non-special-cased field type.
+- `ObjectWorkspace.tsx`'s `displayValue` renders a `FILE` value as a
+  clickable "File" link in list views, instead of the raw URL string.
+- Deliberately excluded from the AI assistant's property-creation tool
+  (`ai/tools.ts`'s `FieldTypeEnum`) - that list is already a curated
+  subset excluding `USER`/`MULTI_SELECT`/`CALCULATION` too, not "every
+  type without extra options," so this isn't a new exception to an
+  existing rule.
+
 ## Deal splits (added 2026-12-10)
 
 Credits one deal's amount across multiple reps - a frequently-requested

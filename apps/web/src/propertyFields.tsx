@@ -93,6 +93,9 @@ export function PropertyInput({
     // Always server-derived - never editable, see coerceProperties above.
     return <input type="text" value={value} disabled placeholder={`${property.label} (calculated)`} />;
   }
+  if (property.fieldType === "FILE") {
+    return <FileInput value={value} onChange={onChange} />;
+  }
   if (property.fieldType === "USER") {
     return (
       <select value={value} onChange={(e) => onChange(e.target.value)}>
@@ -120,6 +123,44 @@ export function PropertyInput({
       value={value}
       onChange={(e) => onChange(e.target.value)}
     />
+  );
+}
+
+/** FILE property value is just the uploaded object's public URL (plain
+ * string, exactly like URL) - same upload-then-store-the-url pattern
+ * SalesDocuments.tsx/Videos.tsx already use via `api.uploadFile`, just
+ * wired into the generic property form instead of a feature-specific one. */
+function FileInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const { url } = await api.uploadFile(file);
+      onChange(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload file");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <div className="file-property-input">
+      {value && (
+        <a href={value} target="_blank" rel="noreferrer">
+          View uploaded file
+        </a>
+      )}
+      <input type="file" onChange={handleFile} disabled={uploading} />
+      {uploading && <span>Uploading...</span>}
+      {error && <p className="error">{error}</p>}
+    </div>
   );
 }
 

@@ -129,6 +129,13 @@ function displayValue(property: PropertyDefinitionDto, raw: unknown, users: User
     const num = typeof raw === "number" ? raw : Number(raw);
     return Number.isFinite(num) ? String(Math.round(num * 100) / 100) : "";
   }
+  if (property.fieldType === "FILE" && raw) {
+    return (
+      <a href={String(raw)} target="_blank" rel="noreferrer">
+        File
+      </a>
+    );
+  }
   return String(raw ?? "");
 }
 

@@ -951,6 +951,12 @@ part of that explicit list.
   genuine upgrade over HubSpot, not just parity. See
   `docs/ARCHITECTURE.md` -> "Calculation-property date arithmetic" and
   `docs/CHANGELOG.md` 2026-12-15.
+- **FILE custom property type** (2026-12-15) - second item under Phase 1
+  / Objects & Properties, and the same gap originally flagged (but not
+  yet built) by the seventh gap audit. Reuses the existing generic
+  upload endpoint - a `FILE` property's value is just its public URL,
+  stored like `URL`, no new model. See `docs/ARCHITECTURE.md` -> "FILE
+  custom property type" and `docs/CHANGELOG.md` 2026-12-15.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -969,7 +975,8 @@ otherwise fall.
 
 1. **Core CRM** - Objects & Properties, Pipelines & Deal Management,
    Permissions & Data Visibility, Record UI/UX. *(in progress - Objects &
-   Properties: date arithmetic shipped 2026-12-15, more upgrades queued)*
+   Properties: date arithmetic + FILE property type shipped 2026-12-15,
+   more upgrades queued)*
 2. **Sales Hub** - Sequences & 1:1 Email, Quotes/CPQ, Meetings & Calling,
    Forecasting. *(not started)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
@@ -1293,3 +1300,7 @@ otherwise fall.
     item under the "Phased upgrade roadmap" (Phase 1 / Objects &
     Properties). See the shipped-items log above and
     `docs/ARCHITECTURE.md` -> "Calculation-property date arithmetic".
+48. ~~FILE custom property type~~ - **done 2026-12-15**. Second item
+    under the "Phased upgrade roadmap" (Phase 1 / Objects & Properties).
+    See the shipped-items log above and `docs/ARCHITECTURE.md` -> "FILE
+    custom property type".

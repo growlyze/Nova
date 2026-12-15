@@ -36,15 +36,24 @@ enum FieldType {
   /// uses, just rendered as a checklist instead of a single <select> and
   /// stored as an array instead of one string.
   MULTI_SELECT
-  /// Never stored - always derived from the record's other NUMBER
-  /// properties via `options: { formula: "..." }` (added 2026-12-10, see
-  /// docs/ARCHITECTURE.md -> "Calculation properties"). A small bounded
-  /// arithmetic grammar (lib/formulaEval.ts), not eval()/new Function() -
-  /// same "no arbitrary code execution from tenant input" discipline as
-  /// the workflow run_code action's isolated-vm sandbox, just narrower
-  /// here since a formula only ever needs +, -, *, /, parens, and other
-  /// property names.
+  /// Never stored - always derived from the record's other NUMBER/DATE/
+  /// DATETIME properties via `options: { formula: "..." }` (added
+  /// 2026-12-10, see docs/ARCHITECTURE.md -> "Calculation properties"). A
+  /// small bounded arithmetic grammar (lib/formulaEval.ts), not eval()/
+  /// new Function() - same "no arbitrary code execution from tenant
+  /// input" discipline as the workflow run_code action's isolated-vm
+  /// sandbox, just narrower here since a formula only ever needs +, -, *,
+  /// /, parens, and other property names. A DATE/DATETIME property's
+  /// value is converted to an epoch-day count, and a synthetic `today`
+  /// identifier is always available (added 2026-12-15, see
+  /// docs/ARCHITECTURE.md -> "Calculation-property date arithmetic").
   CALCULATION
+  /// Stores the public URL returned by `POST /uploads` (lib/objectStorage.ts) -
+  /// a plain string in CrmRecord.properties, exactly like URL, not a
+  /// dedicated model (added 2026-12-15, see docs/ARCHITECTURE.md -> "FILE
+  /// custom property type"). The frontend renders an upload control
+  /// instead of a free-text box.
+  FILE
 }
 
 enum AssociationCardinality {

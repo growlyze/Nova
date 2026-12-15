@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
-import { enablePropertyUniqueness, PropertyConflictError, updateProperty } from "./propertiesService.js";
+import { createProperty, enablePropertyUniqueness, PropertyConflictError, updateProperty } from "./propertiesService.js";
 import { createRecord } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 
@@ -136,6 +136,36 @@ describe("updateProperty", () => {
       await expect(
         updateProperty(db, { tenantId, objectTypeId: contactType.id, propertyName: "nope", label: "x" }),
       ).rejects.toThrow();
+    });
+  });
+});
+
+describe("FILE field type (added 2026-12-15)", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (dbAvailable && tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it.skipIf(!dbAvailable)("stores and returns the uploaded file's URL like any other string property", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, async (db) => {
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      await createProperty(db, {
+        tenantId,
+        objectTypeId: contactType.id,
+        name: "resume",
+        label: "Resume",
+        fieldType: "FILE",
+      });
+      const record = await createRecord(db, {
+        tenantId,
+        objectTypeId: contactType.id,
+        properties: { first_name: "A", resume: "https://files.example.com/tenant/resume.pdf" },
+        actorType: "USER",
+        actorId: "test",
+      });
+      expect((record.properties as Record<string, unknown>).resume).toBe("https://files.example.com/tenant/resume.pdf");
     });
   });
 });

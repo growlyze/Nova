@@ -2,6 +2,17 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-15 - FILE custom property type
+
+Phase 1 ("Core CRM" -> "Objects & Properties") second item under the
+phased upgrade roadmap - closes a long-standing HubSpot parity gap
+(custom objects have had a File property type for years; Nova's
+`FieldType` enum had none). A `FILE` property's value is just the
+already-existing generic upload endpoint's public URL, stored as a
+plain string exactly like `URL` - no new model. Web side reuses
+`api.uploadFile` (same helper `SalesDocuments.tsx`/`Videos.tsx` already
+use) via a new `FileInput` component in `propertyFields.tsx`.
+
 ## 2026-12-15 - Calculation-property date arithmetic
 
 Phase 1 ("Core CRM" -> "Objects & Properties") upgrade - first item

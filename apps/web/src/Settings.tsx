@@ -41,6 +41,7 @@ const FIELD_TYPES = [
   "USER",
   "MULTI_SELECT",
   "CALCULATION",
+  "FILE",
 ];
 type SettingsTab = "team" | "objects" | "account" | "email" | "calling" | "integrations" | "connectedApps";
 const VALID_TABS = new Set<SettingsTab>(["team", "objects", "account", "email", "calling", "integrations", "connectedApps"]);

@@ -18,6 +18,7 @@ const FieldTypeEnum = z.enum([
   "USER",
   "MULTI_SELECT",
   "CALCULATION",
+  "FILE",
 ]);
 
 const CreatePropertyBody = z.object({

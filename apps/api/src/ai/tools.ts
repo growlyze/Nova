@@ -143,7 +143,7 @@ export function buildAssistantTools(session: SessionClaims, actorId: string) {
         safely(() =>
           withTenant(session.tenantId, async (db) => {
             const objectType = await getObjectTypeByName(db, session.tenantId, input.objectTypeName);
-            await assertObjectAction(db, { userId: session.userId, role: session.role, objectTypeId: objectType.id, action: "create" });
+            await assertObjectAction(db, { tenantId: session.tenantId, userId: session.userId, role: session.role, objectTypeId: objectType.id, action: "create" });
             await assertFieldsEditable(db, { userId: session.userId, role: session.role, objectTypeId: objectType.id, properties: input.properties });
             return createRecord(db, {
               tenantId: session.tenantId,
@@ -173,7 +173,7 @@ export function buildAssistantTools(session: SessionClaims, actorId: string) {
               getObjectTypeByName(db, session.tenantId, input.objectTypeName),
               resolveRecordViewer(db, session),
             ]);
-            await assertObjectAction(db, { userId: session.userId, role: session.role, objectTypeId: objectType.id, action: "view" });
+            await assertObjectAction(db, { tenantId: session.tenantId, userId: session.userId, role: session.role, objectTypeId: objectType.id, action: "view" });
             const records = await listRecords(db, { tenantId: session.tenantId, objectTypeId: objectType.id, viewer, take: input.take });
             const rules = await getViewFieldRules(db, { userId: session.userId, role: session.role, objectTypeId: objectType.id, isTokenSession: false });
             if (!rules) return records;
@@ -191,7 +191,7 @@ export function buildAssistantTools(session: SessionClaims, actorId: string) {
           withTenant(session.tenantId, async (db) => {
             const viewer = await resolveRecordViewer(db, session);
             const record = await getRecord(db, session.tenantId, input.recordId, viewer);
-            await assertObjectAction(db, { userId: session.userId, role: session.role, objectTypeId: record.objectTypeId, action: "view" });
+            await assertObjectAction(db, { tenantId: session.tenantId, userId: session.userId, role: session.role, objectTypeId: record.objectTypeId, action: "view" });
             const rules = await getViewFieldRules(db, { userId: session.userId, role: session.role, objectTypeId: record.objectTypeId, isTokenSession: false });
             if (!rules) return record;
             return { ...record, properties: redactProperties(record.properties as Record<string, unknown>, rules) };
@@ -217,10 +217,12 @@ export function buildAssistantTools(session: SessionClaims, actorId: string) {
           withTenant(session.tenantId, async (db) => {
             const existing = await db.crmRecord.findFirstOrThrow({ where: { id: input.recordId, tenantId: session.tenantId } });
             await assertObjectAction(db, {
+              tenantId: session.tenantId,
               userId: session.userId,
               role: session.role,
               objectTypeId: existing.objectTypeId,
               action: "edit",
+              record: { properties: existing.properties as Record<string, unknown>, visibleTeamId: existing.visibleTeamId },
             });
             await assertFieldsEditable(db, {
               userId: session.userId,
@@ -252,10 +254,12 @@ export function buildAssistantTools(session: SessionClaims, actorId: string) {
             const viewer = await resolveRecordViewer(db, session);
             await getRecord(db, session.tenantId, input.recordId, viewer); // visibility-gated
             await assertObjectAction(db, {
+              tenantId: session.tenantId,
               userId: session.userId,
               role: session.role,
               objectTypeId: existing.objectTypeId,
               action: "delete",
+              record: { properties: existing.properties as Record<string, unknown>, visibleTeamId: existing.visibleTeamId },
             });
             await deleteRecord(db, { tenantId: session.tenantId, recordId: input.recordId, actorType, actorId });
             return { deleted: true };

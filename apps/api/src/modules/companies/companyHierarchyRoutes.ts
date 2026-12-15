@@ -34,7 +34,7 @@ export async function companyHierarchyRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const { parentCompanyId } = SetParentBody.parse(req.body);
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, "company"));
-    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit", recordId: id });
 
     await withTenant(session.tenantId, async (db) => {
       const viewer = await resolveRecordViewer(db, session);

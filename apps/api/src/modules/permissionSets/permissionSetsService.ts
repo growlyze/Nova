@@ -52,12 +52,16 @@ export async function getObjectPermissions(db: TenantDb, params: { tenantId: str
   });
 }
 
+export type ObjectActionScope = "NONE" | "OWN" | "TEAM" | "ALL";
+
 export interface ObjectPermissionRule {
   objectTypeName: string;
   canView: boolean;
   canCreate: boolean;
-  canEdit: boolean;
-  canDelete: boolean;
+  /** Action-level scope (added 2026-12-15) - replaces the old canEdit/
+   * canDelete booleans. See lib/roles.ts's recordMatchesScope. */
+  editScope: ObjectActionScope;
+  deleteScope: ObjectActionScope;
 }
 
 /**
@@ -88,8 +92,8 @@ export async function setObjectPermissions(
         objectTypeId,
         canView: rule.canView,
         canCreate: rule.canCreate,
-        canEdit: rule.canEdit,
-        canDelete: rule.canDelete,
+        editScope: rule.editScope,
+        deleteScope: rule.deleteScope,
       },
     });
   }

@@ -985,12 +985,14 @@ export interface PermissionSetDto {
   createdAt: string;
 }
 
+export type ObjectActionScope = "NONE" | "OWN" | "TEAM" | "ALL";
+
 export interface ObjectPermissionRule {
   objectTypeName: string;
   canView: boolean;
   canCreate: boolean;
-  canEdit: boolean;
-  canDelete: boolean;
+  editScope: ObjectActionScope;
+  deleteScope: ObjectActionScope;
 }
 
 export interface ObjectPermissionDto extends ObjectPermissionRule {

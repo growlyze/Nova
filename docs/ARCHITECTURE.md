@@ -2009,6 +2009,59 @@ the tenant owner able to create regardless (bypass), and left a
 *different* member with no permission set assigned completely unaffected
 (backward compatibility).
 
+## Action-level scope for object permissions
+
+Phase 1 (Core CRM), Part 3 (Permissions & Data Visibility) of the phased
+upgrade roadmap - an upgrade to the finer permission matrix above, grounded
+in a real HubSpot community request: "let a rep edit/delete their own
+records but not a teammate's" (HubSpot's own permission model only offers
+Owned-only/Team-only/Everything at the *view* level, not per action -
+users have been asking for the same control on edit/delete for years).
+
+`ObjectPermission.canEdit`/`canDelete` (booleans) are replaced by
+`editScope`/`deleteScope` (`ObjectActionScope`: `NONE`/`OWN`/`TEAM`/`ALL`).
+`ALL`/`NONE` are exactly the old `true`/`false`; `OWN`/`TEAM` are new.
+`view`/`create` are untouched - they stay plain booleans (view visibility
+is already handled per-record by `CrmRecord.visibleTeamId` elsewhere, and
+create has no existing record to own).
+
+`lib/roles.ts`'s `recordMatchesScope(db, { tenantId, userId, scope, record
+})` is the one place this is evaluated: `OWN` matches when the record's
+`owner_id` property (the same `USER`-fieldType property every default
+object type already seeds, and the convention every owner-aware feature -
+territory routing, round-robin assignment, help desk queues - already
+reads/writes) equals the acting user; `TEAM` is `OWN` plus the record's
+`visibleTeamId` matching one of the user's own teams (the exact same
+membership check team-based record visibility already uses, reused here
+as an action-scope check instead of a view-visibility one). An object
+type with no `owner_id` property just never satisfies `OWN`/`TEAM` - inert,
+not a crash. `ALL` always matches; `NONE` never does; `OWN`/`TEAM` fail
+closed when no record is available to check against.
+
+Single-record routes (`PATCH`/`DELETE /records/:type/:id`, restore, purge,
+plus the record-scoped routes in `campaignAssetsRoutes.ts`,
+`companyHierarchyRoutes.ts`, `emailRoutes.ts`, `engagementsRoutes.ts`,
+`smsRoutes.ts`) pass the record's id into `requireObjectAction` so
+`OWN`/`TEAM` can be evaluated; omitting it (there's nothing to check
+against) fails closed, same as `NONE`. The bulk-action route
+(`POST /records/:type/bulk`) can't resolve `OWN`/`TEAM` once for a whole
+batch - different records may have different owners/teams - so it only
+rejects upfront on `NONE` (`resolveHumanObjectActionScope`) and otherwise
+checks each record individually inside its existing per-record loop,
+reusing the same partial-success behavior (`{ recordId, ok, error }` per
+row) the loop already had.
+
+One known, accepted gap: `GET /records/:type/deleted` (the recycle-bin
+list) checks `delete` with no specific record in scope, so an `OWN`/`TEAM`-
+scoped admin can't currently view that list at all (only `ALL`/`NONE`
+resolve meaningfully there) - a narrow limitation on an already-coarse
+recycle-bin permission, not a correctness issue for any tenant using the
+default `ALL` scope (unaffected either way).
+
+Web: `Settings.tsx`'s object-permissions editor keeps plain checkboxes for
+View/Create, and gained a 4-option `<select>` (Everyone's records / Own +
+team's records / Only own records / Not allowed) for Edit/Delete.
+
 ## Field-level permissions
 
 A second, finer layer under `ObjectPermission` (added 2026-12-01, closing

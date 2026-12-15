@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-15 - Action-level scope for object permissions
+
+Phase 1 ("Core CRM" -> "Permissions & Data Visibility") first item under
+the phased upgrade roadmap - a real HubSpot community request ("let a
+rep edit/delete their own records but not a teammate's") HubSpot itself
+still doesn't offer at the action level (only at view). Replaces
+`ObjectPermission.canEdit`/`canDelete` booleans with `editScope`/
+`deleteScope` (`NONE`/`OWN`/`TEAM`/`ALL`); `ALL`/`NONE` preserve the old
+`true`/`false` behavior exactly. New `recordMatchesScope` checks a
+record's `owner_id` property and `visibleTeamId` team membership. Bulk
+actions resolve scope per-record now (partial success), since a batch can
+mix owned and not-owned records. Web gained a scope `<select>` in place
+of the old Edit/Delete checkboxes.
+
 ## 2026-12-15 - Stage-entry restriction for pipelines
 
 Phase 1 ("Core CRM" -> "Pipelines & Deal Management") first item under

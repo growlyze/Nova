@@ -1,6 +1,7 @@
 import type { FastifyRequest } from "fastify";
 import { withTenant, type TenantDb } from "@nova/db";
 import { requireSession } from "../plugins/auth.js";
+import { getUserTeamIds } from "../modules/teams/teamsService.js";
 
 export class ForbiddenError extends Error {}
 
@@ -68,6 +69,77 @@ export async function requireCapabilityIfHuman(req: FastifyRequest, capability: 
 }
 
 export type ObjectAction = "view" | "create" | "edit" | "delete";
+export type ObjectActionScope = "NONE" | "OWN" | "TEAM" | "ALL";
+
+export interface ScopedRecord {
+  properties: Record<string, unknown>;
+  visibleTeamId: string | null;
+}
+
+/**
+ * Action-level scope for edit/delete (added 2026-12-15, see
+ * docs/ARCHITECTURE.md -> "Action-level scope for object permissions") - a
+ * real HubSpot community request: let a rep edit/delete their own records
+ * without also being able to touch a teammate's. ALL/NONE behave exactly
+ * like the old canEdit/canDelete booleans (true/false); OWN/TEAM are new.
+ * "Own" means the record's `owner_id` property (the same USER-type
+ * property seeded on every default object type, and the convention every
+ * owner-aware feature in this app already reads/writes) equals the acting
+ * user. "Team" is OWN plus the record's `visibleTeamId` matching one of
+ * the user's own teams - the same membership check team-based record
+ * visibility already uses (see recordViewer.ts), just reused as an
+ * action-scope check rather than a view-visibility one. An object type
+ * with no `owner_id` property simply never satisfies OWN/TEAM - a safe
+ * (if inert) degradation, not a crash.
+ */
+export async function recordMatchesScope(
+  db: TenantDb,
+  params: { tenantId: string; userId: string; scope: ObjectActionScope; record: ScopedRecord | null },
+): Promise<boolean> {
+  if (params.scope === "ALL") return true;
+  if (params.scope === "NONE") return false;
+  if (!params.record) return false; // OWN/TEAM need a specific record - fail closed without one
+  const isOwner = params.record.properties.owner_id === params.userId;
+  if (isOwner) return true;
+  if (params.scope === "OWN") return false;
+  if (!params.record.visibleTeamId) return false;
+  const teamIds = await getUserTeamIds(db, params.tenantId, params.userId);
+  return teamIds.includes(params.record.visibleTeamId);
+}
+
+/** Resolves a user's edit/delete scope for an object type, without yet
+ * checking it against any specific record - used by the bulk-action route
+ * (recordsRoutes.ts) to reject upfront when the scope is NONE, and
+ * otherwise to decide per-record in its own loop (OWN/TEAM can't be
+ * resolved for a whole batch at once, since different records in the
+ * batch may have different owners/teams). */
+async function resolveObjectActionScope(
+  db: TenantDb,
+  params: { userId: string; role: string; objectTypeId: string; action: "edit" | "delete" },
+): Promise<ObjectActionScope> {
+  if (params.role === "owner" || params.role === "admin") return "ALL";
+  const user = await db.user.findUniqueOrThrow({
+    where: { id: params.userId },
+    include: { permissionSet: { include: { objectPermissions: { where: { objectTypeId: params.objectTypeId } } } } },
+  });
+  if (!user.permissionSet) return "ALL";
+  const rule = user.permissionSet.objectPermissions[0];
+  if (!rule) return "ALL";
+  return params.action === "edit" ? rule.editScope : rule.deleteScope;
+}
+
+/** Same bypass tier as requireObjectAction below - tokens have no
+ * permission set to look up, so they resolve as unrestricted ("ALL"). */
+export async function resolveHumanObjectActionScope(
+  req: FastifyRequest,
+  params: { objectTypeId: string; action: "edit" | "delete" },
+): Promise<ObjectActionScope> {
+  if (req.tokenScopes) return "ALL";
+  const session = requireSession(req);
+  return withTenant(session.tenantId, (db) =>
+    resolveObjectActionScope(db, { userId: session.userId, role: session.role, ...params }),
+  );
+}
 
 /**
  * Finer-grained, per-object-type permission matrix (ObjectPermission) - a
@@ -83,7 +155,7 @@ export type ObjectAction = "view" | "create" | "edit" | "delete";
  */
 async function checkObjectAction(
   db: TenantDb,
-  params: { userId: string; role: string; objectTypeId: string; action: ObjectAction },
+  params: { tenantId: string; userId: string; role: string; objectTypeId: string; action: ObjectAction; record?: ScopedRecord | null },
 ): Promise<boolean> {
   if (params.role === "owner" || params.role === "admin") return true;
 
@@ -96,23 +168,46 @@ async function checkObjectAction(
   const rule = user.permissionSet.objectPermissions[0];
   if (!rule) return true;
 
-  return { view: rule.canView, create: rule.canCreate, edit: rule.canEdit, delete: rule.canDelete }[params.action];
+  if (params.action === "view") return rule.canView;
+  if (params.action === "create") return rule.canCreate;
+
+  const scope = params.action === "edit" ? rule.editScope : rule.deleteScope;
+  return recordMatchesScope(db, { tenantId: params.tenantId, userId: params.userId, scope, record: params.record ?? null });
 }
 
 /** For the REST routes (recordsRoutes.ts) - opens its own `withTenant`,
  * same convention as requireCapability, and skips the check entirely for
  * an API-token session (already authorized at a coarser grain by its own
  * scope allowlist in plugins/auth.ts - tokens don't have a permission set
- * to look up in the first place). */
+ * to look up in the first place). `recordId` matters only for edit/delete
+ * (view/create stay plain booleans) - pass it whenever a specific record
+ * is already being acted on, so an OWN/TEAM-scoped permission set can be
+ * evaluated; omitting it on an edit/delete check means OWN/TEAM fails
+ * closed (see recordMatchesScope). */
 export async function requireObjectAction(
   req: FastifyRequest,
-  params: { objectTypeId: string; action: ObjectAction },
+  params: { objectTypeId: string; action: ObjectAction; recordId?: string },
 ): Promise<void> {
   if (req.tokenScopes) return;
   const session = requireSession(req);
-  const allowed = await withTenant(session.tenantId, (db) =>
-    checkObjectAction(db, { userId: session.userId, role: session.role, ...params }),
-  );
+  const allowed = await withTenant(session.tenantId, async (db) => {
+    let record: ScopedRecord | null = null;
+    if ((params.action === "edit" || params.action === "delete") && params.recordId) {
+      const found = await db.crmRecord.findFirst({
+        where: { id: params.recordId, tenantId: session.tenantId },
+        select: { properties: true, visibleTeamId: true },
+      });
+      record = found ? { properties: found.properties as Record<string, unknown>, visibleTeamId: found.visibleTeamId } : null;
+    }
+    return checkObjectAction(db, {
+      tenantId: session.tenantId,
+      userId: session.userId,
+      role: session.role,
+      objectTypeId: params.objectTypeId,
+      action: params.action,
+      record,
+    });
+  });
   if (!allowed) {
     throw new ForbiddenError(`requires ${params.action} permission on this object type`);
   }
@@ -122,10 +217,13 @@ export async function requireObjectAction(
  * under a real human session (the AI assistant route is not reachable by
  * an API token - see plugins/auth.ts's TOKEN_ALLOWED_ROUTES), and the tool
  * already has an open `db` from its own `withTenant` call, so this takes
- * one directly instead of opening a second transaction. */
+ * one directly instead of opening a second transaction. Callers already
+ * fetch the target record before calling this (to 404 on a bad id) - pass
+ * it through as `record` so OWN/TEAM-scoped permission sets can be
+ * evaluated for edit/delete. */
 export async function assertObjectAction(
   db: TenantDb,
-  params: { userId: string; role: string; objectTypeId: string; action: ObjectAction },
+  params: { tenantId: string; userId: string; role: string; objectTypeId: string; action: ObjectAction; record?: ScopedRecord | null },
 ): Promise<void> {
   const allowed = await checkObjectAction(db, params);
   if (!allowed) {

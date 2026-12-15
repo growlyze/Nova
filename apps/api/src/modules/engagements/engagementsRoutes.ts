@@ -37,7 +37,7 @@ export async function engagementsRoutes(app: FastifyInstance) {
     const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
     const input = EngagementBody.parse(req.body);
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
-    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit", recordId: id });
 
     const created = await withTenant(session.tenantId, async (db) => {
       const viewer = await resolveRecordViewer(db, session);

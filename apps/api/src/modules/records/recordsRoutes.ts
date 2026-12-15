@@ -2,7 +2,15 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { assertFieldsEditable, getViewFieldRules, redactProperties, requireObjectAction } from "../../lib/roles.js";
+import {
+  assertFieldsEditable,
+  ForbiddenError,
+  getViewFieldRules,
+  recordMatchesScope,
+  redactProperties,
+  requireObjectAction,
+  resolveHumanObjectActionScope,
+} from "../../lib/roles.js";
 import { resolveRecordViewer } from "../../lib/recordViewer.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, deleteRecord, getRecord, listDeletedRecords, listRecords, purgeRecord, restoreRecord, updateRecord } from "./recordsService.js";
@@ -157,7 +165,7 @@ export async function recordsRoutes(app: FastifyInstance) {
     const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
     const body = RecordBody.partial().parse(req.body);
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
-    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit", recordId: id });
     const properties = stripCalculatedProperties(objectType.properties, body.properties ?? {});
     await withTenant(session.tenantId, (db) =>
       assertFieldsEditable(db, {
@@ -205,7 +213,7 @@ export async function recordsRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
-    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete" });
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete", recordId: id });
 
     await withTenant(session.tenantId, async (db) => {
       const viewer = await resolveRecordViewer(db, session);
@@ -236,7 +244,7 @@ export async function recordsRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
-    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete" });
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete", recordId: id });
     return withTenant(session.tenantId, (db) =>
       restoreRecord(db, { tenantId: session.tenantId, recordId: id, actorType: "USER", actorId: session.userId }),
     );
@@ -246,7 +254,7 @@ export async function recordsRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
-    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete" });
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete", recordId: id });
     await withTenant(session.tenantId, (db) =>
       purgeRecord(db, { tenantId: session.tenantId, recordId: id, actorType: "USER", actorId: session.userId }),
     );
@@ -265,9 +273,18 @@ export async function recordsRoutes(app: FastifyInstance) {
     // service functions below, which already carry their own authorization
     // (just requireSession, same as their existing single-record routes) -
     // no object-type action check is added on top, for parity.
+    //
+    // Action-level scope (added 2026-12-15) can't be resolved once for the
+    // whole batch the way the old boolean could - an OWN/TEAM-scoped user
+    // might be allowed to edit/delete some of these records and not
+    // others. So only NONE is rejected upfront here; ALL/OWN/TEAM fall
+    // through to a per-record check inside the loop below.
     let properties: Record<string, unknown> | undefined;
+    let editScope: Awaited<ReturnType<typeof resolveHumanObjectActionScope>> | undefined;
+    let deleteScope: Awaited<ReturnType<typeof resolveHumanObjectActionScope>> | undefined;
     if (body.action === "update") {
-      await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+      editScope = await resolveHumanObjectActionScope(req, { objectTypeId: objectType.id, action: "edit" });
+      if (editScope === "NONE") throw new ForbiddenError("requires edit permission on this object type");
       properties = stripCalculatedProperties(objectType.properties, body.properties);
       await withTenant(session.tenantId, (db) =>
         assertFieldsEditable(db, {
@@ -279,7 +296,8 @@ export async function recordsRoutes(app: FastifyInstance) {
         }),
       );
     } else if (body.action === "delete") {
-      await requireObjectAction(req, { objectTypeId: objectType.id, action: "delete" });
+      deleteScope = await resolveHumanObjectActionScope(req, { objectTypeId: objectType.id, action: "delete" });
+      if (deleteScope === "NONE") throw new ForbiddenError("requires delete permission on this object type");
     }
 
     // Each record is processed independently (not one all-or-nothing
@@ -291,12 +309,32 @@ export async function recordsRoutes(app: FastifyInstance) {
       try {
         await withTenant(session.tenantId, async (db) => {
           switch (body.action) {
-            case "update":
+            case "update": {
+              if (editScope !== "ALL") {
+                const existing = await db.crmRecord.findFirstOrThrow({ where: { id: recordId, tenantId: session.tenantId } });
+                const allowed = await recordMatchesScope(db, {
+                  tenantId: session.tenantId,
+                  userId: session.userId,
+                  scope: editScope!,
+                  record: { properties: existing.properties as Record<string, unknown>, visibleTeamId: existing.visibleTeamId },
+                });
+                if (!allowed) throw new ForbiddenError("no edit permission for this record");
+              }
               await updateRecord(db, { tenantId: session.tenantId, recordId, properties: properties!, actorType: "USER", actorId: session.userId });
               break;
+            }
             case "delete": {
               const viewer = await resolveRecordViewer(db, session);
-              await getRecord(db, session.tenantId, recordId, viewer); // visibility-gated, throws if not visible
+              const existing = await getRecord(db, session.tenantId, recordId, viewer); // visibility-gated, throws if not visible
+              if (deleteScope !== "ALL") {
+                const allowed = await recordMatchesScope(db, {
+                  tenantId: session.tenantId,
+                  userId: session.userId,
+                  scope: deleteScope!,
+                  record: { properties: existing.properties as Record<string, unknown>, visibleTeamId: existing.visibleTeamId },
+                });
+                if (!allowed) throw new ForbiddenError("no delete permission for this record");
+              }
               await deleteRecord(db, { tenantId: session.tenantId, recordId, actorType: "USER", actorId: session.userId });
               break;
             }

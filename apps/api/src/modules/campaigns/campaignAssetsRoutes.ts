@@ -32,7 +32,7 @@ export async function campaignAssetsRoutes(app: FastifyInstance) {
     const { objectTypeName, id } = req.params as { objectTypeName: string; id: string };
     const { assetType, assetId } = AttachBody.parse(req.body);
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
-    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit", recordId: id });
 
     await withTenant(session.tenantId, async (db) => {
       const viewer = await resolveRecordViewer(db, session);
@@ -52,7 +52,7 @@ export async function campaignAssetsRoutes(app: FastifyInstance) {
     };
     const parsedType = AssetTypeParam.parse(assetType);
     const objectType = await withTenant(session.tenantId, (db) => getObjectTypeByName(db, session.tenantId, objectTypeName));
-    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit" });
+    await requireObjectAction(req, { objectTypeId: objectType.id, action: "edit", recordId: id });
 
     await withTenant(session.tenantId, async (db) => {
       const viewer = await resolveRecordViewer(db, session);

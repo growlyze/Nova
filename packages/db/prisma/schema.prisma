@@ -269,11 +269,25 @@ model ObjectPermission {
   objectType      ObjectTypeDefinition @relation(fields: [objectTypeId], references: [id], onDelete: Cascade)
   canView         Boolean  @default(true)
   canCreate       Boolean  @default(true)
-  canEdit         Boolean  @default(true)
-  canDelete       Boolean  @default(true)
+  /// Action-level scope (added 2026-12-15, see docs/ARCHITECTURE.md ->
+  /// "Action-level scope for object permissions") - replaces the old
+  /// canEdit/canDelete booleans (ALL === old `true`, NONE === old
+  /// `false`). OWN/TEAM are new, finer-grained options: a record "matches"
+  /// OWN when its `owner_id` property equals the acting user, and TEAM
+  /// when it also matches the user's own `visibleTeamId` membership. See
+  /// lib/roles.ts's recordMatchesScope.
+  editScope       ObjectActionScope @default(ALL)
+  deleteScope     ObjectActionScope @default(ALL)
   createdAt       DateTime @default(now())
 
   @@unique([permissionSetId, objectTypeId])
+}
+
+enum ObjectActionScope {
+  NONE
+  OWN
+  TEAM
+  ALL
 }
 
 /// Organizational grouping only (HubSpot's own team-based record-visibility

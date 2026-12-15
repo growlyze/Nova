@@ -966,6 +966,14 @@ part of that explicit list.
   `moveRecordToStage` is unaffected. See `docs/ARCHITECTURE.md` ->
   "Stage-entry restriction for pipelines" and `docs/CHANGELOG.md`
   2026-12-15.
+- **Action-level scope for object permissions** (2026-12-15) - first item
+  under Phase 1 / Permissions & Data Visibility. A real HubSpot community
+  request ("let a rep edit/delete their own records but not a teammate's")
+  HubSpot itself still doesn't offer at the action level. Replaces
+  `ObjectPermission.canEdit`/`canDelete` booleans with `editScope`/
+  `deleteScope` (`NONE`/`OWN`/`TEAM`/`ALL`); bulk actions now resolve scope
+  per-record. See `docs/ARCHITECTURE.md` -> "Action-level scope for object
+  permissions" and `docs/CHANGELOG.md` 2026-12-15.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -984,8 +992,9 @@ otherwise fall.
 
 1. **Core CRM** - Objects & Properties (done - date arithmetic + FILE
    property type, 2026-12-15), Pipelines & Deal Management (done - stage-
-   entry restriction, 2026-12-15), Permissions & Data Visibility, Record
-   UI/UX. *(in progress - starting Permissions & Data Visibility)*
+   entry restriction, 2026-12-15), Permissions & Data Visibility (done -
+   action-level scope, 2026-12-15), Record UI/UX. *(in progress - starting
+   Record UI/UX)*
 2. **Sales Hub** - Sequences & 1:1 Email, Quotes/CPQ, Meetings & Calling,
    Forecasting. *(not started)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &

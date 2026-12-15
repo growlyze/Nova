@@ -9,6 +9,7 @@ import {
   type SubscriptionTypeDto,
   type FieldPermissionRule,
   type TwilioConnectionDto,
+  type ObjectActionScope,
   type ObjectPermissionRule,
   type ObjectTypeDto,
   type PermissionSetDto,
@@ -427,7 +428,18 @@ function PermissionSetsSection({
   );
 }
 
-const DEFAULT_RULE = { canView: true, canCreate: true, canEdit: true, canDelete: true };
+const DEFAULT_RULE = { canView: true, canCreate: true, editScope: "ALL" as const, deleteScope: "ALL" as const };
+
+// Action-level scope (added 2026-12-15, see docs/ARCHITECTURE.md ->
+// "Action-level scope for object permissions") - a real HubSpot community
+// request: let a rep edit/delete their own records without also being able
+// to touch a teammate's.
+const SCOPE_OPTIONS: { value: ObjectActionScope; label: string }[] = [
+  { value: "ALL", label: "Everyone's records" },
+  { value: "TEAM", label: "Own + team's records" },
+  { value: "OWN", label: "Only own records" },
+  { value: "NONE", label: "Not allowed" },
+];
 
 function ObjectPermissionsEditor({ permissionSetId, canManage }: { permissionSetId: string; canManage: boolean }) {
   const { objectTypes } = useObjectTypes();
@@ -452,11 +464,20 @@ function ObjectPermissionsEditor({ permissionSetId, canManage }: { permissionSet
     return rules.get(objectTypeName) ?? { objectTypeName, ...DEFAULT_RULE };
   }
 
-  function toggle(objectTypeName: string, field: keyof typeof DEFAULT_RULE) {
+  function toggleBoolean(objectTypeName: string, field: "canView" | "canCreate") {
     setRules((prev) => {
       const next = new Map(prev);
       const current = next.get(objectTypeName) ?? { objectTypeName, ...DEFAULT_RULE };
       next.set(objectTypeName, { ...current, [field]: !current[field] });
+      return next;
+    });
+  }
+
+  function setScope(objectTypeName: string, field: "editScope" | "deleteScope", value: ObjectActionScope) {
+    setRules((prev) => {
+      const next = new Map(prev);
+      const current = next.get(objectTypeName) ?? { objectTypeName, ...DEFAULT_RULE };
+      next.set(objectTypeName, { ...current, [field]: value });
       return next;
     });
   }
@@ -466,11 +487,11 @@ function ObjectPermissionsEditor({ permissionSetId, canManage }: { permissionSet
     setNotice(null);
     try {
       // Only send object types that are actually restricted (not every
-      // flag true) - an "allow everything" row is unnecessary data; a rule's
-      // absence already means unrestricted (see docs/ARCHITECTURE.md ->
-      // "Finer permission matrix").
+      // flag/scope at its unrestricted default) - an "allow everything" row
+      // is unnecessary data; a rule's absence already means unrestricted
+      // (see docs/ARCHITECTURE.md -> "Finer permission matrix").
       const toSend = Array.from(rules.values()).filter(
-        (r) => !(r.canView && r.canCreate && r.canEdit && r.canDelete),
+        (r) => !(r.canView && r.canCreate && r.editScope === "ALL" && r.deleteScope === "ALL"),
       );
       await api.setObjectPermissions(permissionSetId, toSend);
       setNotice("Saved.");
@@ -483,8 +504,9 @@ function ObjectPermissionsEditor({ permissionSetId, canManage }: { permissionSet
     <div className="object-type-card">
       <strong>Object permissions</strong>
       <p>
-        Unchecking a box restricts that action for this permission set on that object type. Everything starts
-        unrestricted.
+        Unchecking a box restricts view/create for this permission set on that object type. Edit/Delete use a scope
+        instead - "Only own records" and "Own + team's records" are checked against that record's owner and team.
+        Everything starts unrestricted.
       </p>
       {error && <p className="error">{error}</p>}
       {notice && <p>{notice}</p>}
@@ -504,14 +526,25 @@ function ObjectPermissionsEditor({ permissionSetId, canManage }: { permissionSet
             return (
               <tr key={t.id}>
                 <td>{t.label}</td>
-                {(["canView", "canCreate", "canEdit", "canDelete"] as const).map((field) => (
+                {(["canView", "canCreate"] as const).map((field) => (
                   <td key={field}>
                     <input
                       type="checkbox"
                       checked={rule[field]}
                       disabled={!canManage}
-                      onChange={() => toggle(t.name, field)}
+                      onChange={() => toggleBoolean(t.name, field)}
                     />
+                  </td>
+                ))}
+                {(["editScope", "deleteScope"] as const).map((field) => (
+                  <td key={field}>
+                    <select value={rule[field]} disabled={!canManage} onChange={(e) => setScope(t.name, field, e.target.value as ObjectActionScope)}>
+                      {SCOPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                 ))}
               </tr>

@@ -16,14 +16,15 @@ import {
 
 const CreateBody = z.object({ name: z.string().min(1), capabilities: z.array(z.enum(CAPABILITIES)) });
 const UpdateBody = z.object({ name: z.string().min(1).optional(), capabilities: z.array(z.enum(CAPABILITIES)).optional() });
+const ObjectActionScopeSchema = z.enum(["NONE", "OWN", "TEAM", "ALL"]);
 const ObjectPermissionsBody = z.object({
   rules: z.array(
     z.object({
       objectTypeName: z.string().min(1),
       canView: z.boolean(),
       canCreate: z.boolean(),
-      canEdit: z.boolean(),
-      canDelete: z.boolean(),
+      editScope: ObjectActionScopeSchema,
+      deleteScope: ObjectActionScopeSchema,
     }),
   ),
 });

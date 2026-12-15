@@ -6,6 +6,7 @@ import { assertFieldsEditable, getViewFieldRules, redactProperties, requireObjec
 import { resolveRecordViewer } from "../../lib/recordViewer.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, deleteRecord, getRecord, listDeletedRecords, listRecords, purgeRecord, restoreRecord, updateRecord } from "./recordsService.js";
+import { assertStageAllowsCreate } from "../pipelines/pipelinesService.js";
 import { getPropertyHistory } from "./propertyHistoryService.js";
 import { FilterConfigSchema } from "../../lib/conditionMatching.js";
 import { applyCalculatedProperties, stripCalculatedProperties } from "../properties/calculatedProperties.js";
@@ -106,6 +107,15 @@ export async function recordsRoutes(app: FastifyInstance) {
         isTokenSession: !!req.tokenScopes,
       }),
     );
+    // Stage-entry restriction (added 2026-12-15) - a no-op for the common
+    // case (most object types have no pipeline, and most creates don't set
+    // stage_id at all) since assertStageAllowsCreate only queries when a
+    // stage_id is actually present.
+    if (typeof properties.stage_id === "string" && properties.stage_id) {
+      await withTenant(session.tenantId, (db) =>
+        assertStageAllowsCreate(db, { tenantId: session.tenantId, objectTypeName, stageId: properties.stage_id as string }),
+      );
+    }
 
     const created = await withTenant(session.tenantId, (db) =>
       createRecord(db, {

@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-15 - Stage-entry restriction for pipelines
+
+Phase 1 ("Core CRM" -> "Pipelines & Deal Management") first item under
+the phased upgrade roadmap - a real HubSpot community request ("let me
+choose what stage a deal can be created into") HubSpot itself still
+doesn't offer. New `PipelineStage.isCreateStage` flag (default true,
+unrestricted); `assertStageAllowsCreate` blocks direct record creation
+into a restricted stage with a 400, but `moveRecordToStage` is
+unaffected. Web stage-settings editor gained a matching checkbox.
+
 ## 2026-12-15 - FILE custom property type
 
 Phase 1 ("Core CRM" -> "Objects & Properties") second item under the

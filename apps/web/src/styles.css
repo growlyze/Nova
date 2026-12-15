@@ -326,6 +326,14 @@ th {
   overflow-y: auto;
 }
 
+.pipeline-stage-settings-create-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
+}
+
 /* Deal-rot staleness badge (added 2026-12-07) - same traffic-light
    reasoning as .sla-pill above: amber/red are real semantic states here
    ("is this deal going stale"), not an arbitrary tenant picklist value. */

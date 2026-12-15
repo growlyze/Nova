@@ -132,9 +132,10 @@ export function PipelineBoard() {
     }
   }
 
-  async function saveRequiredProperties(stageId: string, requiredProperties: string[]) {
+  async function saveRequiredProperties(stageId: string, requiredProperties: string[], isCreateStage: boolean) {
     try {
       await api.updateStageRequiredProperties(stageId, requiredProperties.length > 0 ? requiredProperties : null);
+      await api.updateStageIsCreateStage(stageId, isCreateStage);
       setEditingStageId(null);
       await load();
     } catch (err) {
@@ -211,7 +212,7 @@ export function PipelineBoard() {
                 <StageRequiredPropertiesEditor
                   stage={stage}
                   properties={dealProperties}
-                  onSave={(names) => saveRequiredProperties(stage.id, names)}
+                  onSave={(names, isCreateStage) => saveRequiredProperties(stage.id, names, isCreateStage)}
                   onCancel={() => setEditingStageId(null)}
                 />
               )}
@@ -264,10 +265,11 @@ function StageRequiredPropertiesEditor({
 }: {
   stage: PipelineStageDto;
   properties: PropertyDefinitionDto[];
-  onSave: (names: string[]) => void;
+  onSave: (names: string[], isCreateStage: boolean) => void;
   onCancel: () => void;
 }) {
   const [selected, setSelected] = useState<string[]>(stage.requiredProperties ?? []);
+  const [isCreateStage, setIsCreateStage] = useState(stage.isCreateStage);
 
   function toggle(name: string) {
     setSelected((prev) => (prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]));
@@ -284,8 +286,12 @@ function StageRequiredPropertiesEditor({
           </label>
         ))}
       </div>
+      <label className="pipeline-stage-settings-create-toggle">
+        <input type="checkbox" checked={isCreateStage} onChange={(e) => setIsCreateStage(e.target.checked)} />
+        Deals can be created directly into this stage
+      </label>
       <div className="inline-form">
-        <button type="button" onClick={() => onSave(selected)}>
+        <button type="button" onClick={() => onSave(selected, isCreateStage)}>
           Save
         </button>
         <button type="button" onClick={onCancel}>

@@ -558,6 +558,19 @@ model PipelineStage {
   /// recordsService.ts's isRequired check already uses.
   requiredProperties Json?
 
+  /// Restrict which stage(s) a record can be CREATED directly into (added
+  /// 2026-12-15, see docs/ARCHITECTURE.md -> "Stage-entry restriction for
+  /// pipelines") - a real HubSpot community request ("choose in what
+  /// stage a Deal can be created"), which HubSpot itself still doesn't
+  /// offer natively. Defaults to true (unrestricted, same as before this
+  /// field existed) for every existing/new stage; an admin flips it to
+  /// false on stages that should only be reached by moving a record
+  /// through the pipeline (e.g. "Negotiation", "Closed Won"), never by
+  /// direct creation. Enforced only at record-creation time
+  /// (recordsRoutes.ts), not on `moveRecordToStage` - a record can still
+  /// move into a create-restricted stage normally.
+  isCreateStage Boolean @default(true)
+
   @@unique([pipelineId, order])
 }
 

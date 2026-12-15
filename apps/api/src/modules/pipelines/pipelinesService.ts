@@ -14,6 +14,15 @@ export class StageRequiredPropertiesError extends Error {
   }
 }
 
+/** Thrown by assertStageAllowsCreate when a record is being created
+ * directly into a stage whose `isCreateStage` is false - see that
+ * function's doc comment. */
+export class StageNotAllowedForCreateError extends Error {
+  constructor(public readonly stageName: string) {
+    super(`"${stageName}" isn't a valid starting stage - records can't be created directly into it`);
+  }
+}
+
 /** Same "empty" definition recordsService.ts's isRequired check already
  * uses, reused here so stage-gating and record-creation required-field
  * validation agree on what "missing" means. */
@@ -86,6 +95,9 @@ export async function addStage(
      * list of property names that must be set before a record can move
      * into this stage. Omitted/empty means no gating. */
     requiredProperties?: string[];
+    /** Stage-entry restriction (added 2026-12-15) - whether a record can
+     * be CREATED directly into this stage. Defaults to true. */
+    isCreateStage?: boolean;
   },
 ) {
   return db.pipelineStage.create({
@@ -97,8 +109,51 @@ export async function addStage(
       isClosedWon: params.isClosedWon ?? false,
       isClosedLost: params.isClosedLost ?? false,
       requiredProperties: params.requiredProperties && params.requiredProperties.length > 0 ? params.requiredProperties : undefined,
+      isCreateStage: params.isCreateStage ?? true,
     },
   });
+}
+
+/** Editing a stage's create-restriction after creation - same narrow
+ * single-field setter shape as updateStageRequiredProperties. */
+export async function updateStageIsCreateStage(
+  db: TenantDb,
+  params: { tenantId: string; stageId: string; isCreateStage: boolean },
+) {
+  const stage = await db.pipelineStage.findFirstOrThrow({
+    where: { id: params.stageId, pipeline: { tenantId: params.tenantId } },
+  });
+  return db.pipelineStage.update({
+    where: { id: stage.id },
+    data: { isCreateStage: params.isCreateStage },
+  });
+}
+
+/**
+ * Stage-entry restriction (added 2026-12-15, see docs/ARCHITECTURE.md ->
+ * "Stage-entry restriction for pipelines") - called from recordsRoutes.ts
+ * right before a record is created, only when the payload sets a
+ * `stage_id`. A record created with no `stage_id` at all (most object
+ * types have no pipeline) never reaches this check. Throws
+ * StageNotAllowedForCreateError (mapped to a 400) when the target stage
+ * has `isCreateStage: false` - the same "dedicated function enforces the
+ * guard, generic createRecord stays open" split moveRecordToStage's
+ * required-properties gate already uses.
+ */
+export async function assertStageAllowsCreate(
+  db: TenantDb,
+  params: { tenantId: string; objectTypeName: string; stageId: string },
+) {
+  const stage = await db.pipelineStage.findFirst({
+    where: { id: params.stageId, pipeline: { tenantId: params.tenantId, objectType: params.objectTypeName } },
+  });
+  // A stage_id that doesn't resolve to a real stage on this object type's
+  // pipeline isn't this function's problem to diagnose - createRecord's
+  // own downstream handling (or simply storing an opaque string, same as
+  // any other TEXT property) is unaffected either way.
+  if (stage && !stage.isCreateStage) {
+    throw new StageNotAllowedForCreateError(stage.name);
+  }
 }
 
 /** Editing a stage's required-properties list after creation - the only

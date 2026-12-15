@@ -107,6 +107,7 @@ export interface PipelineStageDto {
   isClosedWon: boolean;
   isClosedLost: boolean;
   requiredProperties: string[] | null;
+  isCreateStage: boolean;
 }
 
 export interface PipelineDto {
@@ -1312,6 +1313,11 @@ export const api = {
     request<PipelineStageDto>(`/pipeline-stages/${stageId}/required-properties`, {
       method: "PATCH",
       body: JSON.stringify({ requiredProperties }),
+    }),
+  updateStageIsCreateStage: (stageId: string, isCreateStage: boolean) =>
+    request<PipelineStageDto>(`/pipeline-stages/${stageId}/is-create-stage`, {
+      method: "PATCH",
+      body: JSON.stringify({ isCreateStage }),
     }),
   moveRecordToStage: (objectType: string, recordId: string, stageId: string, properties?: Record<string, unknown>) =>
     request<CrmRecordDto>(`/records/${objectType}/${recordId}/stage`, {

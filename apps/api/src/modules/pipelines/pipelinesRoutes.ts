@@ -11,6 +11,7 @@ import {
   getPipelineReport,
   listPipelines,
   moveRecordToStage,
+  updateStageIsCreateStage,
   updateStageRequiredProperties,
 } from "./pipelinesService.js";
 
@@ -27,6 +28,7 @@ const AddStageBody = z.object({
   isClosedWon: z.boolean().optional(),
   isClosedLost: z.boolean().optional(),
   requiredProperties: z.array(z.string().min(1)).optional(),
+  isCreateStage: z.boolean().optional(),
 });
 
 const MoveToStageBody = z.object({
@@ -118,5 +120,14 @@ export async function pipelinesRoutes(app: FastifyInstance) {
     const { stageId } = req.params as { stageId: string };
     const { requiredProperties } = z.object({ requiredProperties: z.array(z.string().min(1)).nullable() }).parse(req.body);
     return withTenant(session.tenantId, (db) => updateStageRequiredProperties(db, { tenantId: session.tenantId, stageId, requiredProperties }));
+  });
+
+  // Stage-entry restriction (added 2026-12-15) - see
+  // pipelinesService.ts's assertStageAllowsCreate doc comment.
+  app.patch("/pipeline-stages/:stageId/is-create-stage", async (req) => {
+    const session = requireSession(req);
+    const { stageId } = req.params as { stageId: string };
+    const { isCreateStage } = z.object({ isCreateStage: z.boolean() }).parse(req.body);
+    return withTenant(session.tenantId, (db) => updateStageIsCreateStage(db, { tenantId: session.tenantId, stageId, isCreateStage }));
   });
 }

@@ -957,6 +957,15 @@ part of that explicit list.
   upload endpoint - a `FILE` property's value is just its public URL,
   stored like `URL`, no new model. See `docs/ARCHITECTURE.md` -> "FILE
   custom property type" and `docs/CHANGELOG.md` 2026-12-15.
+- **Stage-entry restriction for pipelines** (2026-12-15) - first item
+  under Phase 1 / Pipelines & Deal Management, closing out that part.
+  A real HubSpot community request ("let me choose what stage a deal can
+  be created into") HubSpot itself still doesn't offer. New
+  `PipelineStage.isCreateStage` flag (default true); `assertStageAllowsCreate`
+  blocks direct record creation into a restricted stage, but
+  `moveRecordToStage` is unaffected. See `docs/ARCHITECTURE.md` ->
+  "Stage-entry restriction for pipelines" and `docs/CHANGELOG.md`
+  2026-12-15.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -973,10 +982,10 @@ platform credentials, real hosting/domain, SSO/SAML, third-party
 marketplace, mobile app) stay excluded regardless of where they'd
 otherwise fall.
 
-1. **Core CRM** - Objects & Properties, Pipelines & Deal Management,
-   Permissions & Data Visibility, Record UI/UX. *(in progress - Objects &
-   Properties: date arithmetic + FILE property type shipped 2026-12-15,
-   more upgrades queued)*
+1. **Core CRM** - Objects & Properties (done - date arithmetic + FILE
+   property type, 2026-12-15), Pipelines & Deal Management (done - stage-
+   entry restriction, 2026-12-15), Permissions & Data Visibility, Record
+   UI/UX. *(in progress - starting Permissions & Data Visibility)*
 2. **Sales Hub** - Sequences & 1:1 Email, Quotes/CPQ, Meetings & Calling,
    Forecasting. *(not started)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &

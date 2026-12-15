@@ -5687,6 +5687,36 @@ board's existing inline `error` state - no separate error-handling path
 needed, since `request()`'s thrown `Error` already carries the server's
 message.
 
+## Stage-entry restriction for pipelines (added 2026-12-15)
+
+Phase 1 (Core CRM), Part 2 (Pipelines & Deal Management) of the phased
+upgrade roadmap. A real HubSpot community request - "let me choose what
+stage a Deal can be created into" (e.g. forbid creating a deal directly
+into "Negotiation" or "Closed Won", so every deal is forced through the
+earlier stages first) - that HubSpot itself still doesn't offer natively.
+
+New `PipelineStage.isCreateStage: Boolean @default(true)` (unrestricted
+for every existing/new stage, same as before this field existed). New
+`updateStageIsCreateStage` setter, routed via `PATCH
+/pipeline-stages/:stageId/is-create-stage` - same narrow single-field
+shape as `updateStageRequiredProperties` above.
+
+New `assertStageAllowsCreate`, called from `recordsRoutes.ts`'s `POST
+/records/:objectTypeName` right before `createRecord`, but only when the
+payload sets a `stage_id` (a no-op for the common case: most object
+types have no pipeline, and most creates don't set `stage_id` at all).
+Throws `StageNotAllowedForCreateError` (mapped to a 400) when the target
+stage has `isCreateStage: false` - the same "dedicated route enforces the
+guard, generic create path stays open" split the stage-gating check above
+already uses. The restriction only applies to direct creation -
+`moveRecordToStage` is unaffected, so a record can still move into a
+create-restricted stage normally.
+
+Web: `PipelineBoard.tsx`'s existing stage-settings editor (the same "⚙"
+panel as the required-properties checkboxes) gained a "Deals can be
+created directly into this stage" checkbox, saved alongside the required-
+properties list in one Save click.
+
 ## Line items directly on Deals (added 2026-12-14)
 
 Third item from the fifth HubSpot-gap audit. `addLineItem`

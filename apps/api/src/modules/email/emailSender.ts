@@ -76,6 +76,19 @@ export function renderTemplate(template: string, properties: Record<string, unkn
   });
 }
 
+/**
+ * Per-user email signature (added 2026-12-15, see docs/ARCHITECTURE.md ->
+ * "Per-user email signature") - a pure function so it's unit-testable
+ * without a DB/SMTP, same posture as renderTemplate above. Appended right
+ * after the message body, before the unsubscribe footer (if any) that
+ * sendEmail adds afterward - the signature is part of the message, the
+ * footer is boilerplate. A null/empty signature is a no-op.
+ */
+export function appendSignature(body: string, signature: string | null | undefined): string {
+  if (!signature || !signature.trim()) return body;
+  return `${body}\n\n${signature}`;
+}
+
 const URL_PATTERN = /https?:\/\/[^\s<>"]+/g;
 
 /**
@@ -167,6 +180,12 @@ export async function sendEmail(
      * "no category tag" - only the global check applies, same as before
      * this feature existed. */
     subscriptionTypeId?: string;
+    /** Per-user email signature (added 2026-12-15) - when set, that user's
+     * User.emailSignature (if any) is appended to the body. Only the
+     * one-off composer routes (emailRoutes.ts) pass this - sequences,
+     * blasts, and the workflow send_email action aren't sent "as" a
+     * specific logged-in actor the way a 1:1 compose action is. */
+    appendSignatureForUserId?: string;
   },
 ): Promise<void> {
   const category = params.category ?? "marketing";
@@ -207,14 +226,21 @@ export async function sendEmail(
     return;
   }
 
+  // Signature goes on first (it's part of the message), THEN the
+  // unsubscribe/preferences footer (boilerplate) below.
+  const signature = params.appendSignatureForUserId
+    ? (await db.user.findUnique({ where: { id: params.appendSignatureForUserId } }))?.emailSignature
+    : undefined;
+  const bodyWithSignature = appendSignature(params.body, signature);
+
   // "Manage preferences" links to the SAME preference-center page
   // regardless of whether this particular send is tagged with a
   // subscriptionTypeId - the page lists every subscription type the
   // tenant has, not just the one (if any) this blast belongs to.
   const body =
     category === "marketing"
-      ? `${params.body}\n\n---\nUnsubscribe: ${brand.url}/public/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}\nManage preferences: ${brand.url}/public/preferences?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}`
-      : params.body;
+      ? `${bodyWithSignature}\n\n---\nUnsubscribe: ${brand.url}/public/unsubscribe?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}\nManage preferences: ${brand.url}/public/preferences?token=${encodeURIComponent(createUnsubscribeToken({ tenantId: params.tenantId, email: params.toAddress }))}`
+      : bodyWithSignature;
 
   // Generated before sending (not left to EmailSendLog's own @default) so
   // the pixel/click-redirect URLs embedded in the email body itself can

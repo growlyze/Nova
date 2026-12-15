@@ -317,6 +317,12 @@ model User {
   /// callingService.ts's placeCall). Self-service, not an admin-only
   /// field - every rep sets their own, not gated behind manage_team.
   callForwardingNumber String?
+  /// Per-user email signature (added 2026-12-15, see docs/ARCHITECTURE.md ->
+  /// "Per-user email signature") - auto-appended to this rep's own 1:1 sales
+  /// emails (the one-off composer), same self-service "every rep sets their
+  /// own" posture as callForwardingNumber above. Plain text, not HTML - kept
+  /// simple like every other email body in this app.
+  emailSignature String?
   notifications Notification[]
 
   @@unique([tenantId, email])

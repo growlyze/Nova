@@ -169,16 +169,23 @@ export async function removeUser(db: TenantDb, params: { tenantId: string; userI
 }
 
 /**
- * A user changing their OWN name - deliberately separate from
- * updateUserRole (which requires manage_team and targets another user's
- * role/permission set). Every user can do this for themselves regardless
- * of capabilities, same as HubSpot's own "Profile & Preferences".
+ * A user changing their OWN name (and, added 2026-12-15, their own email
+ * signature - see docs/ARCHITECTURE.md -> "Per-user email signature") -
+ * deliberately separate from updateUserRole (which requires manage_team
+ * and targets another user's role/permission set). Every user can do this
+ * for themselves regardless of capabilities, same as HubSpot's own
+ * "Profile & Preferences". `emailSignature` is left untouched when not
+ * passed (same `undefined` skip convention as pagesService.ts's
+ * updatePageMeta) so a plain name-only save never clobbers it.
  */
-export async function updateOwnProfile(db: TenantDb, params: { tenantId: string; userId: string; name: string }) {
+export async function updateOwnProfile(
+  db: TenantDb,
+  params: { tenantId: string; userId: string; name: string; emailSignature?: string | null },
+) {
   return db.user.update({
     where: { id: params.userId },
-    data: { name: params.name },
-    select: { id: true, email: true, name: true, role: true },
+    data: { name: params.name, emailSignature: params.emailSignature },
+    select: { id: true, email: true, name: true, role: true, emailSignature: true },
   });
 }
 

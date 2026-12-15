@@ -4242,6 +4242,29 @@ since `LandingPage` has no `publishedAt` column to stamp (unlike
 `PATCH /pages/:pageId/schedule` (`scheduledAt: string | null`) both
 schedules and cancels, same shape as the blog route.
 
+## Per-user email signature (added 2026-12-15)
+
+Second item from the seventh HubSpot-gap audit (completed as in-flight
+work ahead of the new phased roadmap below). New nullable
+`User.emailSignature` column - same self-service "every rep sets their
+own, no admin capability needed" posture as `User.callForwardingNumber`
+(the calling mini-app). `usersService.ts`'s `updateOwnProfile` gained an
+optional `emailSignature` param, left untouched (Prisma skips an
+`undefined` key) when not passed, so a plain name-only save never
+clobbers a previously-set signature; `/auth/me` now returns it so
+`Profile.tsx` can prefill without a second endpoint.
+
+Only the **one-off email composer** routes (`POST /email/send` and
+`POST /records/:objectTypeName/:id/emails` in `emailRoutes.ts`) auto-
+append it - sequences, blasts, and the workflow `send_email` action
+aren't sent "as" a specific logged-in actor the way a 1:1 compose action
+is, so they intentionally don't pass the new `sendEmail` param,
+`appendSignatureForUserId`. `emailSender.ts`'s new pure `appendSignature`
+helper (unit-tested like `renderTemplate`) appends the signature right
+after the message body, BEFORE the unsubscribe/preferences footer a
+"marketing"-category send adds - the signature is part of the message,
+the footer is boilerplate.
+
 ## Landing page goal-tagged starter templates (added 2026-12-09)
 
 Every new landing page started as a blank canvas - HubSpot instead lets

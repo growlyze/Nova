@@ -1082,6 +1082,9 @@ export interface MeDto {
   email: string;
   name: string;
   role: string;
+  // Per-user email signature (added 2026-12-15) - auto-appended to this
+  // user's own 1:1 sales emails (the one-off composer).
+  emailSignature: string | null;
   tenantId: string;
   tenantName: string;
   tenantSlug: string;
@@ -1906,8 +1909,8 @@ export const api = {
   updateUserPermissionSet: (userId: string, permissionSetId: string | null) =>
     request<UserDto>(`/users/${userId}`, { method: "PATCH", body: JSON.stringify({ permissionSetId }) }),
   removeUser: (userId: string) => request<void>(`/users/${userId}`, { method: "DELETE" }),
-  updateOwnProfile: (name: string) =>
-    request<UserDto>("/users/me", { method: "PATCH", body: JSON.stringify({ name }) }),
+  updateOwnProfile: (name: string, emailSignature?: string | null) =>
+    request<UserDto>("/users/me", { method: "PATCH", body: JSON.stringify({ name, emailSignature }) }),
   changeOwnPassword: (currentPassword: string, newPassword: string) =>
     request<void>("/users/me/password", {
       method: "PATCH",

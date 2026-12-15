@@ -278,6 +278,10 @@ export async function authRoutes(app: FastifyInstance) {
       email: user.email,
       name: user.name,
       role: user.role,
+      // Per-user email signature (added 2026-12-15) - fetched here so
+      // Profile.tsx can prefill it without a separate endpoint, same as
+      // every other self-service settings field already in this shape.
+      emailSignature: user.emailSignature,
       tenantId: tenant.id,
       tenantName: tenant.name,
       tenantSlug: tenant.slug,

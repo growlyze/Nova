@@ -53,7 +53,7 @@ export async function emailRoutes(app: FastifyInstance) {
     // undone by the rollback a rethrown error would otherwise trigger.
     const result = await withTenant(session.tenantId, async (db) => {
       try {
-        await sendEmail(db, { tenantId: session.tenantId, ...body });
+        await sendEmail(db, { tenantId: session.tenantId, appendSignatureForUserId: session.userId, ...body });
         return { ok: true as const };
       } catch (err) {
         return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
@@ -83,7 +83,7 @@ export async function emailRoutes(app: FastifyInstance) {
       const viewer = await resolveRecordViewer(db, session);
       await getRecord(db, session.tenantId, id, viewer); // visibility-gated, throws 404 if not visible
       try {
-        await sendEmail(db, { tenantId: session.tenantId, recordId: id, ...input });
+        await sendEmail(db, { tenantId: session.tenantId, recordId: id, appendSignatureForUserId: session.userId, ...input });
         return { ok: true as const };
       } catch (err) {
         return { ok: false as const, error: err instanceof Error ? err.message : String(err) };

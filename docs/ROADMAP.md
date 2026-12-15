@@ -935,6 +935,43 @@ part of that explicit list.
   `InvalidScheduleError`, new `pageScheduleProcessor.ts`. See
   `docs/ARCHITECTURE.md` -> "Scheduled page publishing" and
   `docs/CHANGELOG.md` 2026-12-15.
+- **Per-user email signature** (2026-12-15) - second item from the
+  seventh gap audit, completed as in-flight work ahead of the new phased
+  upgrade roadmap below (which replaces further ad-hoc gap-audit cycles).
+  New `User.emailSignature`, same self-service posture as
+  `callForwardingNumber`. Auto-appended only on the one-off email
+  composer's sends, not sequences/blasts/workflow actions. See
+  `docs/ARCHITECTURE.md` -> "Per-user email signature" and
+  `docs/CHANGELOG.md` 2026-12-15.
+
+## Phased upgrade roadmap (started 2026-12-15)
+
+Replaces the "launch an Nth fresh gap audit" cadence above. 6 phases, one
+HubSpot product area each; parts within a phase are built in order. Per
+part: (1) a quick parity check against HubSpot's real current behavior,
+(2) a feedback-grounded upgrade pass - live web research (G2, Capterra,
+Reddit, HubSpot's own community ideas forum) into real, current
+complaints/requests about that specific feature, then 2-4 concrete
+improvements grounded in that research, built with the same one-item-at-
+a-time discipline (code, tests, docs, commit, push, CI green) as every
+prior shipped item. Credential-blocked items (real Stripe/Twilio/ad-
+platform credentials, real hosting/domain, SSO/SAML, third-party
+marketplace, mobile app) stay excluded regardless of where they'd
+otherwise fall.
+
+1. **Core CRM** - Objects & Properties, Pipelines & Deal Management,
+   Permissions & Data Visibility, Record UI/UX. *(in progress - starting
+   with Objects & Properties)*
+2. **Sales Hub** - Sequences & 1:1 Email, Quotes/CPQ, Meetings & Calling,
+   Forecasting. *(not started)*
+3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
+   Automation, Lead Scoring & Attribution. *(not started)*
+4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,
+   Conversations & Live Chat, Surveys. *(not started)*
+5. **Reporting + Operations Hub** - Reports & Dashboards, Data Quality &
+   Dedup, Automation/Webhooks & Custom Code. *(not started)*
+6. **Platform/Admin** - Teams & Permissions, Security & Compliance,
+   Notifications, Integrations/API Experience. *(not started)*
 
 ## Next (in rough priority order)
 
@@ -1239,3 +1276,8 @@ part of that explicit list.
 45. ~~Scheduled page publishing~~ - **done 2026-12-15**. First item from
     a seventh fresh HubSpot-gap audit. See the shipped-items log above
     and `docs/ARCHITECTURE.md` -> "Scheduled page publishing".
+46. ~~Per-user email signature~~ - **done 2026-12-15**. Second item from
+    the seventh gap audit, completed as in-flight work ahead of the new
+    "Phased upgrade roadmap" (see above) which replaces further
+    ad-hoc gap-audit cycles going forward. See the shipped-items log
+    above and `docs/ARCHITECTURE.md` -> "Per-user email signature".

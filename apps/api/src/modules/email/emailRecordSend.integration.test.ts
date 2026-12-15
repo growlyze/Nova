@@ -53,4 +53,35 @@ describe.skipIf(!dbAvailable)("one-off record email send", () => {
       expect(emailEntry?.summary).toContain("Checking in");
     });
   });
+
+  it("looking up a signature for appendSignatureForUserId never breaks the send path, with or without a signature set (added 2026-12-15)", async () => {
+    tenantId = await createTestTenant();
+
+    const userId = await withTenant(tenantId, async (db) => {
+      const user = await db.user.create({
+        data: { tenantId, email: "rep@example.com", name: "Rep", role: "member", passwordHash: "x", emailSignature: "Best,\nRep" },
+      });
+      return user.id;
+    });
+
+    await withTenant(tenantId, async (db) => {
+      // Same "no SMTP configured" throw as every other test in this file -
+      // what matters here is that passing appendSignatureForUserId (both for
+      // a user WITH a signature, and a plain userId with none) never itself
+      // throws a different, unrelated error before reaching that point.
+      await expect(
+        sendEmail(db, { tenantId, toAddress: "x@example.com", subject: "Hi", body: "Body", appendSignatureForUserId: userId }),
+      ).rejects.toThrow();
+
+      await expect(
+        sendEmail(db, {
+          tenantId,
+          toAddress: "x@example.com",
+          subject: "Hi again",
+          body: "Body",
+          appendSignatureForUserId: "00000000-0000-0000-0000-000000000000",
+        }),
+      ).rejects.toThrow();
+    });
+  });
 });

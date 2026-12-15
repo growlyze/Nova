@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderTemplate } from "./emailSender.js";
+import { appendSignature, renderTemplate } from "./emailSender.js";
 
 describe("renderTemplate", () => {
   it("fills in known placeholders", () => {
@@ -16,5 +16,17 @@ describe("renderTemplate", () => {
 
   it("treats null/undefined as missing, not empty string", () => {
     expect(renderTemplate("Value: {{x}}", { x: null })).toBe("Value: {{x}}");
+  });
+});
+
+describe("appendSignature (added 2026-12-15, see docs/ARCHITECTURE.md -> \"Per-user email signature\")", () => {
+  it("appends the signature after a blank line", () => {
+    expect(appendSignature("Hi Jane", "Best,\nSam")).toBe("Hi Jane\n\nBest,\nSam");
+  });
+
+  it("is a no-op for null, undefined, or a blank/whitespace-only signature", () => {
+    expect(appendSignature("Hi Jane", null)).toBe("Hi Jane");
+    expect(appendSignature("Hi Jane", undefined)).toBe("Hi Jane");
+    expect(appendSignature("Hi Jane", "   ")).toBe("Hi Jane");
   });
 });

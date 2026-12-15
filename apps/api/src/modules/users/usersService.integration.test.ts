@@ -102,6 +102,29 @@ describe.skipIf(!dbAvailable)("updateOwnProfile / changeOwnPassword", () => {
     expect(updated.name).toBe("New Name");
   });
 
+  it("updateOwnProfile sets the email signature, and a later name-only save leaves it untouched (added 2026-12-15)", async () => {
+    tenantId = await createTestTenant();
+    const userId = await withTenant(tenantId, async (db) => {
+      const user = await db.user.create({
+        data: { tenantId, email: "sig@example.com", name: "Sig User", role: "member", passwordHash: "x" },
+      });
+      return user.id;
+    });
+
+    const withSignature = await withTenant(tenantId, (db) =>
+      updateOwnProfile(db, { tenantId, userId, name: "Sig User", emailSignature: "Best,\nSig User" }),
+    );
+    expect(withSignature.emailSignature).toBe("Best,\nSig User");
+
+    const nameOnly = await withTenant(tenantId, (db) => updateOwnProfile(db, { tenantId, userId, name: "Renamed" }));
+    expect(nameOnly.emailSignature).toBe("Best,\nSig User");
+
+    const cleared = await withTenant(tenantId, (db) =>
+      updateOwnProfile(db, { tenantId, userId, name: "Renamed", emailSignature: null }),
+    );
+    expect(cleared.emailSignature).toBeNull();
+  });
+
   it("changeOwnPassword rejects a wrong current password and leaves the hash untouched", async () => {
     tenantId = await createTestTenant();
     const originalHash = await hashPassword("correct-password-123");

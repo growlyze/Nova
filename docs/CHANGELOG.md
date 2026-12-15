@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-15 - Per-user email signature
+
+Second item from the seventh HubSpot-gap audit, completed as in-flight
+work ahead of a new phased upgrade roadmap (see `docs/ROADMAP.md` ->
+"Phased upgrade roadmap"). New `User.emailSignature` column, same
+self-service posture as `User.callForwardingNumber`. `updateOwnProfile`
+gained an optional `emailSignature` param; `/auth/me` returns it.
+`emailSender.ts`'s new `appendSignature` helper auto-appends it on the
+one-off email composer's sends only (`POST /email/send`,
+`POST /records/:objectTypeName/:id/emails`) - not sequences, blasts, or
+the workflow `send_email` action. `Profile.tsx` gained an "Email
+signature" section. New tests in `usersService.integration.test.ts`,
+`emailSender.test.ts`, and `emailRecordSend.integration.test.ts`.
+
 ## 2026-12-15 - Scheduled page publishing
 
 First item from the seventh HubSpot-gap audit. Ports Blog's

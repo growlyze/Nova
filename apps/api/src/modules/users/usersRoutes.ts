@@ -18,6 +18,9 @@ const UpdateRoleBody = z.object({
 
 const UpdateOwnProfileBody = z.object({
   name: z.string().min(1),
+  // Per-user email signature (added 2026-12-15) - optional so a plain
+  // name-only save (every existing caller) doesn't touch it.
+  emailSignature: z.string().max(2000).nullable().optional(),
 });
 
 const ChangeOwnPasswordBody = z.object({
@@ -37,7 +40,9 @@ export async function usersRoutes(app: FastifyInstance) {
   app.patch("/users/me", async (req) => {
     const session = requireSession(req);
     const body = UpdateOwnProfileBody.parse(req.body);
-    return withTenant(session.tenantId, (db) => updateOwnProfile(db, { tenantId: session.tenantId, userId: session.userId, name: body.name }));
+    return withTenant(session.tenantId, (db) =>
+      updateOwnProfile(db, { tenantId: session.tenantId, userId: session.userId, name: body.name, emailSignature: body.emailSignature }),
+    );
   });
 
   app.patch("/users/me/password", async (req, reply) => {

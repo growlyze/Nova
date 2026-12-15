@@ -49,6 +49,37 @@ describe("applyCalculatedProperties", () => {
     const properties = { quantity: 5 };
     expect(applyCalculatedProperties(defs, properties)).toEqual(properties);
   });
+
+  describe("date arithmetic (added 2026-12-15)", () => {
+    it("computes a day difference between two DATE properties", () => {
+      const defs = [
+        def({ name: "start_date", fieldType: "DATE" }),
+        def({ name: "end_date", fieldType: "DATE" }),
+        def({ name: "days_elapsed", fieldType: "CALCULATION", options: { formula: "end_date - start_date" } }),
+      ];
+      const result = applyCalculatedProperties(defs, { start_date: "2026-01-01", end_date: "2026-01-11" });
+      expect(result.days_elapsed).toBe(10);
+    });
+
+    it("lets a formula reference the `today` pseudo-property for a renewal countdown", () => {
+      const defs = [
+        def({ name: "renewal_date", fieldType: "DATE" }),
+        def({ name: "days_until_renewal", fieldType: "CALCULATION", options: { formula: "renewal_date - today" } }),
+      ];
+      const inThreeDays = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      const result = applyCalculatedProperties(defs, { renewal_date: inThreeDays });
+      expect(result.days_until_renewal).toBe(3);
+    });
+
+    it("returns null when a DATE property referenced by a formula is unset", () => {
+      const defs = [
+        def({ name: "renewal_date", fieldType: "DATE" }),
+        def({ name: "days_until_renewal", fieldType: "CALCULATION", options: { formula: "renewal_date - today" } }),
+      ];
+      const result = applyCalculatedProperties(defs, {});
+      expect(result.days_until_renewal).toBeNull();
+    });
+  });
 });
 
 describe("stripCalculatedProperties", () => {

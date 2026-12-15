@@ -2,6 +2,21 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-15 - Calculation-property date arithmetic
+
+Phase 1 ("Core CRM" -> "Objects & Properties") upgrade - first item
+built under the new phased upgrade roadmap (see `docs/ROADMAP.md`).
+`CALCULATION` properties can now do date math: `DATE`/`DATETIME`
+properties convert to epoch-day counts instead of being dropped from a
+formula's available values, and a synthetic `today` identifier is
+always available, so `renewal_date - today` ("days until renewal") or
+`end_date - start_date` ("days elapsed") now work. Grounded in a real,
+recurring HubSpot community complaint that HubSpot's own calculated
+properties have no date-math support at all - this makes Nova's
+version strictly more capable than HubSpot's here, not just at parity.
+No grammar change (`lib/formulaEval.ts` untouched); only
+`calculatedProperties.ts`'s value-building step changed.
+
 ## 2026-12-15 - Per-user email signature
 
 Second item from the seventh HubSpot-gap audit, completed as in-flight

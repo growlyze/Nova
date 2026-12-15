@@ -943,6 +943,14 @@ part of that explicit list.
   composer's sends, not sequences/blasts/workflow actions. See
   `docs/ARCHITECTURE.md` -> "Per-user email signature" and
   `docs/CHANGELOG.md` 2026-12-15.
+- **Calculation-property date arithmetic** (2026-12-15) - first item
+  under the phased upgrade roadmap below, Phase 1 / Objects & Properties.
+  `CALCULATION` formulas can now do date math (`renewal_date - today`,
+  `end_date - start_date`) - a real HubSpot community complaint (HubSpot's
+  own calculated properties have no date-math support), so this is a
+  genuine upgrade over HubSpot, not just parity. See
+  `docs/ARCHITECTURE.md` -> "Calculation-property date arithmetic" and
+  `docs/CHANGELOG.md` 2026-12-15.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -960,8 +968,8 @@ marketplace, mobile app) stay excluded regardless of where they'd
 otherwise fall.
 
 1. **Core CRM** - Objects & Properties, Pipelines & Deal Management,
-   Permissions & Data Visibility, Record UI/UX. *(in progress - starting
-   with Objects & Properties)*
+   Permissions & Data Visibility, Record UI/UX. *(in progress - Objects &
+   Properties: date arithmetic shipped 2026-12-15, more upgrades queued)*
 2. **Sales Hub** - Sequences & 1:1 Email, Quotes/CPQ, Meetings & Calling,
    Forecasting. *(not started)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
@@ -1281,3 +1289,7 @@ otherwise fall.
     "Phased upgrade roadmap" (see above) which replaces further
     ad-hoc gap-audit cycles going forward. See the shipped-items log
     above and `docs/ARCHITECTURE.md` -> "Per-user email signature".
+47. ~~Calculation-property date arithmetic~~ - **done 2026-12-15**. First
+    item under the "Phased upgrade roadmap" (Phase 1 / Objects &
+    Properties). See the shipped-items log above and
+    `docs/ARCHITECTURE.md` -> "Calculation-property date arithmetic".

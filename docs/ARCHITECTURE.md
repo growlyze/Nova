@@ -1178,6 +1178,35 @@ the only migration is the `FieldType` enum addition.
   time (`propertiesService.ts`'s `createProperty` forces both off) and
   its form input is always a disabled/read-only display.
 
+## Calculation-property date arithmetic (added 2026-12-15)
+
+Phase 1 ("Core CRM" -> "Objects & Properties") upgrade, grounded in a
+real, recurring HubSpot community complaint: HubSpot's own calculated
+properties have no date-math support - no `TODAY()`, no way to compute
+"days since" or "days until" a date property (see the roadmap's phased
+upgrade log for the cited threads). `CALCULATION` formulas previously
+only read `NUMBER` properties (`calculatedProperties.ts`'s
+`numericValues` map silently dropped anything that didn't coerce via
+`Number(value)`, which excludes date strings entirely). Now:
+
+- A `DATE`/`DATETIME` property's value is converted to a whole-number
+  epoch-day count (`toEpochDay`, floor of `Date.parse(value) / 86_400_000`)
+  before being added to `numericValues`, instead of being dropped. Two
+  date properties can now be subtracted directly (`end_date - start_date`)
+  to get a day count - still the same bounded `+ - * / ( )` grammar in
+  `lib/formulaEval.ts`, completely unchanged; only the value-building step
+  in `calculatedProperties.ts` changed.
+- A synthetic `today` identifier (current epoch-day count) is always
+  available to a formula without needing to exist as a real property,
+  enabling `renewal_date - today` ("days until renewal") or
+  `today - created_date` ("days since created") - the exact shape of
+  calculation HubSpot users have asked for and don't have. A real
+  property literally named `today` would take precedence (last write in
+  the value map wins), an accepted, unlikely-to-matter edge case.
+- An unparseable or missing date value still resolves the formula to
+  `null`, same "not computable right now" tolerance as a missing numeric
+  property - no new failure mode.
+
 ## Deal splits (added 2026-12-10)
 
 Credits one deal's amount across multiple reps - a frequently-requested

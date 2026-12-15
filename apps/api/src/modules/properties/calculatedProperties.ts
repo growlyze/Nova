@@ -1,6 +1,20 @@
 import type { PropertyDefinition } from "@prisma/client";
 import { evaluateFormula, FormulaError } from "../../lib/formulaEval.js";
 
+const EPOCH_DAY_MS = 86_400_000;
+
+/** `DATE`/`DATETIME` property values are ISO strings, not numbers - converted
+ * to a whole-number day count since the Unix epoch so a formula can subtract
+ * two dates (or a date from `today`) and get a day difference, the same unit
+ * a user would expect from "days since X". Returns null for an unparseable
+ * or missing value, same "not computable right now" tolerance as a missing
+ * numeric property. */
+function toEpochDay(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / EPOCH_DAY_MS) : null;
+}
+
 /**
  * CALCULATION properties are never stored - always derived from the
  * record's other properties, same "live computed, never stale" philosophy
@@ -18,10 +32,25 @@ export function applyCalculatedProperties(
   const calcDefs = propertyDefs.filter((p) => p.fieldType === "CALCULATION");
   if (calcDefs.length === 0) return properties;
 
+  const fieldTypeByName = new Map(propertyDefs.map((p) => [p.name, p.fieldType]));
   const numericValues: Record<string, number> = {};
   for (const [key, value] of Object.entries(properties)) {
+    if (fieldTypeByName.get(key) === "DATE" || fieldTypeByName.get(key) === "DATETIME") {
+      const epochDay = toEpochDay(value);
+      if (epochDay !== null) numericValues[key] = epochDay;
+      continue;
+    }
     const num = typeof value === "number" ? value : Number(value);
     if (Number.isFinite(num)) numericValues[key] = num;
+  }
+  // `today` is a pseudo-property every formula can reference without it
+  // existing on the object type - HubSpot's own calculated properties have
+  // no "today"/date-math support (a frequently requested gap), so
+  // `days_until_renewal = renewal_date - today` is a real upgrade over
+  // HubSpot's formula grammar, not just parity with it. A real property
+  // named "today" (unlikely) takes precedence over the pseudo-value.
+  if (!("today" in numericValues)) {
+    numericValues.today = Math.floor(Date.now() / EPOCH_DAY_MS);
   }
 
   const result = { ...properties };

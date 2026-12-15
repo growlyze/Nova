@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-15 - Hide empty fields toggle on the record properties panel
+
+Phase 1 ("Core CRM" -> "Record UI/UX") first item under the phased
+upgrade roadmap, closing out Phase 1 - a real HubSpot community
+complaint: no clean way to hide blank properties from the record view
+short of removing each one from the layout by hand. New per-user,
+per-object-type "Hide empty fields" checkbox in `ObjectWorkspace.tsx`'s
+"All properties" accordion, stored in `localStorage` - pure frontend,
+no schema change.
+
 ## 2026-12-15 - Action-level scope for object permissions
 
 Phase 1 ("Core CRM" -> "Permissions & Data Visibility") first item under

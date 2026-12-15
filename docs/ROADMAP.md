@@ -974,6 +974,13 @@ part of that explicit list.
   `deleteScope` (`NONE`/`OWN`/`TEAM`/`ALL`); bulk actions now resolve scope
   per-record. See `docs/ARCHITECTURE.md` -> "Action-level scope for object
   permissions" and `docs/CHANGELOG.md` 2026-12-15.
+- **Hide empty fields toggle on the record properties panel** (2026-12-15)
+  - first item under Phase 1 / Record UI/UX, closing out Phase 1. A real
+  HubSpot community complaint: no clean way to hide blank properties from
+  the record view without removing each one from the layout by hand. Pure
+  frontend preference (localStorage), no schema change. See
+  `docs/ARCHITECTURE.md` -> "Hide empty fields toggle on the record
+  properties panel" and `docs/CHANGELOG.md` 2026-12-15.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -993,10 +1000,10 @@ otherwise fall.
 1. **Core CRM** - Objects & Properties (done - date arithmetic + FILE
    property type, 2026-12-15), Pipelines & Deal Management (done - stage-
    entry restriction, 2026-12-15), Permissions & Data Visibility (done -
-   action-level scope, 2026-12-15), Record UI/UX. *(in progress - starting
-   Record UI/UX)*
+   action-level scope, 2026-12-15), Record UI/UX (done - hide empty
+   fields toggle, 2026-12-15). *(done)*
 2. **Sales Hub** - Sequences & 1:1 Email, Quotes/CPQ, Meetings & Calling,
-   Forecasting. *(not started)*
+   Forecasting. *(in progress - starting Sequences & 1:1 Email)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,

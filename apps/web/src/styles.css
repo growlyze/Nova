@@ -1148,6 +1148,15 @@ button.side-nav-icon-button.active {
   margin-bottom: 0.75rem;
 }
 
+.record-detail-hide-empty-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0.75rem;
+}
+
 .record-detail-group {
   margin: 1rem 0;
 }

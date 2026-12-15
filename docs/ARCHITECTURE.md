@@ -4311,6 +4311,28 @@ tenant-isolation table list and to `rlsCoverage.integration.test.ts`'s
 see that file's own doc comment for why skipping either is a real
 security gap, not a stylistic one.
 
+## Hide empty fields toggle on the record properties panel (added 2026-12-15)
+
+Phase 1 (Core CRM), Part 4 (Record UI/UX) of the phased upgrade roadmap -
+a real HubSpot community complaint ("Managing Blank Property Fields"):
+there's no clean way to hide blank properties from the record view short
+of manually removing each one from the layout, which doesn't scale as a
+tenant's property count grows.
+
+A per-user, per-object-type checkbox ("Hide empty fields") inside
+`ObjectWorkspace.tsx`'s existing "All properties" `<details>` accordion
+- filters the grouped property list (and drops any group left with zero
+properties) to only those with a non-empty value in the record being
+edited. Deliberately does NOT touch the "Key properties" panel above it -
+those are the curated, pinned fields a rep is expected to notice and fill
+in, not clutter to hide.
+
+Pure client-side preference, stored in `localStorage` keyed by object
+type name (`nova.hideEmptyProperties.<objectTypeName>`) - no new
+endpoint, no schema change, no shared/audited state. This is a cosmetic
+display preference, the same category as `RecordSidebarPreference`'s
+card ordering above, just local rather than synced across devices.
+
 ## Scheduled blog publishing (added 2026-12-09)
 
 `BlogPost` already had tags end-to-end (model/service/UI) - the real gap

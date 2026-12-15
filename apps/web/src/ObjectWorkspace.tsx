@@ -1271,6 +1271,33 @@ function RecordDetail({
     return [...groups.entries()];
   }, [objectType.properties]);
 
+  // "Hide empty fields" toggle (added 2026-12-15, see docs/ARCHITECTURE.md
+  // -> "Hide empty fields toggle on the record properties panel") - a real
+  // HubSpot community complaint: no clean way to hide blank properties from
+  // the record view short of manually removing them from the layout one by
+  // one. Per-user, per-object-type (localStorage, not a server round trip -
+  // this is cosmetic preference, not shared data), and only applied to the
+  // grouped "All properties" accordion - key/pinned properties stay visible
+  // even when empty, since those are the curated fields a rep is expected
+  // to notice and fill in, not clutter to hide.
+  const [hideEmptyProperties, setHideEmptyProperties] = useState(false);
+  useEffect(() => {
+    setHideEmptyProperties(localStorage.getItem(`nova.hideEmptyProperties.${objectType.name}`) === "true");
+  }, [objectType.name]);
+  function toggleHideEmptyProperties() {
+    setHideEmptyProperties((prev) => {
+      const next = !prev;
+      localStorage.setItem(`nova.hideEmptyProperties.${objectType.name}`, String(next));
+      return next;
+    });
+  }
+  const visibleGroupedProperties = useMemo(() => {
+    if (!hideEmptyProperties) return groupedProperties;
+    return groupedProperties
+      .map(([groupName, props]) => [groupName, props.filter((p) => (edited[p.name] ?? "") !== "")] as const)
+      .filter(([, props]) => props.length > 0);
+  }, [groupedProperties, hideEmptyProperties, edited]);
+
   if (loadError) return <p className="error">{loadError}</p>;
   if (!record) return <p>Loading...</p>;
 
@@ -1312,7 +1339,11 @@ function RecordDetail({
 
             <details className="record-detail-all-properties" open={pinnedProperties.length === 0}>
               <summary>All properties</summary>
-              {groupedProperties.map(([groupName, props]) => (
+              <label className="record-detail-hide-empty-toggle">
+                <input type="checkbox" checked={hideEmptyProperties} onChange={toggleHideEmptyProperties} />
+                Hide empty fields
+              </label>
+              {visibleGroupedProperties.map(([groupName, props]) => (
                 <div className="record-detail-group" key={groupName}>
                   <h4>{groupName}</h4>
                   <div className="record-detail-group-grid">

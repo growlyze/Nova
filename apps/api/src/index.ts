@@ -10,6 +10,7 @@ import { purgeAllExpiredRecycleBinRecords } from "./modules/records/recycleBinPr
 import { processAllDueDashboardDigests } from "./modules/dashboards/dashboardDigestProcessor.js";
 import { processAllDueEmailBlastTests } from "./modules/emailBlasts/emailBlastTestProcessor.js";
 import { processAllDueScheduledBlogPosts } from "./modules/blog/blogScheduleProcessor.js";
+import { processAllDueScheduledPages } from "./modules/pages/pageScheduleProcessor.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
 import { backfillDefaultTicketPipelines } from "./modules/helpdesk/helpDeskService.js";
 
@@ -83,6 +84,14 @@ const BLOG_SCHEDULE_POLL_INTERVAL_MS = 60_000;
 setInterval(() => {
   processAllDueScheduledBlogPosts().catch((err) => app.log.error({ err }, "scheduled blog post publishing failed"));
 }, BLOG_SCHEDULE_POLL_INTERVAL_MS);
+
+// Same minute-granularity reasoning as the blog schedule poller above - a
+// landing page scheduled for a specific time should go out close to on
+// time. See docs/ARCHITECTURE.md -> "Scheduled page publishing".
+const PAGE_SCHEDULE_POLL_INTERVAL_MS = 60_000;
+setInterval(() => {
+  processAllDueScheduledPages().catch((err) => app.log.error({ err }, "scheduled page publishing failed"));
+}, PAGE_SCHEDULE_POLL_INTERVAL_MS);
 
 // Hourly, not minute-granularity like the pollers above - a "date_reached"
 // workflow trigger only cares about calendar days, so there's no "due at

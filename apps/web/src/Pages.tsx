@@ -153,6 +153,7 @@ export function Pages() {
   const [newThemeAccentFg, setNewThemeAccentFg] = useState("#ffffff");
   const [newThemeFont, setNewThemeFont] = useState(CUSTOM_THEME_FONTS[0]);
   const [busy, setBusy] = useState(false);
+  const [scheduleInput, setScheduleInput] = useState("");
   const [forms, setForms] = useState<LeadFormDto[]>([]);
   const [videos, setVideos] = useState<VideoDto[]>([]);
 
@@ -286,6 +287,34 @@ export function Pages() {
     }
   }
 
+  async function schedulePage() {
+    if (!selected || !scheduleInput) return;
+    setBusy(true);
+    try {
+      await api.schedulePage(selected.id, new Date(scheduleInput).toISOString());
+      setScheduleInput("");
+      await refresh();
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to schedule page");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelPageSchedule() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      await api.schedulePage(selected.id, null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to cancel schedule");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section>
       <h2>Pages</h2>
@@ -330,7 +359,10 @@ export function Pages() {
               <td>{p.title}</td>
               <td>{p.slug}</td>
               <td>{p.goal ? <span className="page-goal-tag">{PAGE_GOAL_LABELS[p.goal]}</span> : "-"}</td>
-              <td>{p.status}</td>
+              <td>
+                {p.status}
+                {p.status === "DRAFT" && p.scheduledAt && ` (scheduled ${new Date(p.scheduledAt).toLocaleString()})`}
+              </td>
               <td>
                 {p.status === "PUBLISHED" && (
                   <a href={p.publicUrl} target="_blank" rel="noreferrer">
@@ -437,6 +469,26 @@ export function Pages() {
                   {selected.status === "PUBLISHED" ? "Unpublish" : "Publish"}
                 </button>
               </div>
+
+              {selected.status === "DRAFT" && (
+                <div className="inline-form">
+                  {selected.scheduledAt ? (
+                    <>
+                      <p>Scheduled to publish at {new Date(selected.scheduledAt).toLocaleString()}</p>
+                      <button type="button" onClick={cancelPageSchedule} disabled={busy}>
+                        Cancel schedule
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <input type="datetime-local" value={scheduleInput} onChange={(e) => setScheduleInput(e.target.value)} />
+                      <button type="button" onClick={schedulePage} disabled={busy || !scheduleInput}>
+                        Schedule
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             <PagePreview

@@ -300,6 +300,9 @@ export interface LandingPageDto {
   customThemeId: string | null;
   blocks: PageBlockDto[];
   goal: PageGoal | null;
+  // Scheduled future-dated publishing (added 2026-12-15) - non-null while
+  // DRAFT means it'll be auto-published at this time by the server poller.
+  scheduledAt: string | null;
   publicUrl: string;
   createdAt: string;
   updatedAt: string;
@@ -1656,6 +1659,8 @@ export const api = {
     request<LandingPageDto>(`/pages/${pageId}/blocks`, { method: "PATCH", body: JSON.stringify({ blocks }) }),
   setPageStatus: (pageId: string, status: "DRAFT" | "PUBLISHED") =>
     request<LandingPageDto>(`/pages/${pageId}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  schedulePage: (pageId: string, scheduledAt: string | null) =>
+    request<LandingPageDto>(`/pages/${pageId}/schedule`, { method: "PATCH", body: JSON.stringify({ scheduledAt }) }),
   getPageAnalytics: (pageId: string) => request<PageAnalyticsDto>(`/pages/${pageId}/analytics`),
   updatePageMeta: (pageId: string, metaDescription: string | null) =>
     request<LandingPageDto>(`/pages/${pageId}/meta`, { method: "PATCH", body: JSON.stringify({ metaDescription }) }),

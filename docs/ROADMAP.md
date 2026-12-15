@@ -926,6 +926,15 @@ part of that explicit list.
   `sourceLabel`, set only on a rolled-up entry. See
   `docs/ARCHITECTURE.md` -> "Parent-record timeline roll-up" and
   `docs/CHANGELOG.md` 2026-12-14.
+- **Scheduled page publishing** (2026-12-15) - first item from a seventh
+  fresh HubSpot-gap audit (scheduled page publishing, per-user email
+  signature, FILE custom property type, auto-associate Contact-to-Company
+  by email domain, sequence auto-unenroll on reply). Ports Blog's
+  `scheduledAt` + poller pattern 1:1 onto `LandingPage` - new
+  `scheduledAt` column, new `schedulePage` reusing `blogService.ts`'s
+  `InvalidScheduleError`, new `pageScheduleProcessor.ts`. See
+  `docs/ARCHITECTURE.md` -> "Scheduled page publishing" and
+  `docs/CHANGELOG.md` 2026-12-15.
 
 ## Next (in rough priority order)
 
@@ -1227,3 +1236,6 @@ part of that explicit list.
     final item from the sixth HubSpot-gap audit. See the shipped-items
     log above and `docs/ARCHITECTURE.md` -> "Parent-record timeline
     roll-up".
+45. ~~Scheduled page publishing~~ - **done 2026-12-15**. First item from
+    a seventh fresh HubSpot-gap audit. See the shipped-items log above
+    and `docs/ARCHITECTURE.md` -> "Scheduled page publishing".

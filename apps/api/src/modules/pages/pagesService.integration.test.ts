@@ -8,10 +8,13 @@ import {
   getPublishedPageBySlug,
   PageSlugConflictError,
   resolveThemeVars,
+  schedulePage,
   setPageCustomTheme,
   setPageStatus,
   updatePageBlocks,
 } from "./pagesService.js";
+import { InvalidScheduleError } from "../blog/blogService.js";
+import { processAllDueScheduledPages } from "./pageScheduleProcessor.js";
 import { THEME_VARS } from "./pageRenderer.js";
 import { createRecord, ValidationError } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
@@ -416,5 +419,96 @@ describe.skipIf(!dbAvailable)("pages", () => {
         ).rejects.toThrow(ValidationError);
       });
     });
+  });
+});
+
+describe.skipIf(!dbAvailable)("scheduled page publishing (added 2026-12-15, see docs/ARCHITECTURE.md -> \"Scheduled page publishing\")", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("rejects scheduling a time in the past", async () => {
+    tenantId = await createTestTenant();
+    const page = await withTenant(tenantId, (db) =>
+      createPage(db, { tenantId, slug: "past-schedule", title: "Past", actorType: "USER", actorId: "test" }),
+    );
+
+    await withTenant(tenantId, (db) =>
+      expect(
+        schedulePage(db, { tenantId, pageId: page.id, scheduledAt: new Date(Date.now() - 60_000), actorType: "USER", actorId: "test" }),
+      ).rejects.toThrow(InvalidScheduleError),
+    );
+  });
+
+  it("rejects scheduling a page that's already published", async () => {
+    tenantId = await createTestTenant();
+    const page = await withTenant(tenantId, (db) =>
+      createPage(db, { tenantId, slug: "already-live", title: "Live", actorType: "USER", actorId: "test" }),
+    );
+    await withTenant(tenantId, (db) =>
+      setPageStatus(db, { tenantId, pageId: page.id, status: "PUBLISHED", actorType: "USER", actorId: "test" }),
+    );
+
+    await withTenant(tenantId, (db) =>
+      expect(
+        schedulePage(db, { tenantId, pageId: page.id, scheduledAt: new Date(Date.now() + 60_000), actorType: "USER", actorId: "test" }),
+      ).rejects.toThrow(InvalidScheduleError),
+    );
+  });
+
+  it("the poller does not publish a page before its scheduledAt has passed", async () => {
+    tenantId = await createTestTenant();
+    const page = await withTenant(tenantId, (db) =>
+      createPage(db, { tenantId, slug: "not-due-yet", title: "Not due", actorType: "USER", actorId: "test" }),
+    );
+    await withTenant(tenantId, (db) =>
+      schedulePage(db, { tenantId, pageId: page.id, scheduledAt: new Date(Date.now() + 3_600_000), actorType: "USER", actorId: "test" }),
+    );
+
+    await processAllDueScheduledPages();
+
+    const current = await withTenant(tenantId, (db) => db.landingPage.findUniqueOrThrow({ where: { id: page.id } }));
+    expect(current.status).toBe("DRAFT");
+    // Same "iterates every tenant, needs headroom" reasoning as
+    // dateTriggerProcessor/workflowDelayProcessor/recycleBinProcessor's own
+    // poller tests - processAllDueScheduledPages scans every tenant in the DB.
+  }, 20000);
+
+  it("the poller publishes a page once scheduledAt has passed, clearing scheduledAt", async () => {
+    tenantId = await createTestTenant();
+    const page = await withTenant(tenantId, (db) =>
+      createPage(db, { tenantId, slug: "due-now", title: "Due now", actorType: "USER", actorId: "test" }),
+    );
+    await withTenant(tenantId, (db) =>
+      schedulePage(db, { tenantId, pageId: page.id, scheduledAt: new Date(Date.now() + 60_000), actorType: "USER", actorId: "test" }),
+    );
+    // Backdate scheduledAt directly rather than waiting for real time to
+    // pass - same pattern as blogService's own schedule poller tests.
+    await withTenant(tenantId, (db) =>
+      db.landingPage.update({ where: { id: page.id }, data: { scheduledAt: new Date(Date.now() - 5_000) } }),
+    );
+
+    await processAllDueScheduledPages();
+
+    const current = await withTenant(tenantId, (db) => db.landingPage.findUniqueOrThrow({ where: { id: page.id } }));
+    expect(current.status).toBe("PUBLISHED");
+    expect(current.scheduledAt).toBeNull();
+  }, 20000);
+
+  it("manually publishing or unpublishing clears a pending schedule", async () => {
+    tenantId = await createTestTenant();
+    const page = await withTenant(tenantId, (db) =>
+      createPage(db, { tenantId, slug: "manual-override", title: "Manual", actorType: "USER", actorId: "test" }),
+    );
+    await withTenant(tenantId, (db) =>
+      schedulePage(db, { tenantId, pageId: page.id, scheduledAt: new Date(Date.now() + 3_600_000), actorType: "USER", actorId: "test" }),
+    );
+
+    const published = await withTenant(tenantId, (db) =>
+      setPageStatus(db, { tenantId, pageId: page.id, status: "PUBLISHED", actorType: "USER", actorId: "test" }),
+    );
+    expect(published.scheduledAt).toBeNull();
   });
 });

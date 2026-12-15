@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-15 - Scheduled page publishing
+
+First item from the seventh HubSpot-gap audit. Ports Blog's
+`scheduledAt` + poller pattern onto `LandingPage` - new `scheduledAt`
+column, new `schedulePage` (reuses `blogService.ts`'s
+`InvalidScheduleError`, no new error class), new
+`pageScheduleProcessor.ts` mirroring `blogScheduleProcessor.ts`'s `FOR
+UPDATE SKIP LOCKED` claim shape, polled every 60s. `setPageStatus` now
+clears `scheduledAt` on a manual publish/unpublish. `PATCH
+/pages/:pageId/schedule` schedules and cancels. `Pages.tsx` gained the
+same schedule/cancel UI as `Blog.tsx`. New integration tests in
+`pagesService.integration.test.ts`.
+
 ## 2026-12-14 - Parent-record timeline roll-up
 
 Fifth and final item from the sixth HubSpot-gap audit. A Company's

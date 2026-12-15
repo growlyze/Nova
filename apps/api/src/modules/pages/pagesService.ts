@@ -3,6 +3,7 @@ import type { ActorType, PageTheme } from "@prisma/client";
 import { brand } from "@nova/config";
 import { recordAudit } from "../audit/auditService.js";
 import { ValidationError } from "../records/recordsService.js";
+import { InvalidScheduleError } from "../blog/blogService.js";
 import { CONDITION_OPERATORS, matchesCondition, type FilterCondition } from "../../lib/conditionMatching.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { THEME_VARS } from "./pageRenderer.js";
@@ -314,13 +315,15 @@ export async function listPublishedPageSlugs(db: TenantDb, tenantId: string) {
   });
 }
 
+/** A manual publish/unpublish always clears any pending schedule - same
+ * "manual override wins" reasoning as blogService.ts's setBlogPostStatus. */
 export async function setPageStatus(
   db: TenantDb,
   params: { tenantId: string; pageId: string; status: "DRAFT" | "PUBLISHED"; actorType: ActorType; actorId: string },
 ) {
   const page = await db.landingPage.update({
     where: { id: params.pageId },
-    data: { status: params.status },
+    data: { status: params.status, scheduledAt: null },
   });
 
   await recordAudit(db, {
@@ -329,6 +332,48 @@ export async function setPageStatus(
     actorId: params.actorId,
     action: params.status === "PUBLISHED" ? "page.publish" : "page.unpublish",
     recordId: page.id,
+  });
+
+  return withPublicUrl(db, params.tenantId, page);
+}
+
+/**
+ * Scheduled future-dated publishing (added 2026-12-15, see
+ * docs/ARCHITECTURE.md -> "Scheduled page publishing"). Pass a future Date
+ * to schedule (forces the page to DRAFT if it wasn't already - a schedule
+ * only makes sense for a not-yet-published page), or `null` to cancel a
+ * pending schedule without otherwise touching the page.
+ * pageScheduleProcessor.ts's poller is what actually flips the page to
+ * PUBLISHED once `scheduledAt` is due. Reuses blogService.ts's
+ * InvalidScheduleError - same validation shape, no need for a second class.
+ */
+export async function schedulePage(
+  db: TenantDb,
+  params: { tenantId: string; pageId: string; scheduledAt: Date | null; actorType: ActorType; actorId: string },
+) {
+  const existing = await db.landingPage.findFirstOrThrow({ where: { id: params.pageId, tenantId: params.tenantId } });
+
+  if (params.scheduledAt) {
+    if (params.scheduledAt.getTime() <= Date.now()) {
+      throw new InvalidScheduleError("Scheduled time must be in the future");
+    }
+    if (existing.status === "PUBLISHED") {
+      throw new InvalidScheduleError("This page is already published - unpublish it first to reschedule");
+    }
+  }
+
+  const page = await db.landingPage.update({
+    where: { id: params.pageId },
+    data: { scheduledAt: params.scheduledAt, status: params.scheduledAt ? "DRAFT" : existing.status },
+  });
+
+  await recordAudit(db, {
+    tenantId: params.tenantId,
+    actorType: params.actorType,
+    actorId: params.actorId,
+    action: params.scheduledAt ? "page.schedule" : "page.unschedule",
+    recordId: page.id,
+    after: params.scheduledAt ? { scheduledAt: params.scheduledAt.toISOString() } : undefined,
   });
 
   return withPublicUrl(db, params.tenantId, page);

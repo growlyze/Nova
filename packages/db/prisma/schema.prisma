@@ -947,6 +947,12 @@ model LandingPage {
   // plus the one-time starter blocks it seeded; nothing else about the
   // page behaves differently based on this value.
   goal      String?
+  // Scheduled future-dated publishing (added 2026-12-15, see
+  // docs/ARCHITECTURE.md -> "Scheduled page publishing"). Same shape as
+  // BlogPost.scheduledAt above: a DRAFT page with a future scheduledAt;
+  // pageScheduleProcessor.ts flips it to PUBLISHED once due. Any manual
+  // publish/unpublish (setPageStatus) clears this.
+  scheduledAt DateTime?
 
   pageViews       PageView[]
   abTestVariantA  PageAbTest[] @relation("AbTestVariantA")

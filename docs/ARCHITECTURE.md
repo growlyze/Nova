@@ -4223,6 +4223,25 @@ should go out close to on time. `publishedAt` is stamped to the
 notice. `PATCH /blog/posts/:postId/schedule` (`scheduledAt: string |
 null`) both schedules and cancels.
 
+## Scheduled page publishing (added 2026-12-15)
+
+First item from the seventh HubSpot-gap audit - `LandingPage` had every
+other piece of this already (goal templates, custom themes, SEO,
+analytics) but, unlike `BlogPost`, no way to schedule a future-dated
+publish. Ports `scheduledAt`'s pattern from "Scheduled blog publishing"
+above 1:1 onto `LandingPage`: new `scheduledAt DateTime?` column, same
+"DRAFT with a future `scheduledAt`" semantics, same manual-publish-always-
+clears-it rule in `setPageStatus`. `pagesService.ts`'s new `schedulePage`
+deliberately reuses `blogService.ts`'s `InvalidScheduleError` rather than
+declaring a second, identical validation-error class - already globally
+mapped to 400 in `server.ts`'s error handler, so no new wiring needed
+there. New `pageScheduleProcessor.ts` mirrors `blogScheduleProcessor.ts`'s
+`FOR UPDATE SKIP LOCKED` claim shape exactly, polled every 60s - but
+since `LandingPage` has no `publishedAt` column to stamp (unlike
+`BlogPost`), it only flips `status` and clears `scheduledAt`.
+`PATCH /pages/:pageId/schedule` (`scheduledAt: string | null`) both
+schedules and cancels, same shape as the blog route.
+
 ## Landing page goal-tagged starter templates (added 2026-12-09)
 
 Every new landing page started as a blank canvas - HubSpot instead lets

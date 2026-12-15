@@ -8,6 +8,7 @@ import {
   getPageAnalytics,
   listPages,
   resolveThemeVars,
+  schedulePage,
   setPageCustomTheme,
   setPageStatus,
   updatePageBlocks,
@@ -61,6 +62,21 @@ export async function pagesRoutes(app: FastifyInstance) {
     const { status } = z.object({ status: z.enum(["DRAFT", "PUBLISHED"]) }).parse(req.body);
     return withTenant(session.tenantId, (db) =>
       setPageStatus(db, { tenantId: session.tenantId, pageId, status, actorType: "USER", actorId: session.userId }),
+    );
+  });
+
+  app.patch("/pages/:pageId/schedule", async (req) => {
+    const session = requireSession(req);
+    const { pageId } = req.params as { pageId: string };
+    const { scheduledAt } = z.object({ scheduledAt: z.string().datetime().nullable() }).parse(req.body);
+    return withTenant(session.tenantId, (db) =>
+      schedulePage(db, {
+        tenantId: session.tenantId,
+        pageId,
+        scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
+        actorType: "USER",
+        actorId: session.userId,
+      }),
     );
   });
 

@@ -18,6 +18,7 @@ import {
   listSequences,
   removeSequenceStep,
   setSequenceActive,
+  setSequenceStepBranch,
 } from "./sequencesService.js";
 import { slugify } from "../../lib/slug.js";
 import { renderMeetingLinks } from "../meetings/bookingPagesService.js";
@@ -29,6 +30,9 @@ const SendEmailBody = z.object({
 });
 
 const CreateSequenceBody = z.object({ name: z.string().min(1), objectType: z.string().min(1) });
+const StepBranchBody = z.object({
+  branch: z.object({ branchAfterHours: z.number().int().min(1), branchIfNotOpenedStepId: z.string() }).nullable(),
+});
 const AddStepBody = z.discriminatedUnion("stepType", [
   z.object({
     stepType: z.literal("EMAIL"),
@@ -172,6 +176,13 @@ export async function emailRoutes(app: FastifyInstance) {
       addSequenceStep(db, { tenantId: session.tenantId, sequenceId, ...body }),
     );
     return reply.code(201).send(created);
+  });
+
+  app.patch("/sequences/:sequenceId/steps/:stepId/branch", async (req) => {
+    const session = requireSession(req);
+    const { sequenceId, stepId } = req.params as { sequenceId: string; stepId: string };
+    const { branch } = StepBranchBody.parse(req.body);
+    return withTenant(session.tenantId, (db) => setSequenceStepBranch(db, { tenantId: session.tenantId, sequenceId, stepId, branch }));
   });
 
   app.patch("/sequences/:sequenceId/active", async (req) => {

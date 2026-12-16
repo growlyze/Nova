@@ -92,7 +92,7 @@ import { InvalidTimeZoneError } from "./modules/meetings/bookingPagesService.js"
 import { UserAlreadyExistsError, InvalidInviteError, LastOwnerError, InvalidCurrentPasswordError } from "./modules/users/usersService.js";
 import { ForbiddenError } from "./lib/roles.js";
 import { BillingNotConfiguredError } from "./modules/billing/billingService.js";
-import { SequenceEnrollmentError } from "./modules/email/sequencesService.js";
+import { InvalidSequenceStepError, SequenceEnrollmentError } from "./modules/email/sequencesService.js";
 import { dashboardsRoutes } from "./modules/dashboards/dashboardsRoutes.js";
 import { customReportsRoutes } from "./modules/reports/customReportsRoutes.js";
 import { playbooksRoutes } from "./modules/playbooks/playbooksRoutes.js";
@@ -166,6 +166,7 @@ export async function buildServer() {
     if (
       error instanceof ValidationError ||
       error instanceof SequenceEnrollmentError ||
+      error instanceof InvalidSequenceStepError ||
       error instanceof ListTypeError ||
       error instanceof UnsafeUrlError ||
       error instanceof InvalidTimeZoneError ||

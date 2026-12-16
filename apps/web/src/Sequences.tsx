@@ -1,5 +1,12 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { api, type BookingPageDto, type CrmRecordDto, type EmailSequenceDto, type SequenceAnalyticsDto } from "./api.js";
+import {
+  api,
+  type BookingPageDto,
+  type CrmRecordDto,
+  type EmailSequenceDto,
+  type EmailSequenceStepDto,
+  type SequenceAnalyticsDto,
+} from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
 export function Sequences() {
@@ -243,6 +250,7 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
             <li key={step.id}>
               <strong>{step.subject}</strong> - +{step.delayHours}h
               <div className="step-body-preview">{step.body}</div>
+              <StepBranchControl sequence={sequence} step={step} onChanged={onChanged} />
               <button type="button" onClick={() => removeStep(step.id)}>
                 Remove
               </button>
@@ -375,6 +383,96 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
         </button>
       </form>
       {enrollNotice && <p>{enrollNotice}</p>}
+    </div>
+  );
+}
+
+function stepLabel(step: EmailSequenceStepDto): string {
+  return step.stepType === "EMAIL" ? step.subject ?? "Untitled email" : step.taskSubject ?? "Untitled task";
+}
+
+/**
+ * Conditional open-based branching (added 2026-12-16, see
+ * docs/ARCHITECTURE.md -> "Conditional open/click branching") - lets an
+ * EMAIL step say "if not opened within N hours, skip straight to step X"
+ * instead of the normal next step. Only later steps are offered as targets
+ * - the API enforces this too (setSequenceStepBranch), this is just so the
+ * dropdown doesn't even offer an invalid choice.
+ */
+function StepBranchControl({
+  sequence,
+  step,
+  onChanged,
+}: {
+  sequence: EmailSequenceDto;
+  step: EmailSequenceStepDto;
+  onChanged: () => void;
+}) {
+  const laterSteps = sequence.steps.filter((s) => s.order > step.order);
+  const [targetStepId, setTargetStepId] = useState(step.branchIfNotOpenedStepId ?? "");
+  const [afterHours, setAfterHours] = useState(String(step.branchAfterHours ?? 72));
+  const [error, setError] = useState<string | null>(null);
+
+  if (laterSteps.length === 0 && !step.branchIfNotOpenedStepId) return null;
+
+  async function save() {
+    setError(null);
+    try {
+      await api.setSequenceStepBranch(sequence.id, step.id, {
+        branchAfterHours: Number(afterHours) || 1,
+        branchIfNotOpenedStepId: targetStepId,
+      });
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set branch");
+    }
+  }
+
+  async function clear() {
+    setError(null);
+    try {
+      await api.setSequenceStepBranch(sequence.id, step.id, null);
+      setTargetStepId("");
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear branch");
+    }
+  }
+
+  return (
+    <div className="step-branch-control">
+      {step.branchIfNotOpenedStepId ? (
+        <p className="nova-hint">
+          Not opened within {step.branchAfterHours}h -&gt; skip to "
+          {stepLabel(sequence.steps.find((s) => s.id === step.branchIfNotOpenedStepId) ?? step)}"{" "}
+          <button type="button" onClick={clear}>
+            Clear branch
+          </button>
+        </p>
+      ) : (
+        <div className="inline-form">
+          <select value={targetStepId} onChange={(e) => setTargetStepId(e.target.value)}>
+            <option value="">If not opened, branch to...</option>
+            {laterSteps.map((s) => (
+              <option key={s.id} value={s.id}>
+                {stepLabel(s)}
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            min={1}
+            value={afterHours}
+            onChange={(e) => setAfterHours(e.target.value)}
+            disabled={!targetStepId}
+          />
+          <span className="nova-hint">hours</span>
+          <button type="button" disabled={!targetStepId} onClick={save}>
+            Set branch
+          </button>
+        </div>
+      )}
+      {error && <p className="error">{error}</p>}
     </div>
   );
 }

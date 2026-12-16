@@ -1010,6 +1010,18 @@ part of that explicit list.
   session user for a one-off send); auto-hyperlinking came free from the
   existing tracked-HTML builder. See `docs/ARCHITECTURE.md` ->
   "Meeting-link merge tag" and `docs/CHANGELOG.md` 2026-12-16.
+- **Conditional open/click branching for sequences** (2026-12-16) -
+  fourth item under Phase 2 / Sequences & 1:1 Email: a single,
+  tightly-scoped binary condition per EMAIL step - "if not opened within
+  N hours, skip straight to a different step" - deliberately not a
+  general condition/flow-builder engine. New
+  `EmailSequenceStep.branchAfterHours` / `branchIfNotOpenedStepId`,
+  `EmailSequenceEnrollment.pendingBranchCheckStepId`,
+  `setSequenceStepBranch`, and a `resolveBranchCheck` resolution pass in
+  the sequence processor; a branch target must be a later step in the
+  same sequence, which is the whole safety net against a cycle. See
+  `docs/ARCHITECTURE.md` -> "Conditional open/click branching" and
+  `docs/CHANGELOG.md` 2026-12-16.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1032,9 +1044,9 @@ otherwise fall.
    action-level scope, 2026-12-15), Record UI/UX (done - hide empty
    fields toggle, 2026-12-15). *(done)*
 2. **Sales Hub** - Sequences & 1:1 Email (in progress - sequence
-   performance dashboard, smart reply detection, and meeting-link merge
-   tag shipped, 2026-12-16; more feedback-grounded upgrade ideas queued:
-   conditional open/click branching, lightweight step A/B testing),
+   performance dashboard, smart reply detection, meeting-link merge tag,
+   and conditional open/click branching shipped, 2026-12-16; one more
+   feedback-grounded upgrade idea queued: lightweight step A/B testing),
    Quotes/CPQ, Meetings & Calling, Forecasting. *(in
    progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &

@@ -5265,6 +5265,62 @@ when the body has no tag, bare-tag resolution to the sender's own oldest
 page, specific-id resolution to a colleague's page, and the two
 unresolved-tag fallback cases (sender has no pages; unknown id).
 
+## Conditional open/click branching (added 2026-12-16)
+
+Feedback-grounded upgrade #4 for Phase 2 / Sequences & 1:1 Email (see
+`docs/ROADMAP.md` -> "Phased upgrade roadmap") - a deliberately
+tightly-scoped single binary condition per step: *"if this email wasn't
+opened within N hours, skip straight to a different step instead of the
+normal next one."* Not a general branching/condition engine (no AND/OR,
+no click-based condition yet, no visual flow builder) - just the one
+rule real sequences actually need, so it stays simple to reason about and
+to build on later.
+
+`EmailSequenceStep` gained two nullable columns, EMAIL steps only:
+`branchAfterHours` and `branchIfNotOpenedStepId`. Both null (the default)
+is the original linear behavior, unchanged. `setSequenceStepBranch` sets
+or clears both together, with one deliberate restriction: the target must
+be a strictly later step in the same sequence (checked by `order`) - this
+is the entire safety net against a cycle, so there's no need for general
+cycle detection. `removeSequenceStep` proactively clears any other step's
+branch that pointed at the step being removed, so there's never a
+dangling reference left behind for the processor to trip over.
+
+Processing: `EmailSequenceEnrollment` gained `pendingBranchCheckStepId`.
+When a branching step sends successfully, the enrollment doesn't advance
+immediately - it's parked with `pendingBranchCheckStepId` set to that
+step and `nextSendAt` pushed out to `branchAfterHours` later.
+`processDueEnrollmentsForTenant` routes any due enrollment with
+`pendingBranchCheckStepId` set to `resolveBranchCheck` *before* looking at
+`currentStepIndex` at all, so the step is never re-sent on this tick.
+`resolveBranchCheck` looks up the most recent `sent` `EmailSendLog` row
+for that step/record: not opened -> jump `currentStepIndex` straight to
+the branch target, due immediately (`sequence.step.branch_taken` audit
+entry); opened, or the branch target has since been removed -> continue
+to the normal next step after the checked one, same as if no branch had
+been configured. `stepAfter(steps, fromIndex, now)` is `advanceOrComplete`
+refactored to take an explicit index, so both the normal path and the
+branch-check path share the same "what comes after step N" logic.
+
+Web UI: `Sequences.tsx`'s step list gained a `StepBranchControl` under
+each EMAIL step - a dropdown of later steps plus an hours input ("If not
+opened, branch to..."), or, once set, a one-line summary with a "Clear
+branch" button. Only offers later steps as targets (the API enforces it
+too; this just keeps the dropdown from offering an invalid choice in the
+first place).
+
+New tests: `sequencesService.branching.integration.test.ts` -
+`setSequenceStepBranch` validation (sets and clears a branch, rejects a
+target that isn't a later step, rejects branching a TASK step, clears a
+dangling reference when the target step is removed), plus the actual tick
+behavior (jumps to the branch target when not opened in time, continues
+normally when opened in time, and a defensive fallback when the checked
+step itself no longer exists). The "just sent, awaiting its branch check"
+enrollment state is set up directly in these tests rather than driven
+through a real `sendEmail` call, since this test environment has no SMTP
+configured (same constraint noted in `emailRecordSend.integration.test.ts`
+and others).
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

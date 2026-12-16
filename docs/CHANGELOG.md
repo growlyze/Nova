@@ -2,6 +2,17 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-16 - Conditional open/click branching for sequences
+
+Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") fourth item: a single,
+tightly-scoped branch condition per EMAIL step - "if not opened within N
+hours, skip straight to a different step" - rather than a general
+condition/flow-builder engine. New `EmailSequenceStep.branchAfterHours` /
+`branchIfNotOpenedStepId`, `EmailSequenceEnrollment.pendingBranchCheckStepId`,
+`setSequenceStepBranch`, and a `resolveBranchCheck` resolution pass in the
+sequence processor. New "If not opened, branch to..." control under each
+EMAIL step in `Sequences.tsx`.
+
 ## 2026-12-16 - Meeting-link merge tag
 
 Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") third item, from live

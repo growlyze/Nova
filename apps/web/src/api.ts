@@ -1229,7 +1229,11 @@ export interface EmailSequenceStepDto {
   taskSubject: string | null;
   pauseUntilDone: boolean;
   delayHours: number;
+  branchAfterHours: number | null;
+  branchIfNotOpenedStepId: string | null;
 }
+
+export type SequenceStepBranchInput = { branchAfterHours: number; branchIfNotOpenedStepId: string } | null;
 
 export type AddSequenceStepInput =
   | { stepType: "EMAIL"; subject: string; body: string; delayHours?: number }
@@ -1920,6 +1924,11 @@ export const api = {
     request<EmailSequenceStepDto>(`/sequences/${sequenceId}/steps`, { method: "POST", body: JSON.stringify(data) }),
   removeSequenceStep: (sequenceId: string, stepId: string) =>
     request<void>(`/sequences/${sequenceId}/steps/${stepId}`, { method: "DELETE" }),
+  setSequenceStepBranch: (sequenceId: string, stepId: string, branch: SequenceStepBranchInput) =>
+    request<EmailSequenceStepDto>(`/sequences/${sequenceId}/steps/${stepId}/branch`, {
+      method: "PATCH",
+      body: JSON.stringify({ branch }),
+    }),
   deleteSequence: (sequenceId: string) => request<void>(`/sequences/${sequenceId}`, { method: "DELETE" }),
   setSequenceActive: (sequenceId: string, isActive: boolean) =>
     request<EmailSequenceDto>(`/sequences/${sequenceId}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),

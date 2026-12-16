@@ -824,6 +824,18 @@ model EmailSequenceStep {
   taskSubject    String?  // TASK steps only; supports {{property_name}} placeholders
   pauseUntilDone Boolean  @default(false) // TASK steps only - pauses the enrollment until the created task is marked "completed"
   delayHours Int           @default(0) // hours after the previous step (or enrollment) before sending/creating
+  /// Conditional open-based branching (added 2026-12-16, see
+  /// docs/ARCHITECTURE.md -> "Conditional open/click branching") - EMAIL
+  /// steps only. Both null (the default) means "no branching, just go to
+  /// the next step" - unchanged behavior. When both are set: if this step
+  /// isn't opened within `branchAfterHours` of being sent, the enrollment
+  /// jumps straight to `branchIfNotOpenedStepId` instead of the normal next
+  /// step; if it IS opened in time, the normal next step runs as usual.
+  /// `branchIfNotOpenedStepId` must be a later step in the same sequence
+  /// (enforced in sequencesService.ts's setSequenceStepBranch) so this can
+  /// only ever skip forward, never create a cycle.
+  branchAfterHours        Int?
+  branchIfNotOpenedStepId String?
 
   @@unique([sequenceId, order])
 }
@@ -854,6 +866,13 @@ model EmailSequenceEnrollment {
   /// whoever is actually running THIS enrollment, not whoever wrote the
   /// sequence - the real HubSpot complaint this feature fixes.
   enrolledByUserId String?
+  /// Set right after sending an EMAIL step that has open-based branching
+  /// configured (see EmailSequenceStep.branchAfterHours above) - the id of
+  /// the step whose EmailSendLog row we're waiting to check once
+  /// `nextSendAt` (sentAt + branchAfterHours) comes due. Null the rest of
+  /// the time, including for every enrollment in a sequence with no
+  /// branching steps at all.
+  pendingBranchCheckStepId String?
 
   @@unique([sequenceId, recordId])
   @@index([tenantId, status, nextSendAt])

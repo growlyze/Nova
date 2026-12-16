@@ -5208,6 +5208,63 @@ with no active enrollment, an auto-reply keeping an enrollment ACTIVE,
 and a genuine reply moving enrollments in two different sequences to
 REPLIED in one call.
 
+## Meeting-link merge tag (added 2026-12-16)
+
+Feedback-grounded upgrade #3 for Phase 2 / Sequences & 1:1 Email (see
+`docs/ROADMAP.md` -> "Phased upgrade roadmap"), grounded in real multi-year
+complaints about HubSpot's own meeting-link personalization token: it
+isn't auto-hyperlinked (shows up as a bare URL the recipient has to
+copy-paste), supports only one default link per owner (no way to
+reference a second page without hardcoding a URL), and in a shared/team
+sequence resolves to whoever created the template rather than whoever is
+actually sending the email that day.
+
+A bare `{{meeting_link}}` or a specific `{{meeting_link:<bookingPageId>}}`
+merge tag, matched by `MEETING_LINK_TAG_PATTERN` in
+`bookingPagesService.ts`, is resolved by `renderMeetingLinks(db, body,
+{tenantId, senderUserId})`:
+
+- **Bare tag** - resolves to `senderUserId`'s own oldest `BookingPage`
+  (there's no "primary page" concept yet, so "oldest" is the one
+  deterministic choice). `senderUserId` is always the actual sender, not
+  the sequence's creator - the one-off composer passes the session
+  user, and a sequence enrollment passes its own `enrolledByUserId` (see
+  below) - which is exactly what fixes HubSpot's "resolves to the wrong
+  person" complaint.
+- **Specific tag** (`{{meeting_link:<id>}}`) - resolves to that exact
+  page anywhere in the tenant, not restricted to the sender's own pages,
+  so a rep can deliberately reference a colleague's page. This is what
+  fixes the "only one default link" complaint.
+- **Unresolved tag** (sender has no booking pages, or an unknown id) is
+  left exactly as-is in the body - same graceful-degradation convention
+  as `renderTemplate`'s unknown `{{property}}` placeholder.
+- **Auto-hyperlinking** needed no new code at all: `emailSender.ts`'s
+  `buildTrackedHtml` already auto-linkifies every bare URL it finds in
+  the plain-text body, so the resolved booking URL is clickable for
+  free. This is what fixes the "not clickable" complaint.
+
+`EmailSequenceEnrollment` gained `enrolledByUserId` (nullable - null for
+a non-human enroll, e.g. a workflow action) to carry forward *who* is
+actually running a given enrollment, set once at `enrollRecord` time:
+`params.actorType === "USER" ? params.actorId : null`.
+`processDueEnrollmentsForTenant`'s EMAIL-step send path runs both the
+rendered subject and body through `renderMeetingLinks` with
+`enrollment.enrolledByUserId` as `senderUserId`, right after
+`renderTemplate`. The two one-off composer routes (`POST /email/send`
+and `POST /records/:objectTypeName/:id/emails` in `emailRoutes.ts`) do
+the same with `session.userId`.
+
+Web UI: `Sequences.tsx`'s EMAIL-step editor and `EmailComposer.tsx` both
+gained an "Insert meeting link..." picker (loaded via
+`api.listBookingPages()`) next to the existing template/snippet pickers
+- "My default link"/"Sender's default link" inserts the bare tag, any
+named page inserts the specific-id tag, appended to the body field.
+
+New tests: `bookingPagesService.meetingLink.integration.test.ts` - no-op
+when the body has no tag, bare-tag resolution to the sender's own oldest
+page, specific-id resolution to a colleague's page, and the two
+unresolved-tag fallback cases (sender has no pages; unknown id).
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

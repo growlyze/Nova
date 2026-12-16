@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type CrmRecordDto } from "./api.js";
+import { api, type BookingPageDto, type CrmRecordDto } from "./api.js";
 
 /**
  * One-off "send email from this record" (added 2026-12-07, see
@@ -36,6 +36,7 @@ export function EmailComposer({
   const [body, setBody] = useState("");
   const [cannedReplies, setCannedReplies] = useState<CrmRecordDto[]>([]);
   const [templates, setTemplates] = useState<CrmRecordDto[]>([]);
+  const [bookingPages, setBookingPages] = useState<BookingPageDto[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,6 +67,14 @@ export function EmailComposer({
       .catch(() => {}); // template prefill is a convenience, not essential - fail silently
   }, [open, templates.length]);
 
+  useEffect(() => {
+    if (!open || bookingPages.length > 0) return;
+    api
+      .listBookingPages()
+      .then(setBookingPages)
+      .catch(() => {}); // meeting-link picker is a convenience, not essential - fail silently
+  }, [open, bookingPages.length]);
+
   function insertSnippet(cannedReplyId: string) {
     const reply = cannedReplies.find((r) => r.id === cannedReplyId);
     if (!reply) return;
@@ -81,6 +90,14 @@ export function EmailComposer({
     const templateSubject = template.properties.subject;
     if (typeof templateSubject === "string" && templateSubject) setSubject(templateSubject);
     setBody(String(template.properties.body ?? ""));
+  }
+
+  // Bare "mine" resolves at send time to the sender's own booking page
+  // (see docs/ARCHITECTURE.md -> "Meeting-link merge tag") - a specific
+  // page id is a deliberate reference, e.g. to a colleague's page.
+  function insertMeetingLink(bookingPageId: string) {
+    const tag = bookingPageId === "mine" ? "{{meeting_link}}" : `{{meeting_link:${bookingPageId}}}`;
+    setBody((current) => (current ? `${current} ${tag}` : tag));
   }
 
   async function send(e: FormEvent) {
@@ -142,6 +159,19 @@ export function EmailComposer({
               {cannedReplies.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.primaryLabel ?? "Untitled"}
+                </option>
+              ))}
+            </select>
+          )}
+          {bookingPages.length > 0 && (
+            <select defaultValue="" onChange={(e) => insertMeetingLink(e.target.value)}>
+              <option value="" disabled>
+                Insert meeting link...
+              </option>
+              <option value="mine">My default link</option>
+              {bookingPages.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
                 </option>
               ))}
             </select>

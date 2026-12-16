@@ -20,6 +20,7 @@ import {
   setSequenceActive,
 } from "./sequencesService.js";
 import { slugify } from "../../lib/slug.js";
+import { renderMeetingLinks } from "../meetings/bookingPagesService.js";
 
 const SendEmailBody = z.object({
   toAddress: z.string().email(),
@@ -54,7 +55,14 @@ export async function emailRoutes(app: FastifyInstance) {
     // undone by the rollback a rethrown error would otherwise trigger.
     const result = await withTenant(session.tenantId, async (db) => {
       try {
-        await sendEmail(db, { tenantId: session.tenantId, appendSignatureForUserId: session.userId, ...body });
+        const senderUserId = session.userId;
+        await sendEmail(db, {
+          tenantId: session.tenantId,
+          appendSignatureForUserId: session.userId,
+          ...body,
+          subject: await renderMeetingLinks(db, body.subject, { tenantId: session.tenantId, senderUserId }),
+          body: await renderMeetingLinks(db, body.body, { tenantId: session.tenantId, senderUserId }),
+        });
         return { ok: true as const };
       } catch (err) {
         return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
@@ -84,7 +92,15 @@ export async function emailRoutes(app: FastifyInstance) {
       const viewer = await resolveRecordViewer(db, session);
       await getRecord(db, session.tenantId, id, viewer); // visibility-gated, throws 404 if not visible
       try {
-        await sendEmail(db, { tenantId: session.tenantId, recordId: id, appendSignatureForUserId: session.userId, ...input });
+        const senderUserId = session.userId;
+        await sendEmail(db, {
+          tenantId: session.tenantId,
+          recordId: id,
+          appendSignatureForUserId: session.userId,
+          ...input,
+          subject: await renderMeetingLinks(db, input.subject, { tenantId: session.tenantId, senderUserId }),
+          body: await renderMeetingLinks(db, input.body, { tenantId: session.tenantId, senderUserId }),
+        });
         return { ok: true as const };
       } catch (err) {
         return { ok: false as const, error: err instanceof Error ? err.message : String(err) };

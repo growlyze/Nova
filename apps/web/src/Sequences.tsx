@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { api, type CrmRecordDto, type EmailSequenceDto, type SequenceAnalyticsDto } from "./api.js";
+import { api, type BookingPageDto, type CrmRecordDto, type EmailSequenceDto, type SequenceAnalyticsDto } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
 export function Sequences() {
@@ -141,6 +141,7 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
   const [enrollRecordId, setEnrollRecordId] = useState("");
   const [enrollNotice, setEnrollNotice] = useState<string | null>(null);
   const [templates, setTemplates] = useState<CrmRecordDto[]>([]);
+  const [bookingPages, setBookingPages] = useState<BookingPageDto[]>([]);
   const [analytics, setAnalytics] = useState<SequenceAnalyticsDto | null>(null);
 
   useEffect(() => {
@@ -158,12 +159,27 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
       .catch(() => {}); // template prefill is a convenience, not essential - fail silently
   }, []);
 
+  useEffect(() => {
+    api
+      .listBookingPages()
+      .then(setBookingPages)
+      .catch(() => {}); // meeting-link picker is a convenience, not essential - fail silently
+  }, []);
+
   function insertTemplate(templateId: string) {
     const template = templates.find((t) => t.id === templateId);
     if (!template) return;
     const templateSubject = template.properties.subject;
     if (typeof templateSubject === "string" && templateSubject) setSubject(templateSubject);
     setBody(String(template.properties.body ?? ""));
+  }
+
+  // Bare "mine" resolves at send time to whichever user is actually running
+  // the enrollment (see docs/ARCHITECTURE.md -> "Meeting-link merge tag"),
+  // not necessarily whoever is editing this step right now.
+  function insertMeetingLink(bookingPageId: string) {
+    const tag = bookingPageId === "mine" ? "{{meeting_link}}" : `{{meeting_link:${bookingPageId}}}`;
+    setBody((current) => (current ? `${current} ${tag}` : tag));
   }
 
   async function addStep(e: FormEvent) {
@@ -298,6 +314,19 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
             )}
             <input placeholder="subject ({{property}} ok)" value={subject} onChange={(e) => setSubject(e.target.value)} required />
             <input placeholder="body ({{property}} ok)" value={body} onChange={(e) => setBody(e.target.value)} required />
+            {bookingPages.length > 0 && (
+              <select defaultValue="" onChange={(e) => insertMeetingLink(e.target.value)}>
+                <option value="" disabled>
+                  Insert meeting link...
+                </option>
+                <option value="mine">Sender's default link</option>
+                {bookingPages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </>
         ) : (
           <>

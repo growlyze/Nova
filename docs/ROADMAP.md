@@ -999,6 +999,17 @@ part of that explicit list.
   into the existing inbound-email path. See `docs/ARCHITECTURE.md` ->
   "Smart reply detection for sequences" and `docs/CHANGELOG.md`
   2026-12-16.
+- **Meeting-link merge tag** (2026-12-16) - third item under Phase 2 /
+  Sequences & 1:1 Email, from the same research pass: real complaints
+  that HubSpot's meeting-link token isn't auto-hyperlinked, supports only
+  one default link per owner, and resolves to the template's creator
+  rather than the actual sender in a shared/team sequence. New
+  `{{meeting_link}}` / `{{meeting_link:<bookingPageId>}}` merge tags
+  resolved per-send via `renderMeetingLinks`, using the real sender
+  (`EmailSequenceEnrollment.enrolledByUserId` for a sequence step, the
+  session user for a one-off send); auto-hyperlinking came free from the
+  existing tracked-HTML builder. See `docs/ARCHITECTURE.md` ->
+  "Meeting-link merge tag" and `docs/CHANGELOG.md` 2026-12-16.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1021,10 +1032,10 @@ otherwise fall.
    action-level scope, 2026-12-15), Record UI/UX (done - hide empty
    fields toggle, 2026-12-15). *(done)*
 2. **Sales Hub** - Sequences & 1:1 Email (in progress - sequence
-   performance dashboard + smart reply detection shipped, 2026-12-16;
-   more feedback-grounded upgrade ideas queued: auto-hyperlinked meeting-
-   link merge tag, conditional open/click branching, lightweight step
-   A/B testing), Quotes/CPQ, Meetings & Calling, Forecasting. *(in
+   performance dashboard, smart reply detection, and meeting-link merge
+   tag shipped, 2026-12-16; more feedback-grounded upgrade ideas queued:
+   conditional open/click branching, lightweight step A/B testing),
+   Quotes/CPQ, Meetings & Calling, Forecasting. *(in
    progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*

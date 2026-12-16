@@ -846,6 +846,14 @@ model EmailSequenceEnrollment {
   /// resumePausedEnrollments). Null whenever status isn't PAUSED for this
   /// reason.
   pendingTaskRecordId String?
+  /// Who actually enrolled this contact (added 2026-12-16, see
+  /// docs/ARCHITECTURE.md -> "Meeting-link merge tag") - the `actorId` of
+  /// whichever USER called enrollRecord, null for a non-human enroll (a
+  /// workflow action, or any future system-triggered enrollment). Lets a
+  /// bare `{{meeting_link}}` tag in a shared/team sequence resolve to
+  /// whoever is actually running THIS enrollment, not whoever wrote the
+  /// sequence - the real HubSpot complaint this feature fixes.
+  enrolledByUserId String?
 
   @@unique([sequenceId, recordId])
   @@index([tenantId, status, nextSendAt])

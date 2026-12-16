@@ -1,4 +1,5 @@
 import { prisma, withTenant, type TenantDb } from "@nova/db";
+import { brand } from "@nova/config";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
@@ -22,6 +23,70 @@ const DAYS_AHEAD = 7;
 
 export async function listBookingPages(db: TenantDb, tenantId: string) {
   return db.bookingPage.findMany({ where: { tenantId }, orderBy: { createdAt: "asc" } });
+}
+
+/** Matches a bare `{{meeting_link}}` or a specific `{{meeting_link:<id>}}` -
+ * see renderMeetingLinks below. */
+const MEETING_LINK_TAG_PATTERN = /\{\{\s*meeting_link(?::([a-zA-Z0-9-]+))?\s*\}\}/g;
+
+/**
+ * Resolves `{{meeting_link}}`/`{{meeting_link:<bookingPageId>}}` merge tags
+ * to a real booking URL (added 2026-12-16, see docs/ARCHITECTURE.md ->
+ * "Meeting-link merge tag"). The resulting URL is plain text in the body -
+ * emailSender.ts's buildTrackedHtml already auto-hyperlinks every bare URL
+ * it finds, so no separate "wrap it in an <a>" step is needed here.
+ *
+ * A BARE tag means "whoever is actually sending this" - resolved to
+ * `senderUserId`'s own oldest booking page (there's no "primary page"
+ * concept yet, so "oldest" is the one deterministic choice). This is what
+ * fixes the real HubSpot complaint that a shared/team sequence's meeting
+ * link resolves to whoever wrote the template, not whoever is actually
+ * running it - `senderUserId` is the actual sender (the composer's
+ * session user, or a sequence enrollment's `enrolledByUserId`), not the
+ * sequence's creator. A SPECIFIC `{{meeting_link:<id>}}` is a deliberate
+ * reference to one exact page, which may belong to anyone on the tenant
+ * (not just senderUserId) - lets a rep intentionally point at a
+ * colleague's page.
+ *
+ * An unresolved tag (no booking pages for the sender, or an id that
+ * doesn't exist in this tenant) is left exactly as-is in the body - same
+ * graceful-degradation posture as emailSender.ts's renderTemplate for an
+ * unknown `{{property}}` placeholder, never silently blanked.
+ */
+export async function renderMeetingLinks(
+  db: TenantDb,
+  body: string,
+  params: { tenantId: string; senderUserId?: string | null },
+): Promise<string> {
+  MEETING_LINK_TAG_PATTERN.lastIndex = 0;
+  if (!MEETING_LINK_TAG_PATTERN.test(body)) return body;
+  MEETING_LINK_TAG_PATTERN.lastIndex = 0;
+
+  const tenant = await db.tenant.findUniqueOrThrow({ where: { id: params.tenantId } });
+
+  const defaultPage = params.senderUserId
+    ? await db.bookingPage.findFirst({
+        where: { tenantId: params.tenantId, userId: params.senderUserId },
+        orderBy: { createdAt: "asc" },
+        select: { id: true },
+      })
+    : null;
+
+  const specificIds = Array.from(body.matchAll(MEETING_LINK_TAG_PATTERN))
+    .map((m) => m[1])
+    .filter((id): id is string => !!id);
+  const specificPages =
+    specificIds.length > 0
+      ? await db.bookingPage.findMany({ where: { tenantId: params.tenantId, id: { in: specificIds } }, select: { id: true } })
+      : [];
+  const specificIdSet = new Set(specificPages.map((p) => p.id));
+
+  return body.replace(MEETING_LINK_TAG_PATTERN, (match, bookingPageId?: string) => {
+    if (bookingPageId) {
+      return specificIdSet.has(bookingPageId) ? `${brand.url}/public/book/${tenant.slug}/${bookingPageId}` : match;
+    }
+    return defaultPage ? `${brand.url}/public/book/${tenant.slug}/${defaultPage.id}` : match;
+  });
 }
 
 function assertValidTimeZone(timeZone: string): void {

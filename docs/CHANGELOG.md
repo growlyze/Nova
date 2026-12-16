@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-16 - Meeting-link merge tag
+
+Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") third item, from live
+research into real complaints about HubSpot's meeting-link
+personalization token: not auto-hyperlinked, only one default link per
+owner, and resolves to the template's creator rather than the actual
+sender in a shared/team sequence. New `{{meeting_link}}` /
+`{{meeting_link:<bookingPageId>}}` merge tags, resolved per-send by
+`renderMeetingLinks` using the real sender (`enrolledByUserId` for a
+sequence step, the session user for a one-off send) - auto-hyperlinking
+comes free from the existing tracked-HTML builder. New "Insert meeting
+link" picker in the sequence step editor and the one-off composer.
+
 ## 2026-12-16 - Smart reply detection for sequences
 
 Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") second item, from live

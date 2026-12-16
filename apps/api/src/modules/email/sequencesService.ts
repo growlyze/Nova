@@ -7,6 +7,7 @@ import { createRecord } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { hashPropertyValue } from "../properties/propertiesService.js";
+import { renderMeetingLinks } from "../meetings/bookingPagesService.js";
 
 export class SequenceEnrollmentError extends Error {}
 
@@ -255,6 +256,12 @@ export async function enrollRecord(
       recordId: params.recordId,
       currentStepIndex: 0,
       nextSendAt: new Date(Date.now() + firstStep.delayHours * 3600_000),
+      // See docs/ARCHITECTURE.md -> "Meeting-link merge tag" - who's
+      // actually running this enrollment, so a bare {{meeting_link}} tag
+      // resolves to the right person's booking page. Null for a non-human
+      // enroll (e.g. a workflow action) - sendEmail just leaves the tag
+      // unresolved in that case, same as an unknown {{property}}.
+      enrolledByUserId: params.actorType === "USER" ? params.actorId : null,
     },
   });
 
@@ -350,8 +357,14 @@ async function processDueEnrollmentsForTenant(db: TenantDb, tenantId: string, no
       await sendEmail(db, {
         tenantId,
         toAddress,
-        subject: renderTemplate(step.subject, properties),
-        body: renderTemplate(step.body, properties),
+        subject: await renderMeetingLinks(db, renderTemplate(step.subject, properties), {
+          tenantId,
+          senderUserId: enrollment.enrolledByUserId,
+        }),
+        body: await renderMeetingLinks(db, renderTemplate(step.body, properties), {
+          tenantId,
+          senderUserId: enrollment.enrolledByUserId,
+        }),
         sequenceId: enrollment.sequenceId,
         sequenceStepId: step.id,
         recordId: enrollment.recordId,

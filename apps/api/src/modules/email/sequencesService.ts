@@ -6,6 +6,7 @@ import { renderTemplate, sendEmail } from "./emailSender.js";
 import { createRecord } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { hashPropertyValue } from "../properties/propertiesService.js";
 
 export class SequenceEnrollmentError extends Error {}
 
@@ -190,6 +191,10 @@ export async function getSequenceAnalytics(db: TenantDb, params: { tenantId: str
     active: countByStatus.get("ACTIVE") ?? 0,
     paused: countByStatus.get("PAUSED") ?? 0,
     completed: countByStatus.get("COMPLETED") ?? 0,
+    // Stopped by a genuine reply (see handleInboundReplyForSequences) -
+    // kept apart from COMPLETED so it's clear the sequence didn't run its
+    // full course.
+    replied: countByStatus.get("REPLIED") ?? 0,
     total: enrollmentCounts.reduce((sum, r) => sum + r._count._all, 0),
   };
 
@@ -544,4 +549,90 @@ export async function processAllDueEmailSequences(now: Date = new Date()): Promi
   for (const tenant of tenants) {
     await withTenant(tenant.id, (db) => processDueEnrollmentsForTenant(db, tenant.id, now));
   }
+}
+
+/**
+ * Smart reply detection for sequences (added 2026-12-16, see
+ * docs/ARCHITECTURE.md -> "Smart reply detection for sequences") -
+ * HubSpot's own community has years of complaints that its blunt
+ * "unenroll on any reply" behavior force-unenrolls a contact over a wrongly-
+ * matched out-of-office/auto-reply, with no way to tell the two apart (only
+ * a plan-gated on/off switch for the whole rule). This is a crude keyword
+ * match, not a classifier - good enough to catch the overwhelmingly common
+ * OOO/auto-reply phrasing real mail clients generate, not a guarantee.
+ */
+const AUTO_REPLY_PATTERNS: RegExp[] = [
+  /out of (the )?office/i,
+  /automatic reply/i,
+  /auto-?reply/i,
+  /away from (the|my) (office|email|desk)/i,
+  /on (vacation|leave|holiday)/i,
+  /vacation responder/i,
+  /currently unavailable/i,
+  /i('| a)m (currently )?(out|away)/i,
+  /i will be (out|away|back)/i,
+];
+
+export function isLikelyAutoReply(subject: string, text: string): boolean {
+  // Only the start of the body - a long reply quoting the original message
+  // below a short "I'm OOO until Monday" line shouldn't get diluted, and an
+  // auto-reply's own boilerplate is always at the top.
+  const haystack = `${subject}\n${text.slice(0, 500)}`;
+  return AUTO_REPLY_PATTERNS.some((pattern) => pattern.test(haystack));
+}
+
+/**
+ * Called from conversationsService.ts's receiveInboundEmail for EVERY
+ * inbound message, not just ones tied to a sequence - a no-op (`handled:
+ * false`) whenever the sender isn't a known contact or has no ACTIVE
+ * enrollment, which is the common case for ordinary support/conversations
+ * email. An auto-reply/OOO is deliberately left ACTIVE (the sequence keeps
+ * running) rather than either HubSpot extreme (always unenroll, or a
+ * tenant-wide on/off toggle for the whole rule). A genuine reply moves
+ * every ACTIVE enrollment for that contact to REPLIED, across every
+ * sequence they're in - a contact who replies to one rep's outreach isn't
+ * still fair game for a different sequence either.
+ */
+export async function handleInboundReplyForSequences(
+  db: TenantDb,
+  params: { tenantId: string; fromAddress: string; subject: string; text: string },
+): Promise<{ handled: boolean; outcome?: "ignored_auto_reply" | "unenrolled_on_reply"; enrollments?: number }> {
+  const contactType = await getObjectTypeByName(db, params.tenantId, "contact").catch(() => null);
+  if (!contactType) return { handled: false };
+
+  const match = await db.propertyUniqueValue.findUnique({
+    where: {
+      objectTypeId_propertyName_valueHash: {
+        objectTypeId: contactType.id,
+        propertyName: "email",
+        valueHash: hashPropertyValue(params.fromAddress),
+      },
+    },
+  });
+  if (!match) return { handled: false };
+
+  const activeEnrollments = await db.emailSequenceEnrollment.findMany({
+    where: { tenantId: params.tenantId, recordId: match.recordId, status: "ACTIVE" },
+  });
+  if (activeEnrollments.length === 0) return { handled: false };
+
+  if (isLikelyAutoReply(params.subject, params.text)) {
+    return { handled: true, outcome: "ignored_auto_reply", enrollments: activeEnrollments.length };
+  }
+
+  await db.emailSequenceEnrollment.updateMany({
+    where: { id: { in: activeEnrollments.map((e) => e.id) }, status: "ACTIVE" },
+    data: { status: "REPLIED" },
+  });
+  for (const enrollment of activeEnrollments) {
+    await recordAudit(db, {
+      tenantId: params.tenantId,
+      actorType: "SYSTEM",
+      actorId: "email-sequence-processor",
+      action: "sequence.enrollment.replied",
+      recordId: match.recordId,
+      after: { sequenceId: enrollment.sequenceId },
+    });
+  }
+  return { handled: true, outcome: "unenrolled_on_reply", enrollments: activeEnrollments.length };
 }

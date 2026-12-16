@@ -3,6 +3,7 @@ import type { TenantDb } from "@nova/db";
 import { prisma, withTenant } from "@nova/db";
 import { brand } from "@nova/config";
 import { sendEmail } from "../email/emailSender.js";
+import { handleInboundReplyForSequences } from "../email/sequencesService.js";
 import { createNotification } from "../notifications/notificationsService.js";
 import { getActiveChatflow, getChatflowNodeWithOptions, getChatflowOption } from "./chatflowsService.js";
 import { pickRoutedAssignee } from "./conversationRoutingService.js";
@@ -448,7 +449,7 @@ export async function receiveInboundEmail(
   params: { tenantId: string; from: string; fromName?: string; subject: string; text: string; messageId?: string; inReplyTo?: string },
 ) {
   const conversation = await findOrCreateEmailConversation(db, params);
-  return addMessage(db, {
+  const message = await addMessage(db, {
     tenantId: params.tenantId,
     conversationId: conversation.id,
     senderType: "VISITOR",
@@ -456,6 +457,11 @@ export async function receiveInboundEmail(
     messageId: params.messageId,
     inReplyTo: params.inReplyTo,
   });
+  // No-op whenever `from` isn't a known contact with an ACTIVE sequence
+  // enrollment - the common case for ordinary support/conversations email.
+  // See sequencesService.ts -> handleInboundReplyForSequences.
+  await handleInboundReplyForSequences(db, { tenantId: params.tenantId, fromAddress: params.from, subject: params.subject, text: params.text });
+  return message;
 }
 
 /**

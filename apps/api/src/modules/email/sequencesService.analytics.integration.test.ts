@@ -122,7 +122,7 @@ describe.skipIf(!dbAvailable)("sequence performance dashboard (getSequenceAnalyt
 
     const analytics = await withTenant(tenantId, (db) => getSequenceAnalytics(db, { tenantId, sequenceId }));
 
-    expect(analytics.enrollments).toEqual({ active: 1, paused: 1, completed: 1, total: 3 });
+    expect(analytics.enrollments).toEqual({ active: 1, paused: 1, completed: 1, replied: 0, total: 3 });
     expect(analytics.steps).toHaveLength(2); // the TASK step is excluded
 
     const step1Stats = analytics.steps.find((s) => s.stepId === step1Id);
@@ -146,7 +146,7 @@ describe.skipIf(!dbAvailable)("sequence performance dashboard (getSequenceAnalyt
 
     const analytics = await withTenant(tenantId, (db) => getSequenceAnalytics(db, { tenantId, sequenceId }));
 
-    expect(analytics.enrollments).toEqual({ active: 0, paused: 0, completed: 0, total: 0 });
+    expect(analytics.enrollments).toEqual({ active: 0, paused: 0, completed: 0, replied: 0, total: 0 });
     expect(analytics.steps).toHaveLength(1);
     expect(analytics.steps[0]).toMatchObject({ sent: 0, opened: 0, openRatePct: 0, clicked: 0, clickRatePct: 0 });
     expect(analytics.overall).toEqual({ sent: 0, opened: 0, openRatePct: 0, clicked: 0, clickRatePct: 0 });

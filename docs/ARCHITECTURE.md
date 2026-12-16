@@ -5150,6 +5150,64 @@ exactly where hand-computed; a second test confirms a brand-new sequence
 with no enrollments or sends returns zeroed-out stats rather than
 dividing by zero.
 
+## Smart reply detection for sequences (added 2026-12-16)
+
+Second item under Phase 2 / Sequences & 1:1 Email, from a feedback-
+grounded research pass (HubSpot's own community forum: multi-year,
+recurring complaints that an out-of-office/auto-reply wrongly force-
+unenrolls a contact, with HubSpot's only fix a plan-gated, tenant-wide
+on/off toggle for the whole "unenroll on reply" rule - not a way to tell
+a real reply apart from an auto-reply). Nova had no reply-driven
+unenrollment at all before this, so rather than copying HubSpot's binary
+toggle, this goes straight to the distinction HubSpot still doesn't make.
+
+`EmailEnrollmentStatus` gained `REPLIED` (migration
+`20261216142312_add_replied_enrollment_status`, a plain `ALTER TYPE ...
+ADD VALUE` - additive, no backfill), kept apart from `COMPLETED` so the
+performance dashboard (and any future UI) can tell "finished the
+sequence" apart from "the contact replied partway through".
+`getSequenceAnalytics`'s enrollment breakdown gained a matching `replied`
+count; `Sequences.tsx`'s summary line shows it alongside active/paused/
+completed.
+
+New `isLikelyAutoReply(subject, text)` in `sequencesService.ts`: a
+keyword match (not a classifier) against the overwhelmingly common real-
+world phrasing of out-of-office/automatic-reply messages ("out of
+office", "automatic reply", "vacation responder", "away from my desk",
+...), checked against the subject plus only the first 500 characters of
+the body - a long reply that quotes an old auto-reply further down
+shouldn't get diluted by it.
+
+New `handleInboundReplyForSequences(db, { tenantId, fromAddress,
+subject, text })`: looks up the sender via the same
+`PropertyUniqueValue` hash index `contactLookup.ts`'s
+`findOrCreateContactByEmail` uses (find-only here - an unrecognized
+sender is just a no-op, nothing is created), then every ACTIVE
+`EmailSequenceEnrollment` for that contact **across every sequence they're
+in** - a contact who replies to one rep's outreach isn't still fair game
+for a different sequence either. An auto-reply match leaves those
+enrollments untouched (the sequence keeps running - the exact case
+HubSpot's own toggle can't distinguish); anything else moves them all to
+`REPLIED` in one `updateMany`, with one `recordAudit` per enrollment
+(`sequence.enrollment.replied`).
+
+Wired into the one place every inbound email reply already lands
+regardless of channel: `conversationsService.ts`'s `receiveInboundEmail`
+(see "Inbound email threading" above) calls it right after threading the
+message, passing the same `from`/`subject`/`text` the inbound-email
+webhook received. A no-op for the common case (ordinary support/
+conversations email from a sender with no active enrollment) adds one
+indexed lookup and returns immediately.
+
+New tests: `sequencesService.replyHandling.integration.test.ts` -
+`isLikelyAutoReply` unit tests (matches real OOO/auto-reply phrasing,
+doesn't flag an ordinary reply, ignores a quoted auto-reply past the
+500-character window) plus integration tests through
+`handleInboundReplyForSequences` covering an unknown sender, a contact
+with no active enrollment, an auto-reply keeping an enrollment ACTIVE,
+and a genuine reply moving enrollments in two different sequences to
+REPLIED in one call.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

@@ -1261,7 +1261,7 @@ export interface SequenceStepStatsDto {
 
 export interface SequenceAnalyticsDto {
   sequenceId: string;
-  enrollments: { active: number; paused: number; completed: number; total: number };
+  enrollments: { active: number; paused: number; completed: number; replied: number; total: number };
   steps: SequenceStepStatsDto[];
   overall: { sent: number; opened: number; openRatePct: number; clicked: number; clickRatePct: number };
 }

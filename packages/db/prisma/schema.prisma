@@ -81,6 +81,13 @@ enum EmailEnrollmentStatus {
   ACTIVE
   PAUSED
   COMPLETED
+  /// Smart reply detection (added 2026-12-16, see docs/ARCHITECTURE.md ->
+  /// "Smart reply detection for sequences") - a genuine reply (not an
+  /// auto-reply/out-of-office) from the enrolled contact stopped this
+  /// enrollment. Kept distinct from COMPLETED so the performance dashboard
+  /// and any future UI can tell "finished the sequence" apart from "the
+  /// contact replied partway through".
+  REPLIED
 }
 
 enum SequenceStepType {

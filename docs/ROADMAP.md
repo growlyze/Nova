@@ -989,6 +989,16 @@ part of that explicit list.
   (enrollment-status funnel + per-step open/click rates), and a
   "Performance" panel in `Sequences.tsx`. See `docs/ARCHITECTURE.md` ->
   "Sequence performance dashboard" and `docs/CHANGELOG.md` 2026-12-16.
+- **Smart reply detection for sequences** (2026-12-16) - second item under
+  Phase 2 / Sequences & 1:1 Email, from a feedback-grounded research pass:
+  a real, multi-year HubSpot community complaint that an out-of-office/
+  auto-reply wrongly force-unenrolls a contact, with HubSpot's only fix a
+  plan-gated on/off toggle for the whole rule - not a real/auto-reply
+  distinction. New `EmailEnrollmentStatus.REPLIED`, keyword-based
+  `isLikelyAutoReply` check, and `handleInboundReplyForSequences` wired
+  into the existing inbound-email path. See `docs/ARCHITECTURE.md` ->
+  "Smart reply detection for sequences" and `docs/CHANGELOG.md`
+  2026-12-16.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1010,9 +1020,12 @@ otherwise fall.
    entry restriction, 2026-12-15), Permissions & Data Visibility (done -
    action-level scope, 2026-12-15), Record UI/UX (done - hide empty
    fields toggle, 2026-12-15). *(done)*
-2. **Sales Hub** - Sequences & 1:1 Email (in progress - parity gap closed:
-   sequence performance dashboard, 2026-12-16; feedback-grounded upgrade
-   pass next), Quotes/CPQ, Meetings & Calling, Forecasting. *(in progress)*
+2. **Sales Hub** - Sequences & 1:1 Email (in progress - sequence
+   performance dashboard + smart reply detection shipped, 2026-12-16;
+   more feedback-grounded upgrade ideas queued: auto-hyperlinked meeting-
+   link merge tag, conditional open/click branching, lightweight step
+   A/B testing), Quotes/CPQ, Meetings & Calling, Forecasting. *(in
+   progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,

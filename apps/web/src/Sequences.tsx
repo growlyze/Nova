@@ -241,7 +241,7 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
         <div className="sequence-analytics">
           <p className="sequence-analytics-summary">
             {analytics.enrollments.total} enrolled - {analytics.enrollments.active} active, {analytics.enrollments.paused} paused,{" "}
-            {analytics.enrollments.completed} completed
+            {analytics.enrollments.completed} completed, {analytics.enrollments.replied} replied
           </p>
           {analytics.steps.length > 0 ? (
             <table className="sequence-analytics-table">

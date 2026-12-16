@@ -2,6 +2,17 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-16 - Smart reply detection for sequences
+
+Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") second item, from live
+research into HubSpot's own community forum: years of complaints that an
+out-of-office/auto-reply wrongly force-unenrolls a contact, with no fix
+beyond a plan-gated on/off toggle for the whole "unenroll on reply" rule.
+New `EmailEnrollmentStatus.REPLIED`, a keyword-based `isLikelyAutoReply`
+check, and `handleInboundReplyForSequences` - wired into the existing
+inbound-email path so a genuine reply unenrolls every active sequence
+for that contact, while an auto-reply/OOO leaves them running.
+
 ## 2026-12-16 - Sequence performance dashboard
 
 Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") first item - a quick

@@ -1,6 +1,6 @@
 import type { TenantDb } from "@nova/db";
 import { prisma, withTenant } from "@nova/db";
-import type { ActorType } from "@prisma/client";
+import type { ActorType, SequenceStepType } from "@prisma/client";
 import { recordAudit } from "../audit/auditService.js";
 import { renderTemplate, sendEmail } from "./emailSender.js";
 import { createRecord } from "../records/recordsService.js";
@@ -135,6 +135,98 @@ export async function listSequences(db: TenantDb, tenantId: string) {
   });
 }
 
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+/** Same open/click rate definition as emailBlastsService.ts's statsForVariant
+ * and reportsService.ts's getCommunicationsAnalytics - only among rows with
+ * status "sent", never the failed/suppressed ones. */
+function pct(numerator: number, denominator: number): number {
+  return denominator === 0 ? 0 : round1((numerator / denominator) * 100);
+}
+
+export interface SequenceStepStats {
+  stepId: string;
+  order: number;
+  stepType: SequenceStepType;
+  subject: string | null;
+  sent: number;
+  opened: number;
+  openRatePct: number;
+  clicked: number;
+  clickRatePct: number;
+}
+
+/**
+ * Sequence performance dashboard (added 2026-12-16, see
+ * docs/ARCHITECTURE.md -> "Sequence performance dashboard") - the enrollment
+ * funnel plus per-step open/click rates, the same kind of rollup HubSpot
+ * shows for every sequence. The raw data (EmailSendLog.sequenceId/
+ * sequenceStepId) already existed from the step processor; this was the
+ * first place anything aggregated it. TASK steps are left out of `steps` -
+ * they never call sendEmail, so they'd only ever show zero rows.
+ */
+export async function getSequenceAnalytics(db: TenantDb, params: { tenantId: string; sequenceId: string }) {
+  const sequence = await db.emailSequence.findFirstOrThrow({
+    where: { id: params.sequenceId, tenantId: params.tenantId },
+    include: { steps: { orderBy: { order: "asc" } } },
+  });
+
+  const [enrollmentCounts, sendLogs] = await Promise.all([
+    db.emailSequenceEnrollment.groupBy({
+      by: ["status"],
+      where: { tenantId: params.tenantId, sequenceId: params.sequenceId },
+      _count: { _all: true },
+    }),
+    db.emailSendLog.findMany({
+      where: { tenantId: params.tenantId, sequenceId: params.sequenceId },
+      select: { sequenceStepId: true, status: true, openedAt: true, clickCount: true },
+    }),
+  ]);
+
+  const countByStatus = new Map(enrollmentCounts.map((r) => [r.status, r._count._all]));
+  const enrollments = {
+    active: countByStatus.get("ACTIVE") ?? 0,
+    paused: countByStatus.get("PAUSED") ?? 0,
+    completed: countByStatus.get("COMPLETED") ?? 0,
+    total: enrollmentCounts.reduce((sum, r) => sum + r._count._all, 0),
+  };
+
+  const steps: SequenceStepStats[] = sequence.steps
+    .filter((step) => step.stepType === "EMAIL")
+    .map((step) => {
+      const rows = sendLogs.filter((l) => l.sequenceStepId === step.id);
+      const sentRows = rows.filter((r) => r.status === "sent");
+      const opened = sentRows.filter((r) => r.openedAt !== null).length;
+      const clicked = sentRows.filter((r) => r.clickCount > 0).length;
+      return {
+        stepId: step.id,
+        order: step.order,
+        stepType: step.stepType,
+        subject: step.subject,
+        sent: sentRows.length,
+        opened,
+        openRatePct: pct(opened, sentRows.length),
+        clicked,
+        clickRatePct: pct(clicked, sentRows.length),
+      };
+    });
+
+  const sentLogs = sendLogs.filter((r) => r.status === "sent");
+  const opened = sentLogs.filter((r) => r.openedAt !== null).length;
+  const clicked = sentLogs.filter((r) => r.clickCount > 0).length;
+  const overall = {
+    sent: sentLogs.length,
+    opened,
+    openRatePct: pct(opened, sentLogs.length),
+    clicked,
+    clickRatePct: pct(clicked, sentLogs.length),
+  };
+
+  return { sequenceId: params.sequenceId, enrollments, steps, overall };
+}
+
 export async function enrollRecord(
   db: TenantDb,
   params: { tenantId: string; sequenceId: string; recordId: string; actorType: ActorType; actorId: string },
@@ -256,6 +348,7 @@ async function processDueEnrollmentsForTenant(db: TenantDb, tenantId: string, no
         subject: renderTemplate(step.subject, properties),
         body: renderTemplate(step.body, properties),
         sequenceId: enrollment.sequenceId,
+        sequenceStepId: step.id,
         recordId: enrollment.recordId,
       });
       await recordAudit(db, {

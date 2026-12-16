@@ -154,6 +154,12 @@ export async function sendEmail(
     subject: string;
     body: string;
     sequenceId?: string;
+    /** Which EmailSequenceStep this send came from (added 2026-12-16, see
+     * docs/ARCHITECTURE.md -> "Sequence performance dashboard") - lets
+     * open/click rate be rolled up per step, not just per sequence. Only
+     * the sequence processor passes this (sequenceTaskSteps never call
+     * sendEmail; every other caller has no step to attribute to). */
+    sequenceStepId?: string;
     recordId?: string;
     category?: "transactional" | "marketing";
     /** A/B subject-line testing attribution (added 2026-12-07) - which
@@ -198,6 +204,7 @@ export async function sendEmail(
         subject: params.subject,
         status: "suppressed",
         sequenceId: params.sequenceId,
+        sequenceStepId: params.sequenceStepId,
         recordId: params.recordId,
         blastId: params.blastId,
         variant: params.variant,
@@ -218,6 +225,7 @@ export async function sendEmail(
         subject: params.subject,
         status: "suppressed",
         sequenceId: params.sequenceId,
+        sequenceStepId: params.sequenceStepId,
         recordId: params.recordId,
         blastId: params.blastId,
         variant: params.variant,
@@ -270,6 +278,7 @@ export async function sendEmail(
         subject: params.subject,
         status: "sent",
         sequenceId: params.sequenceId,
+        sequenceStepId: params.sequenceStepId,
         recordId: params.recordId,
         blastId: params.blastId,
         variant: params.variant,
@@ -285,6 +294,7 @@ export async function sendEmail(
         status: "failed",
         error: err instanceof Error ? err.message : String(err),
         sequenceId: params.sequenceId,
+        sequenceStepId: params.sequenceStepId,
         recordId: params.recordId,
         blastId: params.blastId,
         variant: params.variant,

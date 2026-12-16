@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-16 - Sequence performance dashboard
+
+Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") first item - a quick
+parity check found the per-send open/click tracking data already existed
+(`EmailSendLog`) but nothing rolled it up per sequence or per step the
+way HubSpot's sequence analytics view does. New `sequenceStepId` column
+on `EmailSendLog`, new `getSequenceAnalytics` rollup (enrollment-status
+funnel + per-step open/click rates), new `GET /sequences/:sequenceId/
+analytics` route, and a "Performance" panel in `Sequences.tsx`.
+
 ## 2026-12-15 - Hide empty fields toggle on the record properties panel
 
 Phase 1 ("Core CRM" -> "Record UI/UX") first item under the phased

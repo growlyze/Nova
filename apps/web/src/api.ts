@@ -1247,6 +1247,25 @@ export interface EmailSequenceDto {
   steps: EmailSequenceStepDto[];
 }
 
+export interface SequenceStepStatsDto {
+  stepId: string;
+  order: number;
+  stepType: "EMAIL" | "TASK";
+  subject: string | null;
+  sent: number;
+  opened: number;
+  openRatePct: number;
+  clicked: number;
+  clickRatePct: number;
+}
+
+export interface SequenceAnalyticsDto {
+  sequenceId: string;
+  enrollments: { active: number; paused: number; completed: number; total: number };
+  steps: SequenceStepStatsDto[];
+  overall: { sent: number; opened: number; openRatePct: number; clicked: number; clickRatePct: number };
+}
+
 export const api = {
   uploadFile,
   signup: (data: { companyName: string; name: string; email: string; password: string }) =>
@@ -1906,6 +1925,7 @@ export const api = {
     request<EmailSequenceDto>(`/sequences/${sequenceId}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
   enrollInSequence: (sequenceId: string, recordId: string) =>
     request<{ id: string }>(`/sequences/${sequenceId}/enroll`, { method: "POST", body: JSON.stringify({ recordId }) }),
+  getSequenceAnalytics: (sequenceId: string) => request<SequenceAnalyticsDto>(`/sequences/${sequenceId}/analytics`),
   listUsers: () => request<UserDto[]>("/users"),
   inviteUser: (data: { email: string; name: string; role: string }) =>
     request<{ ok: true; acceptUrl: string; emailSent: boolean }>("/users/invite", {

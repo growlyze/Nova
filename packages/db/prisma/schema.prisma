@@ -871,9 +871,17 @@ model EmailSendLog {
   /// send (sequences, one-off composer, workflow send_email action).
   blastId    String?
   variant    String?
+  /// Per-step sequence performance (added 2026-12-16, see
+  /// docs/ARCHITECTURE.md -> "Sequence performance dashboard") - which
+  /// EmailSequenceStep this send came from, so open/click rate can be rolled
+  /// up per step, not just per sequence. Null for every non-sequence send
+  /// (the one-off composer, blasts, the workflow send_email action) and,
+  /// among sequence sends, null for TASK steps (they never call sendEmail).
+  sequenceStepId String?
 
   @@index([tenantId, createdAt])
   @@index([tenantId, blastId])
+  @@index([tenantId, sequenceId])
 }
 
 /// Deliverability/compliance: an address that opted out of MARKETING email

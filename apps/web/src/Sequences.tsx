@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { api, type CrmRecordDto, type EmailSequenceDto } from "./api.js";
+import { api, type CrmRecordDto, type EmailSequenceDto, type SequenceAnalyticsDto } from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
 export function Sequences() {
@@ -141,10 +141,15 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
   const [enrollRecordId, setEnrollRecordId] = useState("");
   const [enrollNotice, setEnrollNotice] = useState<string | null>(null);
   const [templates, setTemplates] = useState<CrmRecordDto[]>([]);
+  const [analytics, setAnalytics] = useState<SequenceAnalyticsDto | null>(null);
 
   useEffect(() => {
     api.listRecords(sequence.objectType).then(setRecords).catch(() => setRecords([]));
   }, [sequence.objectType]);
+
+  useEffect(() => {
+    api.getSequenceAnalytics(sequence.id).then(setAnalytics).catch(() => setAnalytics(null));
+  }, [sequence.id]);
 
   useEffect(() => {
     api
@@ -196,6 +201,7 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
       await api.enrollInSequence(sequence.id, enrollRecordId);
       setEnrollNotice("Enrolled.");
       setEnrollRecordId("");
+      api.getSequenceAnalytics(sequence.id).then(setAnalytics).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to enroll");
     }
@@ -229,6 +235,42 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
         )}
         {sequence.steps.length === 0 && <li>No steps yet.</li>}
       </ol>
+
+      <h4>Performance</h4>
+      {analytics ? (
+        <div className="sequence-analytics">
+          <p className="sequence-analytics-summary">
+            {analytics.enrollments.total} enrolled - {analytics.enrollments.active} active, {analytics.enrollments.paused} paused,{" "}
+            {analytics.enrollments.completed} completed
+          </p>
+          {analytics.steps.length > 0 ? (
+            <table className="sequence-analytics-table">
+              <thead>
+                <tr>
+                  <th>Email step</th>
+                  <th>Sent</th>
+                  <th>Open rate</th>
+                  <th>Click rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics.steps.map((s) => (
+                  <tr key={s.stepId}>
+                    <td>{s.subject}</td>
+                    <td>{s.sent}</td>
+                    <td>{s.openRatePct}%</td>
+                    <td>{s.clickRatePct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="nova-hint">No email steps yet.</p>
+          )}
+        </div>
+      ) : (
+        <p className="nova-hint">Loading performance...</p>
+      )}
 
       <h4>Add step</h4>
       <div className="inline-form">

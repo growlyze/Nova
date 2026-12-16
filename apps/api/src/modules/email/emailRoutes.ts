@@ -14,6 +14,7 @@ import {
   createSequence,
   deleteSequence,
   enrollRecord,
+  getSequenceAnalytics,
   listSequences,
   removeSequenceStep,
   setSequenceActive,
@@ -192,5 +193,11 @@ export async function emailRoutes(app: FastifyInstance) {
       enrollRecord(db, { tenantId: session.tenantId, sequenceId, recordId, actorType: "USER", actorId: session.userId }),
     );
     return reply.code(201).send(enrollment);
+  });
+
+  app.get("/sequences/:sequenceId/analytics", async (req) => {
+    const session = requireSession(req);
+    const { sequenceId } = req.params as { sequenceId: string };
+    return withTenant(session.tenantId, (db) => getSequenceAnalytics(db, { tenantId: session.tenantId, sequenceId }));
   });
 }

@@ -981,6 +981,14 @@ part of that explicit list.
   frontend preference (localStorage), no schema change. See
   `docs/ARCHITECTURE.md` -> "Hide empty fields toggle on the record
   properties panel" and `docs/CHANGELOG.md` 2026-12-15.
+- **Sequence performance dashboard** (2026-12-16) - first item under Phase
+  2 / Sequences & 1:1 Email, closing a parity gap found before the
+  feedback-grounded research pass for this part: the open/click tracking
+  data already existed per-sequence but was never rolled up anywhere in
+  the UI. New `EmailSendLog.sequenceStepId` column, `getSequenceAnalytics`
+  (enrollment-status funnel + per-step open/click rates), and a
+  "Performance" panel in `Sequences.tsx`. See `docs/ARCHITECTURE.md` ->
+  "Sequence performance dashboard" and `docs/CHANGELOG.md` 2026-12-16.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1002,8 +1010,9 @@ otherwise fall.
    entry restriction, 2026-12-15), Permissions & Data Visibility (done -
    action-level scope, 2026-12-15), Record UI/UX (done - hide empty
    fields toggle, 2026-12-15). *(done)*
-2. **Sales Hub** - Sequences & 1:1 Email, Quotes/CPQ, Meetings & Calling,
-   Forecasting. *(in progress - starting Sequences & 1:1 Email)*
+2. **Sales Hub** - Sequences & 1:1 Email (in progress - parity gap closed:
+   sequence performance dashboard, 2026-12-16; feedback-grounded upgrade
+   pass next), Quotes/CPQ, Meetings & Calling, Forecasting. *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,

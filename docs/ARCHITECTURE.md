@@ -5100,6 +5100,56 @@ New integration tests (`sequenceTaskSteps.integration.test.ts`) cover
 both the immediate-advance and pause/resume paths, including a tick while
 the task is still open confirming it does NOT resume early.
 
+## Sequence performance dashboard (added 2026-12-16)
+
+First item under the "Phased upgrade roadmap" (Phase 2 / Sales Hub -
+Sequences & 1:1 Email). A quick parity check found the raw tracking data
+HubSpot's per-sequence analytics view is built from already existed
+(`EmailSendLog.sequenceId`, `openedAt`/`clickCount` from the 2026-12-02
+open/click tracking work) - nothing anywhere rolled it up. Closed as a
+parity fix before moving to the feedback-grounded research pass for this
+part.
+
+`EmailSendLog` gained `sequenceStepId` (migration
+`20261216134720_add_sequence_step_id_to_email_send_log`, purely additive -
+one nullable column + a `(tenantId, sequenceId)` index that was also
+missing) so a send can be attributed to a specific step, not just a
+sequence. `emailSender.ts`'s `sendEmail` takes an optional
+`sequenceStepId` param, threaded through all three `EmailSendLog.create`
+call sites (sent/failed/suppressed); `sequencesService.ts`'s due-step
+processor passes `step.id` on every EMAIL-step send. TASK steps never
+call `sendEmail`, so their sends (there are none) are naturally absent
+rather than zeroed out.
+
+New `getSequenceAnalytics(db, { tenantId, sequenceId })` in
+`sequencesService.ts`: an enrollment-status breakdown (`active`/`paused`/
+`completed`/`total`, via one `groupBy` on `EmailSequenceEnrollment.status`
+- same `_count: { _all: true }` pattern as `workflowRunsService.ts`'s
+`getWorkflowRunStats`) plus per-step open/click rates, computed in Node
+from a single `EmailSendLog.findMany` scoped to the sequence (sequence
+send volume is low enough - unlike a busy workflow's run count - that
+this doesn't need database-side aggregation). **TASK steps are filtered
+out of the per-step list entirely** rather than shown with all-zero
+stats, since they never generate `EmailSendLog` rows. Same open/click
+rate definition as `emailBlastsService.ts`'s `statsForVariant` and
+`reportsService.ts`'s `getCommunicationsAnalytics`: rates are a fraction
+of "sent" rows only - "failed"/"suppressed" rows count toward neither the
+numerator nor the denominator.
+
+New route `GET /sequences/:sequenceId/analytics`. Web: `Sequences.tsx`'s
+`SequenceDetail` fetches it on mount (and again right after a new
+enrollment, so the funnel counts update immediately) and renders an
+enrollment-funnel summary line plus a per-step table (subject / sent /
+open rate / click rate) between the step list and the "Add step" form.
+
+New tests (`sequencesService.analytics.integration.test.ts`, 2 tests):
+the main rollup test seeds 3 enrollments across all 3 statuses and
+EmailSendLog rows across 2 EMAIL steps + 1 TASK step with a mix of
+sent/failed/opened/clicked, asserting per-step and overall rates land
+exactly where hand-computed; a second test confirms a brand-new sequence
+with no enrollments or sends returns zeroed-out stats rather than
+dividing by zero.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

@@ -251,6 +251,7 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
               <strong>{step.subject}</strong> - +{step.delayHours}h
               <div className="step-body-preview">{step.body}</div>
               <StepBranchControl sequence={sequence} step={step} onChanged={onChanged} />
+              <StepVariantControl sequence={sequence} step={step} onChanged={onChanged} />
               <button type="button" onClick={() => removeStep(step.id)}>
                 Remove
               </button>
@@ -279,12 +280,22 @@ function SequenceDetail({ sequence, onChanged }: { sequence: EmailSequenceDto; o
               </thead>
               <tbody>
                 {analytics.steps.map((s) => (
-                  <tr key={s.stepId}>
-                    <td>{s.subject}</td>
-                    <td>{s.sent}</td>
-                    <td>{s.openRatePct}%</td>
-                    <td>{s.clickRatePct}%</td>
-                  </tr>
+                  <Fragment key={s.stepId}>
+                    <tr>
+                      <td>{s.subject}</td>
+                      <td>{s.sent}</td>
+                      <td>{s.openRatePct}%</td>
+                      <td>{s.clickRatePct}%</td>
+                    </tr>
+                    {s.variantTest && (
+                      <tr className="sequence-analytics-variant-row">
+                        <td colSpan={4}>
+                          A/B test vs "{s.variantTest.variantBSubject}" - A: {s.variantTest.a.sent} sent, {s.variantTest.a.openRatePct}% open /{" "}
+                          B: {s.variantTest.b.sent} sent, {s.variantTest.b.openRatePct}% open
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -471,6 +482,74 @@ function StepBranchControl({
             Set branch
           </button>
         </div>
+      )}
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * Lightweight A/B testing (added 2026-12-16, see docs/ARCHITECTURE.md ->
+ * "Lightweight sequence step A/B testing") - lets an EMAIL step split
+ * enrollments 50/50 between its own subject/body ("A") and an alternate
+ * ("B"). No significance testing or winner auto-selection - the per-variant
+ * sent/open/click numbers (see the analytics table above) are the whole
+ * feature; the user reads them and decides.
+ */
+function StepVariantControl({
+  sequence,
+  step,
+  onChanged,
+}: {
+  sequence: EmailSequenceDto;
+  step: EmailSequenceStepDto;
+  onChanged: () => void;
+}) {
+  const hasTest = Boolean(step.variantBSubject && step.variantBBody);
+  const [subject, setSubject] = useState(step.variantBSubject ?? "");
+  const [body, setBody] = useState(step.variantBBody ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setError(null);
+    try {
+      await api.setSequenceStepVariant(sequence.id, step.id, { subject, body });
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set variant B");
+    }
+  }
+
+  async function clear() {
+    setError(null);
+    try {
+      await api.setSequenceStepVariant(sequence.id, step.id, null);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear variant B");
+    }
+  }
+
+  return (
+    <div className="step-variant-control">
+      {hasTest ? (
+        <p className="nova-hint">
+          A/B testing variant B subject "{step.variantBSubject}"{" "}
+          <button type="button" onClick={clear}>
+            Clear test
+          </button>
+        </p>
+      ) : (
+        <details>
+          <summary className="nova-hint">Add an A/B test variant...</summary>
+          <div className="inline-form">
+            <input placeholder="Variant B subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+            <textarea placeholder="Variant B body" value={body} onChange={(e) => setBody(e.target.value)} />
+            <button type="button" disabled={!subject || !body} onClick={save}>
+              Set variant test
+            </button>
+          </div>
+        </details>
       )}
       {error && <p className="error">{error}</p>}
     </div>

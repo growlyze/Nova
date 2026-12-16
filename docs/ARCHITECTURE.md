@@ -5321,6 +5321,63 @@ through a real `sendEmail` call, since this test environment has no SMTP
 configured (same constraint noted in `emailRecordSend.integration.test.ts`
 and others).
 
+## Lightweight sequence step A/B testing (added 2026-12-16)
+
+Feedback-grounded upgrade #5 (the last queued item) for Phase 2 /
+Sequences & 1:1 Email (see `docs/ROADMAP.md` -> "Phased upgrade
+roadmap") - split enrollment 50/50 between two email variants on one
+step. Deliberately "lightweight": no statistical-significance engine, no
+auto-winner-selection, no test-duration/finalize machinery - unlike
+`EmailBlast`'s `subjectB` A/B test (see "A/B subject-line testing for
+Email Blasts" above), which does have all of that. Here the per-variant
+sent/open/click numbers (`getSequenceAnalytics`) are the whole feature;
+the user reads them and decides, same "simple building block, no
+engine" philosophy as the branching feature right above.
+
+`EmailSequenceStep` gained two nullable columns, EMAIL steps only:
+`variantBSubject` and `variantBBody`. Both null (the default) is
+unchanged behavior - the step just sends its own subject/body.
+`setSequenceStepVariant` sets or clears both together (never just one -
+a half-configured variant B isn't a valid state), restricted to EMAIL
+steps the same way `setSequenceStepBranch` is restricted.
+
+Processing: in `processDueEnrollmentsForTenant`, once a step is resolved
+as the one to send, a single `Math.random() < 0.5` coin flip picks "A"
+(the step's own subject/body - unchanged) or "B" (`variantBSubject`/
+`variantBBody`) *only when both variant-B fields are set*; otherwise the
+variant is `undefined`; exactly as before this feature existed. The
+chosen variant is passed straight through to `sendEmail`'s existing
+`variant` param - the same field `EmailBlast` A/B tests already use on
+`EmailSendLog` - so no new attribution column was needed, just reuse.
+
+Analytics: `getSequenceAnalytics`'s per-step stats gained `variantTest`,
+null unless the step has both variant-B fields set. When present, it
+splits the step's `sent`/`EmailSendLog` rows by `variant` ("A" vs "B")
+and reports the same sent/opened/openRatePct/clicked/clickRatePct shape
+per variant that the step-level rollup already reports overall - letting
+a user compare A vs B at a glance without any new rate-calculation
+logic (reuses the existing `pct` helper).
+
+Web UI: `Sequences.tsx`'s step list gained a `StepVariantControl` under
+each EMAIL step (below `StepBranchControl`) - a collapsed `<details>`
+with a variant-B subject/body input and a "Set variant test" button, or,
+once configured, a one-line summary with a "Clear test" button. The
+performance table gained a second row per step (only when a test is
+configured) showing the A vs B sent/open-rate split inline.
+
+New tests: `sequencesService.abTesting.integration.test.ts` -
+`setSequenceStepVariant` validation (sets and clears variant B, rejects
+a variant B missing either subject or body, rejects on a TASK step),
+`getSequenceAnalytics`'s `variantTest` rollup (null with no test
+configured; correct per-variant sent/opened/clicked numbers against
+manually-inserted `EmailSendLog` rows, same "simulate the state directly"
+workaround as the branching tests, since this environment has no SMTP
+configured), and a real-processing test that enrolls 20 records in a
+sequence with a variant-B test configured, runs the step processor once,
+and asserts both "A" and "B" appear across the resulting (failed, since
+SMTP isn't configured here) `EmailSendLog` rows with the subject matching
+whichever variant was recorded.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

@@ -1022,6 +1022,16 @@ part of that explicit list.
   same sequence, which is the whole safety net against a cycle. See
   `docs/ARCHITECTURE.md` -> "Conditional open/click branching" and
   `docs/CHANGELOG.md` 2026-12-16.
+- **Lightweight A/B testing for sequence steps** (2026-12-16) - fifth and
+  final item under Phase 2 / Sequences & 1:1 Email: split enrollment
+  50/50 between two email variants on one EMAIL step, no statistical-
+  significance engine or auto-winner-selection (unlike `EmailBlast`'s
+  `subjectB` test). New `EmailSequenceStep.variantBSubject`/
+  `variantBBody`, `setSequenceStepVariant`, a 50/50 coin flip in the
+  sequence processor reusing `sendEmail`'s existing `variant` attribution
+  param, and a `variantTest` per-variant rollup in
+  `getSequenceAnalytics`. See `docs/ARCHITECTURE.md` -> "Lightweight
+  sequence step A/B testing" and `docs/CHANGELOG.md` 2026-12-16.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1043,11 +1053,10 @@ otherwise fall.
    entry restriction, 2026-12-15), Permissions & Data Visibility (done -
    action-level scope, 2026-12-15), Record UI/UX (done - hide empty
    fields toggle, 2026-12-15). *(done)*
-2. **Sales Hub** - Sequences & 1:1 Email (in progress - sequence
-   performance dashboard, smart reply detection, meeting-link merge tag,
-   and conditional open/click branching shipped, 2026-12-16; one more
-   feedback-grounded upgrade idea queued: lightweight step A/B testing),
-   Quotes/CPQ, Meetings & Calling, Forecasting. *(in
+2. **Sales Hub** - Sequences & 1:1 Email (done - sequence performance
+   dashboard, smart reply detection, meeting-link merge tag, conditional
+   open/click branching, and lightweight step A/B testing all shipped,
+   2026-12-16), Quotes/CPQ, Meetings & Calling, Forecasting. *(in
    progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*

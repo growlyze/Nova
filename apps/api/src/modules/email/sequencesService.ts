@@ -125,6 +125,41 @@ export async function setSequenceStepBranch(
   });
 }
 
+/**
+ * Lightweight A/B testing (added 2026-12-16, see docs/ARCHITECTURE.md ->
+ * "Lightweight sequence step A/B testing") - sets or clears an EMAIL
+ * step's variant B subject/body. Pass `variantB: null` to clear. No
+ * statistical-significance engine or auto-winner selection here - just
+ * the 50/50 split at send time (see processDueEnrollmentsForTenant) and
+ * the per-variant numbers in getSequenceAnalytics.
+ */
+export async function setSequenceStepVariant(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    sequenceId: string;
+    stepId: string;
+    variantB: { subject: string; body: string } | null;
+  },
+) {
+  await db.emailSequence.findFirstOrThrow({ where: { id: params.sequenceId, tenantId: params.tenantId } });
+  const step = await db.emailSequenceStep.findFirstOrThrow({ where: { id: params.stepId, sequenceId: params.sequenceId } });
+  if (step.stepType !== "EMAIL") {
+    throw new InvalidSequenceStepError("Only EMAIL steps support A/B testing");
+  }
+  if (params.variantB && (!params.variantB.subject || !params.variantB.body)) {
+    throw new InvalidSequenceStepError("Variant B needs both a subject and a body");
+  }
+
+  return db.emailSequenceStep.update({
+    where: { id: params.stepId },
+    data: {
+      variantBSubject: params.variantB?.subject ?? null,
+      variantBBody: params.variantB?.body ?? null,
+    },
+  });
+}
+
 export async function removeSequenceStep(
   db: TenantDb,
   params: { tenantId: string; sequenceId: string; stepId: string; actorType: ActorType; actorId: string },
@@ -201,6 +236,13 @@ function pct(numerator: number, denominator: number): number {
   return denominator === 0 ? 0 : round1((numerator / denominator) * 100);
 }
 
+export interface SequenceStepVariantStats {
+  variantBSubject: string;
+  variantBBody: string;
+  a: { sent: number; opened: number; openRatePct: number; clicked: number; clickRatePct: number };
+  b: { sent: number; opened: number; openRatePct: number; clicked: number; clickRatePct: number };
+}
+
 export interface SequenceStepStats {
   stepId: string;
   order: number;
@@ -211,6 +253,9 @@ export interface SequenceStepStats {
   openRatePct: number;
   clicked: number;
   clickRatePct: number;
+  /** See docs/ARCHITECTURE.md -> "Lightweight sequence step A/B testing".
+   * Null unless the step has a variant B configured. */
+  variantTest: SequenceStepVariantStats | null;
 }
 
 /**
@@ -236,7 +281,7 @@ export async function getSequenceAnalytics(db: TenantDb, params: { tenantId: str
     }),
     db.emailSendLog.findMany({
       where: { tenantId: params.tenantId, sequenceId: params.sequenceId },
-      select: { sequenceStepId: true, status: true, openedAt: true, clickCount: true },
+      select: { sequenceStepId: true, status: true, openedAt: true, clickCount: true, variant: true },
     }),
   ]);
 
@@ -259,6 +304,31 @@ export async function getSequenceAnalytics(db: TenantDb, params: { tenantId: str
       const sentRows = rows.filter((r) => r.status === "sent");
       const opened = sentRows.filter((r) => r.openedAt !== null).length;
       const clicked = sentRows.filter((r) => r.clickCount > 0).length;
+
+      const variantTest: SequenceStepVariantStats | null =
+        step.variantBSubject && step.variantBBody
+          ? (() => {
+              const statsFor = (variant: "A" | "B") => {
+                const vRows = sentRows.filter((r) => r.variant === variant);
+                const vOpened = vRows.filter((r) => r.openedAt !== null).length;
+                const vClicked = vRows.filter((r) => r.clickCount > 0).length;
+                return {
+                  sent: vRows.length,
+                  opened: vOpened,
+                  openRatePct: pct(vOpened, vRows.length),
+                  clicked: vClicked,
+                  clickRatePct: pct(vClicked, vRows.length),
+                };
+              };
+              return {
+                variantBSubject: step.variantBSubject!,
+                variantBBody: step.variantBBody!,
+                a: statsFor("A"),
+                b: statsFor("B"),
+              };
+            })()
+          : null;
+
       return {
         stepId: step.id,
         order: step.order,
@@ -269,6 +339,7 @@ export async function getSequenceAnalytics(db: TenantDb, params: { tenantId: str
         openRatePct: pct(opened, sentRows.length),
         clicked,
         clickRatePct: pct(clicked, sentRows.length),
+        variantTest,
       };
     });
 
@@ -424,20 +495,30 @@ async function processDueEnrollmentsForTenant(db: TenantDb, tenantId: string, no
       if (step.subject === null || step.body === null) {
         throw new Error("EMAIL step is missing subject/body");
       }
+      // Lightweight A/B testing (see docs/ARCHITECTURE.md -> "Lightweight
+      // sequence step A/B testing") - a 50/50 coin flip per send, recorded
+      // on the EmailSendLog row via `variant` so getSequenceAnalytics can
+      // split open/click rate by variant. undefined (not a test) behaves
+      // exactly as before this feature existed.
+      const variant: "A" | "B" | undefined =
+        step.variantBSubject && step.variantBBody ? (Math.random() < 0.5 ? "B" : "A") : undefined;
+      const subjectTemplate = variant === "B" ? step.variantBSubject! : step.subject;
+      const bodyTemplate = variant === "B" ? step.variantBBody! : step.body;
       await sendEmail(db, {
         tenantId,
         toAddress,
-        subject: await renderMeetingLinks(db, renderTemplate(step.subject, properties), {
+        subject: await renderMeetingLinks(db, renderTemplate(subjectTemplate, properties), {
           tenantId,
           senderUserId: enrollment.enrolledByUserId,
         }),
-        body: await renderMeetingLinks(db, renderTemplate(step.body, properties), {
+        body: await renderMeetingLinks(db, renderTemplate(bodyTemplate, properties), {
           tenantId,
           senderUserId: enrollment.enrolledByUserId,
         }),
         sequenceId: enrollment.sequenceId,
         sequenceStepId: step.id,
         recordId: enrollment.recordId,
+        variant,
       });
       await recordAudit(db, {
         tenantId,

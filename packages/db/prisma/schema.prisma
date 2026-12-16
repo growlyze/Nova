@@ -836,6 +836,19 @@ model EmailSequenceStep {
   /// only ever skip forward, never create a cycle.
   branchAfterHours        Int?
   branchIfNotOpenedStepId String?
+  /// Lightweight A/B testing (added 2026-12-16, see docs/ARCHITECTURE.md ->
+  /// "Lightweight sequence step A/B testing") - EMAIL steps only. Both null
+  /// (the default) means "no test, just send subject/body as-is". When
+  /// both are set, each enrollment reaching this step is randomly assigned
+  /// "A" (the step's own subject/body) or "B" (these fields) 50/50 at send
+  /// time; the choice is recorded on the EmailSendLog row (reusing the
+  /// same `variant` field EmailBlast A/B tests already use) so open/click
+  /// rate can be compared per variant in getSequenceAnalytics.
+  /// Deliberately no statistical-significance engine or auto-winner
+  /// selection (unlike EmailBlast.subjectB) - just the 50/50 split and the
+  /// numbers, per the user's "lightweight" requirement.
+  variantBSubject String?
+  variantBBody    String?
 
   @@unique([sequenceId, order])
 }

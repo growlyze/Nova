@@ -1231,9 +1231,13 @@ export interface EmailSequenceStepDto {
   delayHours: number;
   branchAfterHours: number | null;
   branchIfNotOpenedStepId: string | null;
+  variantBSubject: string | null;
+  variantBBody: string | null;
 }
 
 export type SequenceStepBranchInput = { branchAfterHours: number; branchIfNotOpenedStepId: string } | null;
+
+export type SequenceStepVariantInput = { subject: string; body: string } | null;
 
 export type AddSequenceStepInput =
   | { stepType: "EMAIL"; subject: string; body: string; delayHours?: number }
@@ -1251,6 +1255,13 @@ export interface EmailSequenceDto {
   steps: EmailSequenceStepDto[];
 }
 
+export interface SequenceStepVariantStatsDto {
+  variantBSubject: string;
+  variantBBody: string;
+  a: { sent: number; opened: number; openRatePct: number; clicked: number; clickRatePct: number };
+  b: { sent: number; opened: number; openRatePct: number; clicked: number; clickRatePct: number };
+}
+
 export interface SequenceStepStatsDto {
   stepId: string;
   order: number;
@@ -1261,6 +1272,7 @@ export interface SequenceStepStatsDto {
   openRatePct: number;
   clicked: number;
   clickRatePct: number;
+  variantTest: SequenceStepVariantStatsDto | null;
 }
 
 export interface SequenceAnalyticsDto {
@@ -1928,6 +1940,11 @@ export const api = {
     request<EmailSequenceStepDto>(`/sequences/${sequenceId}/steps/${stepId}/branch`, {
       method: "PATCH",
       body: JSON.stringify({ branch }),
+    }),
+  setSequenceStepVariant: (sequenceId: string, stepId: string, variantB: SequenceStepVariantInput) =>
+    request<EmailSequenceStepDto>(`/sequences/${sequenceId}/steps/${stepId}/variant`, {
+      method: "PATCH",
+      body: JSON.stringify({ variantB }),
     }),
   deleteSequence: (sequenceId: string) => request<void>(`/sequences/${sequenceId}`, { method: "DELETE" }),
   setSequenceActive: (sequenceId: string, isActive: boolean) =>

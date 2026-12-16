@@ -2061,6 +2061,11 @@ button.side-nav-icon-button.active {
   font-size: 0.85rem;
 }
 
+.step-variant-control {
+  margin: 0.3rem 0;
+  font-size: 0.85rem;
+}
+
 .sequence-analytics-summary {
   color: var(--color-text-muted);
   font-size: 0.9rem;
@@ -2069,6 +2074,13 @@ button.side-nav-icon-button.active {
 .sequence-analytics-table {
   width: 100%;
   margin-bottom: 1rem;
+}
+
+.sequence-analytics-variant-row td {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  padding-top: 0;
+  padding-bottom: 0.5rem;
 }
 
 .link-button {

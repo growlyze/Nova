@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-16 - Lightweight A/B testing for sequence steps
+
+Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") fifth and final queued
+item: split enrollment 50/50 between two email variants on one EMAIL
+step, no statistical-significance engine. New
+`EmailSequenceStep.variantBSubject`/`variantBBody`, `setSequenceStepVariant`,
+a 50/50 coin flip in the sequence processor (reusing `sendEmail`'s
+existing `variant` attribution param), and a `variantTest` per-variant
+rollup in `getSequenceAnalytics`. New `StepVariantControl` under each
+EMAIL step in `Sequences.tsx`, plus an A/B row in the performance table.
+This completes Phase 2's Sequences & 1:1 Email part.
+
 ## 2026-12-16 - Conditional open/click branching for sequences
 
 Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") fourth item: a single,

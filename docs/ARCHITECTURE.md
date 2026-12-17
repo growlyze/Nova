@@ -5412,6 +5412,51 @@ signature state (verified against a quote that was actually taken through
 the full approval flow first, and that the original is left untouched),
 and a clone's line item keeps its original unit price unchanged.
 
+## Auto-expiring quotes (added 2026-12-17)
+
+Second feedback-grounded upgrade item for Phase 2 / Quotes-CPQ (see
+`docs/ROADMAP.md` -> "Phased upgrade roadmap"), closing a gap found in
+this part's own parity check: `expiration_date` was cosmetic only, shown
+on the public quote page but never acted on - real HubSpot auto-flips an
+un-acted-on quote to "expired" once its date passes. New quote status:
+`"expired"`, added to the `quote.status` ENUM choices (same "service-only,
+never free-form" treatment as `pending_approval`/`approved`/`rejected`
+above it).
+
+`quotesService.ts`'s `processAllDueQuoteExpirations` (registered in
+`apps/api/src/index.ts`, daily interval - same day-granularity reasoning
+as the recycle bin purge and date-trigger pollers, since
+`expiration_date` is a calendar date, not a timestamp) sweeps every
+tenant's quotes and flips any `sent`/`approved`/`pending_approval` quote
+past its `expiration_date` to `expired`. A `draft` never expires (it was
+never sent to a customer); `accepted`/`declined`/`rejected`/`expired` are
+already terminal, so nothing to flip.
+
+Belt-and-suspenders against the daily poller's own latency window:
+`setQuoteStatus` (the public accept/decline path) independently checks
+the expiration date itself before recording an accept/decline, not just
+the stored `status` - a visitor can't slip in a response during the gap
+before the next tick. `quotePageRenderer.ts`'s `renderQuotePageHtml` does
+the same live check for display: it computes an "effectively expired"
+status on the fly (stored `status === "expired"`, or a still-open status
+whose `expiration_date` has already passed) rather than trusting the
+stored value to always be current, and swaps the accept/decline panel for
+an "this quote expired on ... and can no longer be accepted or declined"
+message once that's true.
+
+Web UI: `Quotes.tsx`'s `STATUSES` list gained `"expired"` so it shows up
+in the internal status dropdown like every other status.
+
+New tests: `quotesService.integration.test.ts` - the processor flips a
+`sent` quote past its expiration date (and leaves one not yet expired, a
+`draft`, and an already-`accepted` quote alone), and `setQuoteStatus`
+rejects accepting/declining both an already-`expired` quote and a `sent`
+one whose expiration date has passed but hasn't been ticked yet.
+`quotePageRenderer.test.ts` (new file, no DB) - the renderer's live
+expired check across the same scenarios (not yet expired, past-date
+while still `sent`, already `expired`, `draft` with a past date, and an
+already-`accepted` quote).
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

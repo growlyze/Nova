@@ -11,6 +11,7 @@ import {
   cloneQuote,
   getDealLineItems,
   getQuoteWithLineItems,
+  processAllDueQuoteExpirations,
   rejectQuote,
   removeLineItem,
   requestQuoteApproval,
@@ -411,6 +412,101 @@ describe.skipIf(!dbAvailable)("clone a quote (added 2026-12-17, see docs/ARCHITE
 
       const { lineItems: cloneLineItems } = await cloneQuote(db, { tenantId, quoteId: original.id, actorId: "test" });
       expect((cloneLineItems[0]!.properties as Record<string, unknown>).unit_price).toBe(123);
+    });
+  });
+});
+
+describe.skipIf(!dbAvailable)("auto-expiring quotes (added 2026-12-17, see docs/ARCHITECTURE.md -> \"Auto-expiring quotes\")", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  async function makeQuote(tenantId: string, status: string, expirationDate?: string) {
+    return withTenant(tenantId, async (db) => {
+      const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+      const properties: Record<string, unknown> = { name: "Test quote", status };
+      if (expirationDate) properties.expiration_date = expirationDate;
+      return createRecord(db, { tenantId, objectTypeId: quoteType.id, properties, actorType: "USER", actorId: "test" });
+    });
+  }
+
+  it("flips a sent quote past its expiration date to expired", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId, "sent", "2020-01-01");
+
+    await processAllDueQuoteExpirations(new Date("2026-06-01"));
+
+    await withTenant(tenantId, async (db) => {
+      const { quote: fetched } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect((fetched.properties as Record<string, unknown>).status).toBe("expired");
+    });
+  });
+
+  it("leaves a sent quote alone when its expiration date is still in the future", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId, "sent", "2099-01-01");
+
+    await processAllDueQuoteExpirations(new Date("2026-06-01"));
+
+    await withTenant(tenantId, async (db) => {
+      const { quote: fetched } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect((fetched.properties as Record<string, unknown>).status).toBe("sent");
+    });
+  });
+
+  it("never expires a draft quote, even with a past expiration date - it was never sent to a customer", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId, "draft", "2020-01-01");
+
+    await processAllDueQuoteExpirations(new Date("2026-06-01"));
+
+    await withTenant(tenantId, async (db) => {
+      const { quote: fetched } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect((fetched.properties as Record<string, unknown>).status).toBe("draft");
+    });
+  });
+
+  it("never re-expires a quote that's already in a terminal state (accepted)", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId, "accepted", "2020-01-01");
+
+    await processAllDueQuoteExpirations(new Date("2026-06-01"));
+
+    await withTenant(tenantId, async (db) => {
+      const { quote: fetched } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect((fetched.properties as Record<string, unknown>).status).toBe("accepted");
+    });
+  });
+
+  it("rejects accepting a quote that's already stored as expired", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId, "expired");
+
+    await withTenant(tenantId, async (db) => {
+      await expect(
+        setQuoteStatus(db, {
+          tenantId,
+          quoteId: quote.id,
+          status: "accepted",
+          signedByName: "Jane Doe",
+          signatureDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          actorType: "USER",
+          actorId: "test",
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  it("rejects accepting/declining a sent quote whose expiration date has passed, even before the daily processor ticks", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeQuote(tenantId, "sent", "2020-01-01");
+
+    await withTenant(tenantId, async (db) => {
+      await expect(
+        setQuoteStatus(db, { tenantId, quoteId: quote.id, status: "declined", actorType: "USER", actorId: "test" }),
+      ).rejects.toThrow(ValidationError);
     });
   });
 });

@@ -551,7 +551,10 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
         // docs/ARCHITECTURE.md -> "Quote/CPQ approval process") - a quote
         // only ever enters these three via requestQuoteApproval/
         // approveQuote/rejectQuote (quotesService.ts), never free-form.
-        options: { choices: ["draft", "pending_approval", "approved", "rejected", "sent", "accepted", "declined"] },
+        // expired added 2026-12-17 (see docs/ARCHITECTURE.md -> "Auto-
+        // expiring quotes") - only ever set by processAllDueQuoteExpirations,
+        // never free-form.
+        options: { choices: ["draft", "pending_approval", "approved", "rejected", "sent", "accepted", "declined", "expired"] },
         group: "Quote information",
         isPinned: true,
       },

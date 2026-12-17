@@ -105,9 +105,31 @@ function signaturePadScript(): string {
 })();</script>`;
 }
 
+/**
+ * Auto-expiring quotes (added 2026-12-17, see docs/ARCHITECTURE.md ->
+ * "Auto-expiring quotes") - the background processor only ticks daily, so
+ * the public page computes "is this actually expired right now" itself
+ * rather than trusting the stored `status` to always be current. Purely a
+ * display concern here; quotesService.ts's setQuoteStatus makes the same
+ * check before actually recording an accept/decline, which is the real
+ * enforcement point.
+ */
+const EXPIRABLE_STATUSES = new Set(["sent", "approved", "pending_approval"]);
+
+function isEffectivelyExpired(status: string, props: Record<string, unknown>): boolean {
+  if (status === "expired") return true;
+  if (!EXPIRABLE_STATUSES.has(status)) return false;
+  const raw = props.expiration_date;
+  if (typeof raw !== "string" && typeof raw !== "number") return false;
+  const parsed = new Date(raw);
+  return !Number.isNaN(parsed.getTime()) && parsed.getTime() < Date.now();
+}
+
 export function renderQuotePageHtml(params: { tenantSlug: string; quoteId: string; quote: QuoteLike; lineItems: LineItemLike[] }): string {
   const props = propsOf(params.quote.properties);
-  const status = String(props.status ?? "draft");
+  const rawStatus = String(props.status ?? "draft");
+  const expired = isEffectivelyExpired(rawStatus, props);
+  const status = expired ? "expired" : rawStatus;
   const rows = params.lineItems
     .map((li) => {
       const p = propsOf(li.properties);
@@ -141,6 +163,8 @@ ${signaturePadScript()}
 <p><strong>Signed by:</strong> ${escapeHtml(props.signed_by_name)}${props.signed_at ? ` on ${escapeHtml(new Date(String(props.signed_at)).toLocaleString())}` : ""}</p>
 ${props.signature_image ? `<img src="${escapeHtml(props.signature_image)}" alt="Signature" />` : ""}
 </div>`;
+  } else if (status === "expired") {
+    actions = `<p>This quote expired${props.expiration_date ? ` on ${escapeHtml(props.expiration_date)}` : ""} and can no longer be accepted or declined.</p>`;
   }
 
   return basePage(

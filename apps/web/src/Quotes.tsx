@@ -3,7 +3,7 @@ import { api, type CrmRecordDto, type QuoteWithLineItemsDto, type UserDto } from
 import { useSession } from "./session.js";
 import { formatMoney } from "./money.js";
 
-const STATUSES = ["draft", "pending_approval", "approved", "rejected", "sent", "accepted", "declined"];
+const STATUSES = ["draft", "pending_approval", "approved", "rejected", "sent", "accepted", "declined", "expired"];
 
 /**
  * Quote/CPQ approval process (added 2026-12-14, see docs/ARCHITECTURE.md ->

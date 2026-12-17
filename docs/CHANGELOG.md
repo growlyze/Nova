@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-17 - Auto-expiring quotes
+
+Phase 2 ("Sales Hub" -> "Quotes/CPQ") second item, closing a parity gap
+found in this part's own audit: `expiration_date` was cosmetic only. New
+`"expired"` quote status, a daily `processAllDueQuoteExpirations`
+background sweep that flips a `sent`/`approved`/`pending_approval` quote
+past its expiration date, and a live (not just daily-ticked) expiration
+check in both `setQuoteStatus` (the public accept/decline path) and the
+public quote page's renderer.
+
 ## 2026-12-17 - Clone a quote
 
 Phase 2 ("Sales Hub" -> "Quotes/CPQ") first item, grounded in HubSpot's

@@ -11,6 +11,7 @@ import { processAllDueDashboardDigests } from "./modules/dashboards/dashboardDig
 import { processAllDueEmailBlastTests } from "./modules/emailBlasts/emailBlastTestProcessor.js";
 import { processAllDueScheduledBlogPosts } from "./modules/blog/blogScheduleProcessor.js";
 import { processAllDueScheduledPages } from "./modules/pages/pageScheduleProcessor.js";
+import { processAllDueQuoteExpirations } from "./modules/quotes/quotesService.js";
 import { backfillObjectTypes } from "./modules/objectTypes/backfillObjectTypes.js";
 import { backfillDefaultTicketPipelines } from "./modules/helpdesk/helpDeskService.js";
 
@@ -119,3 +120,12 @@ const DASHBOARD_DIGEST_POLL_INTERVAL_MS = 3_600_000;
 setInterval(() => {
   processAllDueDashboardDigests().catch((err) => app.log.error({ err }, "dashboard digest processing failed"));
 }, DASHBOARD_DIGEST_POLL_INTERVAL_MS);
+
+// Daily, same day-level-granularity reasoning as the recycle bin purge
+// poller above - `expiration_date` is a calendar date, not a timestamp,
+// so there's no "due at this exact minute" state to miss. See
+// docs/ARCHITECTURE.md -> "Auto-expiring quotes".
+const QUOTE_EXPIRATION_POLL_INTERVAL_MS = 86_400_000;
+setInterval(() => {
+  processAllDueQuoteExpirations().catch((err) => app.log.error({ err }, "quote expiration processing failed"));
+}, QUOTE_EXPIRATION_POLL_INTERVAL_MS);

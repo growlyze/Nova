@@ -1040,6 +1040,13 @@ part of that explicit list.
   it from the catalog) into a new `draft` quote with no carried-over
   approval or signature state. See `docs/ARCHITECTURE.md` -> "Clone a
   quote" and `docs/CHANGELOG.md` 2026-12-17.
+- **Auto-expiring quotes** (2026-12-17) - second item under Phase 2 /
+  Quotes-CPQ, closing a parity gap found in that part's own audit:
+  `expiration_date` was cosmetic only. New `"expired"` quote status, a
+  daily `processAllDueQuoteExpirations` sweep, and a live (not just
+  daily-ticked) expiration check in both the public accept/decline path
+  and the public quote page's renderer. See `docs/ARCHITECTURE.md` ->
+  "Auto-expiring quotes" and `docs/CHANGELOG.md` 2026-12-17.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1064,8 +1071,8 @@ otherwise fall.
 2. **Sales Hub** - Sequences & 1:1 Email (done - sequence performance
    dashboard, smart reply detection, meeting-link merge tag, conditional
    open/click branching, and lightweight step A/B testing all shipped,
-   2026-12-16), Quotes/CPQ (in progress - clone a quote shipped,
-   2026-12-17; auto-expiration, PDF export, and customer-selectable
+   2026-12-16), Quotes/CPQ (in progress - clone a quote and auto-expiring
+   quotes shipped, 2026-12-17; PDF export and customer-selectable
    optional line items queued next), Meetings & Calling, Forecasting.
    *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &

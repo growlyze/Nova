@@ -251,6 +251,20 @@ export async function setQuoteStatus(
     actorId: string;
   },
 ) {
+  // Auto-expiring quotes (added 2026-12-17, see docs/ARCHITECTURE.md ->
+  // "Auto-expiring quotes") - checked by date here too, not just stored
+  // `status`, so a visitor can't slip in an accept/decline during the gap
+  // before the daily processAllDueQuoteExpirations tick flips the stored
+  // status (same "self-healing render + eventually-consistent status"
+  // belt-and-suspenders as the public page's own live check).
+  if (params.status === "accepted" || params.status === "declined") {
+    const quote = await getQuoteRecord(db, params.tenantId, params.quoteId);
+    const quoteProps = quote.properties as Record<string, unknown>;
+    if (String(quoteProps.status ?? "") === "expired" || isPastExpiration(quoteProps, new Date())) {
+      throw new ValidationError("This quote has expired and can no longer be accepted or declined.");
+    }
+  }
+
   if (params.status === "accepted" && (!params.signedByName?.trim() || !params.signatureDataUrl?.trim())) {
     throw new ValidationError("Accepting a quote requires a typed name and a drawn signature.");
   }
@@ -420,4 +434,57 @@ export async function rejectQuote(
     actorType: params.actorType,
     actorId: params.actorId,
   });
+}
+
+/**
+ * Auto-expiring quotes (added 2026-12-17, see docs/ARCHITECTURE.md ->
+ * "Auto-expiring quotes") - closes the gap found in Quotes/CPQ's own
+ * parity check: `expiration_date` was cosmetic only, shown on the public
+ * quote page but never acted on (real HubSpot auto-flips an un-acted-on
+ * quote to "expired" once its expiration date passes). Only a quote still
+ * "in flight" - `sent`, `approved`, or `pending_approval` - ever expires;
+ * a `draft` was never shown to a customer, and `accepted`/`declined`/
+ * `rejected`/`expired` are already terminal, so there's nothing to flip.
+ */
+const EXPIRABLE_QUOTE_STATUSES = new Set(["sent", "approved", "pending_approval"]);
+
+function isPastExpiration(properties: Record<string, unknown>, now: Date): boolean {
+  const raw = properties.expiration_date;
+  if (typeof raw !== "string" && typeof raw !== "number") return false;
+  const parsed = new Date(raw);
+  return !Number.isNaN(parsed.getTime()) && parsed.getTime() < now.getTime();
+}
+
+async function expireQuotesForTenant(db: TenantDb, tenantId: string, now: Date) {
+  const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+  const quotes = await db.crmRecord.findMany({ where: { tenantId, objectTypeId: quoteType.id } });
+
+  for (const quote of quotes) {
+    const props = quote.properties as Record<string, unknown>;
+    if (!EXPIRABLE_QUOTE_STATUSES.has(String(props.status ?? ""))) continue;
+    if (!isPastExpiration(props, now)) continue;
+
+    await updateRecord(db, {
+      tenantId,
+      recordId: quote.id,
+      properties: { status: "expired" },
+      actorType: "SYSTEM",
+      actorId: "quote-expiration-processor",
+    });
+  }
+}
+
+/**
+ * Entry point for the background processor (see apps/api/src/index.ts) -
+ * same per-tenant iteration shape as processAllDueDateTriggers/
+ * purgeAllExpiredRecycleBinRecords (no job queue yet, see
+ * docs/ROADMAP.md). Day-granularity on purpose, same reasoning as those -
+ * `expiration_date` is a calendar date, not a timestamp, so there's no
+ * "due at this exact minute" state a daily tick could miss.
+ */
+export async function processAllDueQuoteExpirations(now: Date = new Date()): Promise<void> {
+  const tenants = await prisma.tenant.findMany({ select: { id: true } });
+  for (const tenant of tenants) {
+    await withTenant(tenant.id, (db) => expireQuotesForTenant(db, tenant.id, now));
+  }
 }

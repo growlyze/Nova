@@ -104,6 +104,9 @@ export async function createBookingPage(
     durationMinutes?: number;
     hostTimezone?: string;
     rotationUserIds?: string[];
+    bufferBeforeMinutes?: number;
+    bufferAfterMinutes?: number;
+    minimumNoticeHours?: number;
   },
 ) {
   if (params.hostTimezone) assertValidTimeZone(params.hostTimezone);
@@ -115,6 +118,9 @@ export async function createBookingPage(
       durationMinutes: params.durationMinutes ?? 30,
       hostTimezone: params.hostTimezone ?? "UTC",
       rotationUserIds: params.rotationUserIds?.length ? params.rotationUserIds : undefined,
+      bufferBeforeMinutes: params.bufferBeforeMinutes ?? 0,
+      bufferAfterMinutes: params.bufferAfterMinutes ?? 0,
+      minimumNoticeHours: params.minimumNoticeHours ?? 0,
     },
   });
 }
@@ -122,6 +128,25 @@ export async function createBookingPage(
 export async function updateBookingPageTimezone(db: TenantDb, tenantId: string, pageId: string, hostTimezone: string) {
   assertValidTimeZone(hostTimezone);
   const { count } = await db.bookingPage.updateMany({ where: { id: pageId, tenantId }, data: { hostTimezone } });
+  if (count === 0) throw new Error("Booking page not found");
+}
+
+/** Lets an existing page's buffer/notice settings be edited after creation -
+ * parallel to updateBookingPageTimezone above. Each field is independently
+ * optional so a caller can update just one. */
+export async function updateBookingPageScheduling(
+  db: TenantDb,
+  tenantId: string,
+  pageId: string,
+  params: { bufferBeforeMinutes?: number; bufferAfterMinutes?: number; minimumNoticeHours?: number },
+) {
+  const data: Record<string, number> = {};
+  if (params.bufferBeforeMinutes !== undefined) data.bufferBeforeMinutes = params.bufferBeforeMinutes;
+  if (params.bufferAfterMinutes !== undefined) data.bufferAfterMinutes = params.bufferAfterMinutes;
+  if (params.minimumNoticeHours !== undefined) data.minimumNoticeHours = params.minimumNoticeHours;
+  if (Object.keys(data).length === 0) return;
+
+  const { count } = await db.bookingPage.updateMany({ where: { id: pageId, tenantId }, data });
   if (count === 0) throw new Error("Booking page not found");
 }
 
@@ -160,8 +185,21 @@ export function computeAvailableSlots(params: {
   durationMinutes: number;
   hostTimezone: string;
   busyIntervals: { start: number; end: number }[];
+  /** Flexible buffer time & minimum notice (added 2026-12-18, see
+   * docs/ARCHITECTURE.md -> "Flexible buffer time & minimum notice on
+   * booking pages") - all default to 0, exactly this function's behavior
+   * before the feature existed. bufferBeforeMinutes/bufferAfterMinutes pad
+   * each busy interval so a slot can't be offered right up against an
+   * existing meeting; minimumNoticeHours pushes the earliest offerable
+   * slot forward from `now`. */
+  bufferBeforeMinutes?: number;
+  bufferAfterMinutes?: number;
+  minimumNoticeHours?: number;
 }): Slot[] {
   const { now, durationMinutes, hostTimezone, busyIntervals } = params;
+  const bufferBeforeMs = (params.bufferBeforeMinutes ?? 0) * 60_000;
+  const bufferAfterMs = (params.bufferAfterMinutes ?? 0) * 60_000;
+  const earliestBookable = now.getTime() + (params.minimumNoticeHours ?? 0) * 3600_000;
   const slots: Slot[] = [];
   const durationMs = durationMinutes * 60_000;
 
@@ -186,9 +224,13 @@ export function computeAvailableSlots(params: {
         m % 60,
         hostTimezone,
       );
-      if (slotStart.getTime() < now.getTime()) continue;
+      if (slotStart.getTime() < earliestBookable) continue;
       const slotEnd = new Date(slotStart.getTime() + durationMs);
-      const isBusy = busyIntervals.some((b) => overlaps(slotStart.getTime(), slotEnd.getTime(), b.start, b.end));
+      // Buffer padding: the slot's OWN window is what must stay clear of
+      // every busy interval, padded by the configured buffer on each side -
+      // equivalent to padding the busy intervals instead, but phrased this
+      // way it reads as "this slot, plus the room it needs around it".
+      const isBusy = busyIntervals.some((b) => overlaps(slotStart.getTime() - bufferBeforeMs, slotEnd.getTime() + bufferAfterMs, b.start, b.end));
       if (!isBusy) slots.push({ startISO: slotStart.toISOString(), endISO: slotEnd.toISOString() });
     }
   }
@@ -226,7 +268,15 @@ export function pickRotationHost(params: {
  * the single-host page's existing 503 behavior). */
 export async function getAvailableSlots(
   db: TenantDb,
-  params: { tenantId: string; hostUserIds: string[]; durationMinutes: number; hostTimezone?: string },
+  params: {
+    tenantId: string;
+    hostUserIds: string[];
+    durationMinutes: number;
+    hostTimezone?: string;
+    bufferBeforeMinutes?: number;
+    bufferAfterMinutes?: number;
+    minimumNoticeHours?: number;
+  },
 ): Promise<Slot[]> {
   const hostTimezone = params.hostTimezone ?? "UTC";
   const now = new Date();
@@ -254,7 +304,15 @@ export async function getAvailableSlots(
       throw err;
     }
 
-    const hostSlots = computeAvailableSlots({ now, durationMinutes: params.durationMinutes, hostTimezone, busyIntervals });
+    const hostSlots = computeAvailableSlots({
+      now,
+      durationMinutes: params.durationMinutes,
+      hostTimezone,
+      busyIntervals,
+      bufferBeforeMinutes: params.bufferBeforeMinutes,
+      bufferAfterMinutes: params.bufferAfterMinutes,
+      minimumNoticeHours: params.minimumNoticeHours,
+    });
     for (const slot of hostSlots) {
       if (!seen.has(slot.startISO)) {
         seen.add(slot.startISO);
@@ -331,17 +389,29 @@ async function countMeetingsForHost(
  */
 async function assignHost(
   db: TenantDb,
-  params: { tenantId: string; page: { id: string; userId: string; rotationUserIds: unknown }; startISO: string; endISO: string },
+  params: {
+    tenantId: string;
+    page: { id: string; userId: string; rotationUserIds: unknown; bufferBeforeMinutes: number; bufferAfterMinutes: number };
+    startISO: string;
+    endISO: string;
+  },
 ): Promise<string> {
   const rotationUserIds = Array.isArray(params.page.rotationUserIds) ? (params.page.rotationUserIds as string[]) : [];
   const candidates = rotationUserIds.length > 0 ? rotationUserIds : [params.page.userId];
+
+  // Pad the re-check window by the same buffer computeAvailableSlots
+  // applied when it first offered this slot - otherwise a slot that was
+  // correctly excluded from the listing (too close to a busy event) could
+  // still slip through this final re-check, which never saw the buffer.
+  const paddedStartISO = new Date(new Date(params.startISO).getTime() - params.page.bufferBeforeMinutes * 60_000).toISOString();
+  const paddedEndISO = new Date(new Date(params.endISO).getTime() + params.page.bufferAfterMinutes * 60_000).toISOString();
 
   if (candidates.length === 1) {
     const { isFree } = await checkAvailability(db, {
       tenantId: params.tenantId,
       userId: candidates[0],
-      startISO: params.startISO,
-      endISO: params.endISO,
+      startISO: paddedStartISO,
+      endISO: paddedEndISO,
     });
     if (!isFree) throw new SlotUnavailableError("That time is no longer available - please pick another slot.");
     return candidates[0];
@@ -350,7 +420,7 @@ async function assignHost(
   const availability: Record<string, boolean> = {};
   for (const userId of candidates) {
     try {
-      const { isFree } = await checkAvailability(db, { tenantId: params.tenantId, userId, startISO: params.startISO, endISO: params.endISO });
+      const { isFree } = await checkAvailability(db, { tenantId: params.tenantId, userId, startISO: paddedStartISO, endISO: paddedEndISO });
       availability[userId] = isFree;
     } catch (err) {
       if (err instanceof CalendarNotConnectedError) {
@@ -390,7 +460,14 @@ export async function bookSlot(params: {
     const actorId = `booking_page:${page.id}`;
 
     // Re-check right before booking: the page may have been open a while,
-    // or two visitors raced for the same slot.
+    // or two visitors raced for the same slot. Minimum notice is re-asserted
+    // here too (not just in computeAvailableSlots) since the listed slots
+    // could have gone stale while the visitor had the page open.
+    const earliestBookable = Date.now() + page.minimumNoticeHours * 3600_000;
+    if (new Date(params.startISO).getTime() < earliestBookable) {
+      throw new SlotUnavailableError("That time no longer meets the minimum notice required - please pick another slot.");
+    }
+
     const hostUserId = await assignHost(db, { tenantId: params.tenantId, page, startISO: params.startISO, endISO });
 
     const contactId = await findOrCreateContactByEmail(db, {

@@ -2063,6 +2063,19 @@ model BookingPage {
   // page OWNER/creator even when rotation is on; it is not necessarily one
   // of the rotation hosts. See bookingPagesService.ts -> pickRotationHost.
   rotationUserIds Json?
+  // Flexible buffer time & minimum notice (added 2026-12-18, see
+  // docs/ARCHITECTURE.md -> "Flexible buffer time & minimum notice on
+  // booking pages") - real HubSpot community complaints: pre/post buffers
+  // forced to be the same value and capped at 1 hour, and minimum-notice
+  // options limited to a coarse preset list. All three default to 0 (no
+  // buffer, no notice beyond "not already in the past") - unchanged
+  // behavior for every page created before this feature existed.
+  // bufferBeforeMinutes/bufferAfterMinutes pad an existing busy interval
+  // so a new meeting can't be booked too close to it; minimumNoticeHours
+  // pushes the earliest bookable moment forward from "right now".
+  bufferBeforeMinutes Int @default(0)
+  bufferAfterMinutes  Int @default(0)
+  minimumNoticeHours  Int @default(0)
   createdAt       DateTime @default(now())
 }
 

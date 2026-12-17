@@ -3,17 +3,32 @@ import { z } from "zod";
 import { brand } from "@nova/config";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { createBookingPage, deleteBookingPage, listBookingPages, updateBookingPageTimezone } from "./bookingPagesService.js";
+import {
+  createBookingPage,
+  deleteBookingPage,
+  listBookingPages,
+  updateBookingPageScheduling,
+  updateBookingPageTimezone,
+} from "./bookingPagesService.js";
 
 const CreateBody = z.object({
   name: z.string().min(1),
   durationMinutes: z.number().int().min(5).max(480).optional(),
   hostTimezone: z.string().min(1).optional(),
   rotationUserIds: z.array(z.string()).max(20).optional(),
+  bufferBeforeMinutes: z.number().int().min(0).max(1440).optional(),
+  bufferAfterMinutes: z.number().int().min(0).max(1440).optional(),
+  minimumNoticeHours: z.number().int().min(0).max(720).optional(),
 });
 
 const UpdateTimezoneBody = z.object({
   hostTimezone: z.string().min(1),
+});
+
+const UpdateSchedulingBody = z.object({
+  bufferBeforeMinutes: z.number().int().min(0).max(1440).optional(),
+  bufferAfterMinutes: z.number().int().min(0).max(1440).optional(),
+  minimumNoticeHours: z.number().int().min(0).max(720).optional(),
 });
 
 export async function bookingPagesRoutes(app: FastifyInstance) {
@@ -39,6 +54,9 @@ export async function bookingPagesRoutes(app: FastifyInstance) {
         durationMinutes: body.durationMinutes,
         hostTimezone: body.hostTimezone,
         rotationUserIds: body.rotationUserIds,
+        bufferBeforeMinutes: body.bufferBeforeMinutes,
+        bufferAfterMinutes: body.bufferAfterMinutes,
+        minimumNoticeHours: body.minimumNoticeHours,
       });
       const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
       return { created, tenant };
@@ -51,6 +69,14 @@ export async function bookingPagesRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const body = UpdateTimezoneBody.parse(req.body);
     await withTenant(session.tenantId, (db) => updateBookingPageTimezone(db, session.tenantId, id, body.hostTimezone));
+    return reply.code(204).send();
+  });
+
+  app.patch("/booking-pages/:id/scheduling", async (req, reply) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    const body = UpdateSchedulingBody.parse(req.body);
+    await withTenant(session.tenantId, (db) => updateBookingPageScheduling(db, session.tenantId, id, body));
     return reply.code(204).send();
   });
 

@@ -2,7 +2,55 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
-import { pickRotationHost } from "./bookingPagesService.js";
+import { computeAvailableSlots, pickRotationHost } from "./bookingPagesService.js";
+
+describe("computeAvailableSlots - buffer time & minimum notice", () => {
+  // A Monday so weekend-skipping doesn't interfere with the assertions below.
+  const MONDAY_9AM_UTC = new Date("2027-01-04T09:00:00.000Z");
+
+  it("with no buffer/notice configured, a slot right next to a busy interval is still offered (unchanged default behavior)", () => {
+    const slots = computeAvailableSlots({
+      now: MONDAY_9AM_UTC,
+      durationMinutes: 30,
+      hostTimezone: "UTC",
+      busyIntervals: [{ start: Date.parse("2027-01-04T09:30:00.000Z"), end: Date.parse("2027-01-04T10:00:00.000Z") }],
+    });
+    expect(slots.some((s) => s.startISO === "2027-01-04T09:00:00.000Z")).toBe(true);
+    expect(slots.some((s) => s.startISO === "2027-01-04T10:00:00.000Z")).toBe(true);
+  });
+
+  it("bufferBeforeMinutes/bufferAfterMinutes excludes slots that would land too close to a busy interval", () => {
+    const slots = computeAvailableSlots({
+      now: MONDAY_9AM_UTC,
+      durationMinutes: 30,
+      hostTimezone: "UTC",
+      busyIntervals: [{ start: Date.parse("2027-01-04T09:30:00.000Z"), end: Date.parse("2027-01-04T10:00:00.000Z") }],
+      bufferBeforeMinutes: 30,
+      bufferAfterMinutes: 30,
+    });
+    // 09:00-09:30 ends right where the busy interval starts - excluded once
+    // a 30-minute "after" buffer pads the busy interval's own start earlier.
+    expect(slots.some((s) => s.startISO === "2027-01-04T09:00:00.000Z")).toBe(false);
+    // 10:00-10:30 starts right where the busy interval ends - excluded once
+    // a 30-minute "before" buffer pads the busy interval's own end later.
+    expect(slots.some((s) => s.startISO === "2027-01-04T10:00:00.000Z")).toBe(false);
+    // 10:30-11:00 is far enough clear of the buffered interval to remain offered.
+    expect(slots.some((s) => s.startISO === "2027-01-04T10:30:00.000Z")).toBe(true);
+  });
+
+  it("minimumNoticeHours pushes the earliest offered slot forward from now", () => {
+    const slots = computeAvailableSlots({
+      now: MONDAY_9AM_UTC,
+      durationMinutes: 30,
+      hostTimezone: "UTC",
+      busyIntervals: [],
+      minimumNoticeHours: 2,
+    });
+    expect(slots.some((s) => s.startISO === "2027-01-04T09:00:00.000Z")).toBe(false);
+    expect(slots.some((s) => s.startISO === "2027-01-04T09:30:00.000Z")).toBe(false);
+    expect(slots.some((s) => s.startISO === "2027-01-04T11:00:00.000Z")).toBe(true);
+  });
+});
 
 describe("pickRotationHost", () => {
   it("picks the available candidate with the lowest load", () => {
@@ -204,5 +252,48 @@ describe.skipIf(!dbAvailable)("bookSlot - round-robin meeting assignment", () =>
         visitorEmail: "visitor@example.com",
       }),
     ).rejects.toThrow("That time is no longer available");
+  });
+
+  it("rejects a booking that no longer meets the page's minimum notice", async () => {
+    tenantId = await createTestTenant();
+    checkAvailabilityMock.mockResolvedValue({ isFree: true, busy: [] });
+
+    const page = await withTenant(tenantId, (db) =>
+      createBookingPage(db, { tenantId, userId: "owner", name: "30-min intro", minimumNoticeHours: 24 }),
+    );
+
+    await expect(
+      bookSlot({
+        tenantId,
+        pageId: page.id,
+        startISO: new Date(Date.now() + 3600_000).toISOString(), // 1 hour out, notice requires 24
+        visitorName: "Visitor",
+        visitorEmail: "visitor@example.com",
+      }),
+    ).rejects.toThrow("minimum notice");
+    expect(checkAvailabilityMock).not.toHaveBeenCalled();
+  });
+
+  it("pads the final availability re-check by the page's configured buffer", async () => {
+    tenantId = await createTestTenant();
+    checkAvailabilityMock.mockResolvedValue({ isFree: true, busy: [] });
+    createEventMock.mockResolvedValue({ htmlLink: "https://calendar.example/event" } as never);
+
+    const page = await withTenant(tenantId, (db) =>
+      createBookingPage(db, { tenantId, userId: "owner", name: "30-min intro", bufferBeforeMinutes: 15, bufferAfterMinutes: 10 }),
+    );
+
+    await bookSlot({
+      tenantId,
+      pageId: page.id,
+      startISO: "2027-01-04T10:00:00.000Z",
+      visitorName: "Visitor",
+      visitorEmail: "visitor@example.com",
+    });
+
+    expect(checkAvailabilityMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ startISO: "2027-01-04T09:45:00.000Z", endISO: "2027-01-04T10:40:00.000Z" }),
+    );
   });
 });

@@ -38,6 +38,9 @@ export async function publicBookingPageRoutes(app: FastifyInstance) {
           hostUserIds: rotationUserIds.length > 0 ? rotationUserIds : [result.page.userId],
           durationMinutes: result.page.durationMinutes,
           hostTimezone: result.page.hostTimezone,
+          bufferBeforeMinutes: result.page.bufferBeforeMinutes,
+          bufferAfterMinutes: result.page.bufferAfterMinutes,
+          minimumNoticeHours: result.page.minimumNoticeHours,
         }),
       );
       return renderBookingPageHtml({

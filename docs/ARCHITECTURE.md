@@ -5544,6 +5544,66 @@ item on a still-open quote, the whole "Include" column is omitted when
 no item is optional, and it never appears once a quote is no longer open
 to a response.
 
+## Flexible buffer time & minimum notice on booking pages (added 2026-12-18)
+
+First feedback-grounded upgrade item for Phase 2 / Meetings & Calling (see
+`docs/ROADMAP.md` -> "Phased upgrade roadmap"). HubSpot's own community
+ideas forum has real, still-open complaints about this exact area: buffer
+time before/after a meeting can't be set to different values and is
+capped at 1 hour ("incredibly frustrating" per a sales manager's
+complaint), and the minimum-notice dropdown only offers a coarse preset
+list rather than an arbitrary number.
+
+`BookingPage` gained three new columns, all defaulting to `0` (no buffer,
+no notice beyond "not already in the past" - unchanged behavior for every
+page created before this feature existed): `bufferBeforeMinutes`,
+`bufferAfterMinutes` (independently configurable, capped at 1440 minutes/
+24 hours - both well past HubSpot's 1-hour cap), and `minimumNoticeHours`
+(capped at 720 hours/30 days, an arbitrary hour count rather than a
+preset list).
+
+`computeAvailableSlots` (the pure, unit-tested half of slot generation in
+`bookingPagesService.ts`) now takes all three as optional params. The
+buffers pad the *slot's own window* being checked against each busy
+interval (`slotStart - bufferBeforeMs` .. `slotEnd + bufferAfterMs`) -
+equivalent to padding the busy intervals themselves, but phrased this way
+it reads as "this slot, plus the room it needs around it." Minimum notice
+replaces the old literal `now.getTime()` cutoff with
+`now.getTime() + minimumNoticeHours * 3600_000`.
+
+Because slot listing and actual booking are two separate code paths
+(`getAvailableSlots` builds the list a visitor sees; `bookSlot` ->
+`assignHost` re-checks availability right before committing, since the
+page may have been open a while or two visitors raced for the same
+slot), both buffer and minimum notice had to be enforced in both places,
+not just the first:
+
+- `getAvailableSlots` now reads `bufferBeforeMinutes`/`bufferAfterMinutes`/
+  `minimumNoticeHours` off the `BookingPage` record and passes them into
+  `computeAvailableSlots`.
+- `assignHost`'s final `checkAvailability` re-check pads its queried
+  window the same way (`startISO - bufferBeforeMinutes` ..
+  `endISO + bufferAfterMinutes`) before asking the calendar if the host
+  is free.
+- `bookSlot` re-asserts minimum notice at commit time too (a fresh
+  `now.getTime() + minimumNoticeHours * 3600_000` comparison against the
+  posted `startISO`), throwing `SlotUnavailableError` if a listed slot
+  has gone stale by the time the visitor actually submits.
+
+`createBookingPage` accepts the three fields at creation time (all
+optional, defaulting to `0`); a new `updateBookingPageScheduling` lets an
+existing page's settings be edited later, parallel to the existing
+`updateBookingPageTimezone`. New `PATCH /booking-pages/:id/scheduling`
+route and matching `BookingPages.tsx` inputs (both in the create form and
+per-page, editable on blur).
+
+New tests: `bookingPagesService.test.ts` - `computeAvailableSlots`'s
+buffer/notice behavior (default-unchanged, buffer excludes slots too
+close to a busy interval, minimum notice pushes the earliest offered slot
+forward), plus two `bookSlot` integration tests (rejects a booking that
+no longer meets minimum notice before even checking the calendar; pads
+the final `checkAvailability` call by the page's configured buffer).
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

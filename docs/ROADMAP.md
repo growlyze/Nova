@@ -1062,6 +1062,16 @@ part of that explicit list.
   accept. This completes Phase 2's Quotes/CPQ part. See
   `docs/ARCHITECTURE.md` -> "Customer-selectable optional line items" and
   `docs/CHANGELOG.md` 2026-12-17.
+- **Flexible buffer time & minimum notice on booking pages** (2026-12-18)
+  - first item under Phase 2 / Meetings & Calling, from a feedback-
+  grounded research pass: HubSpot's own community ideas forum has real,
+  still-open complaints about buffer time being capped at 1 hour and not
+  independently configurable, and minimum notice being limited to a
+  coarse preset list. New `BookingPage.bufferBeforeMinutes`/
+  `bufferAfterMinutes`/`minimumNoticeHours`, enforced both when listing
+  slots and again at the final booking re-check. See
+  `docs/ARCHITECTURE.md` -> "Flexible buffer time & minimum notice on
+  booking pages" and `docs/CHANGELOG.md` 2026-12-18.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1088,7 +1098,8 @@ otherwise fall.
    open/click branching, and lightweight step A/B testing all shipped,
    2026-12-16), Quotes/CPQ (done - clone a quote, auto-expiring quotes,
    PDF export, and customer-selectable optional line items all shipped,
-   2026-12-17), Meetings & Calling, Forecasting. *(in progress)*
+   2026-12-17), Meetings & Calling (in progress - flexible buffer time &
+   minimum notice shipped, 2026-12-18), Forecasting. *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,

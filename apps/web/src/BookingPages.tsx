@@ -13,6 +13,9 @@ export function BookingPages() {
   const [durationMinutes, setDurationMinutes] = useState(30);
   const [hostTimezone, setHostTimezone] = useState(BROWSER_TIMEZONE);
   const [rotationUserIds, setRotationUserIds] = useState<string[]>([]);
+  const [bufferBeforeMinutes, setBufferBeforeMinutes] = useState(0);
+  const [bufferAfterMinutes, setBufferAfterMinutes] = useState(0);
+  const [minimumNoticeHours, setMinimumNoticeHours] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   async function refresh() {
@@ -42,10 +45,21 @@ export function BookingPages() {
     e.preventDefault();
     setError(null);
     try {
-      await api.createBookingPage({ name, durationMinutes, hostTimezone, rotationUserIds });
+      await api.createBookingPage({
+        name,
+        durationMinutes,
+        hostTimezone,
+        rotationUserIds,
+        bufferBeforeMinutes,
+        bufferAfterMinutes,
+        minimumNoticeHours,
+      });
       setName("");
       setDurationMinutes(30);
       setRotationUserIds([]);
+      setBufferBeforeMinutes(0);
+      setBufferAfterMinutes(0);
+      setMinimumNoticeHours(0);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create booking page");
@@ -63,6 +77,18 @@ export function BookingPages() {
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update timezone");
+    }
+  }
+
+  async function changeScheduling(
+    pageId: string,
+    data: { bufferBeforeMinutes?: number; bufferAfterMinutes?: number; minimumNoticeHours?: number },
+  ) {
+    try {
+      await api.updateBookingPageScheduling(pageId, data);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update scheduling settings");
     }
   }
 
@@ -95,6 +121,39 @@ export function BookingPages() {
         </select>
         <button type="submit">Create booking page</button>
       </form>
+      <fieldset className="rotation-hosts">
+        <legend>Buffer time &amp; minimum notice</legend>
+        <label>
+          Buffer before (min)
+          <input
+            type="number"
+            min={0}
+            max={1440}
+            value={bufferBeforeMinutes}
+            onChange={(e) => setBufferBeforeMinutes(Number(e.target.value))}
+          />
+        </label>
+        <label>
+          Buffer after (min)
+          <input
+            type="number"
+            min={0}
+            max={1440}
+            value={bufferAfterMinutes}
+            onChange={(e) => setBufferAfterMinutes(Number(e.target.value))}
+          />
+        </label>
+        <label>
+          Minimum notice (hours)
+          <input
+            type="number"
+            min={0}
+            max={720}
+            value={minimumNoticeHours}
+            onChange={(e) => setMinimumNoticeHours(Number(e.target.value))}
+          />
+        </label>
+      </fieldset>
       <fieldset className="rotation-hosts">
         <legend>Round-robin between</legend>
         <p>Leave all unchecked to keep this page single-host (booked by you).</p>
@@ -138,6 +197,36 @@ export function BookingPages() {
                 </option>
               ))}
             </select>
+          </label>
+          <label>
+            Buffer before (min)
+            <input
+              type="number"
+              min={0}
+              max={1440}
+              defaultValue={p.bufferBeforeMinutes}
+              onBlur={(e) => changeScheduling(p.id, { bufferBeforeMinutes: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            Buffer after (min)
+            <input
+              type="number"
+              min={0}
+              max={1440}
+              defaultValue={p.bufferAfterMinutes}
+              onBlur={(e) => changeScheduling(p.id, { bufferAfterMinutes: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            Minimum notice (hours)
+            <input
+              type="number"
+              min={0}
+              max={720}
+              defaultValue={p.minimumNoticeHours}
+              onBlur={(e) => changeScheduling(p.id, { minimumNoticeHours: Number(e.target.value) })}
+            />
           </label>
           <label>
             Embed snippet

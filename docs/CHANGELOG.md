@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Flexible buffer time & minimum notice on booking pages
+
+Phase 2 ("Sales Hub" -> "Meetings & Calling") first item, grounded in
+real, still-open complaints on HubSpot's own community ideas forum:
+buffer time before/after a meeting can't be set independently and is
+capped at 1 hour, and minimum notice is limited to a coarse preset list.
+New `BookingPage.bufferBeforeMinutes`/`bufferAfterMinutes` (independent,
+capped at 24 hours) and `minimumNoticeHours` (an arbitrary hour count up
+to 30 days), enforced both when listing available slots
+(`computeAvailableSlots`) and again at the final booking re-check
+(`assignHost`/`bookSlot`) so a slot can't slip through a stale listing.
+New `PATCH /booking-pages/:id/scheduling` route and web UI inputs.
+
 ## 2026-12-17 - Customer-selectable optional line items
 
 Phase 2 ("Sales Hub" -> "Quotes/CPQ") fourth and final queued item, from

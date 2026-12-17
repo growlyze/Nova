@@ -863,6 +863,9 @@ export interface BookingPageDto {
   bookingUrl: string;
   createdAt: string;
   rotationUserIds: string[] | null;
+  bufferBeforeMinutes: number;
+  bufferAfterMinutes: number;
+  minimumNoticeHours: number;
 }
 
 export interface FormAnalyticsDto {
@@ -1497,10 +1500,21 @@ export const api = {
   deleteCta: (ctaId: string) => request<void>(`/ctas/${ctaId}`, { method: "DELETE" }),
   getCtaAnalytics: (ctaId: string) => request<CtaAnalyticsDto>(`/ctas/${ctaId}/analytics`),
   listBookingPages: () => request<BookingPageDto[]>("/booking-pages"),
-  createBookingPage: (data: { name: string; durationMinutes?: number; hostTimezone?: string; rotationUserIds?: string[] }) =>
-    request<BookingPageDto>("/booking-pages", { method: "POST", body: JSON.stringify(data) }),
+  createBookingPage: (data: {
+    name: string;
+    durationMinutes?: number;
+    hostTimezone?: string;
+    rotationUserIds?: string[];
+    bufferBeforeMinutes?: number;
+    bufferAfterMinutes?: number;
+    minimumNoticeHours?: number;
+  }) => request<BookingPageDto>("/booking-pages", { method: "POST", body: JSON.stringify(data) }),
   updateBookingPageTimezone: (pageId: string, hostTimezone: string) =>
     request<void>(`/booking-pages/${pageId}/timezone`, { method: "PATCH", body: JSON.stringify({ hostTimezone }) }),
+  updateBookingPageScheduling: (
+    pageId: string,
+    data: { bufferBeforeMinutes?: number; bufferAfterMinutes?: number; minimumNoticeHours?: number },
+  ) => request<void>(`/booking-pages/${pageId}/scheduling`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteBookingPage: (pageId: string) => request<void>(`/booking-pages/${pageId}`, { method: "DELETE" }),
   listConversations: () => request<ConversationDto[]>("/conversations"),
   getInboundEmailAddress: () => request<{ url: string }>("/conversations/inbound-email-address"),

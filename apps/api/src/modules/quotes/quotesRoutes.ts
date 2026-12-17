@@ -11,6 +11,7 @@ import {
   removeLineItem,
   requestQuoteApproval,
 } from "./quotesService.js";
+import { generateQuotePdf } from "./quotePdf.js";
 
 const RequestApprovalBody = z.object({
   approverUserId: z.string().min(1),
@@ -40,6 +41,16 @@ export async function quotesRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { quoteId } = req.params as { quoteId: string };
     return withTenant(session.tenantId, (db) => getQuoteWithLineItems(db, session.tenantId, quoteId));
+  });
+
+  // Quote PDF export (added 2026-12-17, see docs/ARCHITECTURE.md -> "Quote
+  // PDF export").
+  app.get("/quotes/:quoteId/pdf", async (req, reply) => {
+    const session = requireSession(req);
+    const { quoteId } = req.params as { quoteId: string };
+    const { quote, lineItems } = await withTenant(session.tenantId, (db) => getQuoteWithLineItems(db, session.tenantId, quoteId));
+    const pdf = await generateQuotePdf({ quote, lineItems });
+    return reply.header("content-type", "application/pdf").header("content-disposition", `attachment; filename="quote.pdf"`).send(pdf);
   });
 
   app.post("/quotes/:quoteId/line-items", async (req, reply) => {

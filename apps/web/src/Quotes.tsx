@@ -256,6 +256,27 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
     }
   }
 
+  /**
+   * Quote PDF export (added 2026-12-17, see docs/ARCHITECTURE.md -> "Quote
+   * PDF export") - same client-side blob-to-download-link trick
+   * ObjectWorkspace.tsx's CSV export already uses, just with a Blob
+   * straight from the server instead of a client-built string.
+   */
+  async function downloadPdf() {
+    try {
+      const blob = await api.downloadQuotePdf(quoteId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${data?.quote.primaryLabel ?? "quote"}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to download PDF");
+    }
+  }
+
   if (!data) return <p>Loading...</p>;
 
   const shareUrl = `${window.location.origin}/public/quotes/${me.tenantSlug}/${quoteId}`;
@@ -292,6 +313,9 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
         <a href={shareUrl} target="_blank" rel="noreferrer">
           Open shareable quote link
         </a>
+        <button type="button" onClick={downloadPdf}>
+          Download PDF
+        </button>
       </div>
       {error && <p className="error">{error}</p>}
       <QuoteApproval quote={data.quote} users={users} myUserId={me.userId} myRole={me.role} onChanged={load} />

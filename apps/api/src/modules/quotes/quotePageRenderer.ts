@@ -170,7 +170,7 @@ ${props.signature_image ? `<img src="${escapeHtml(props.signature_image)}" alt="
   return basePage(
     params.quote.primaryLabel ?? "Quote",
     `<h1>${escapeHtml(params.quote.primaryLabel ?? "Quote")}</h1>
-<p><span class="status-badge">${escapeHtml(status)}</span>${props.expiration_date ? ` &middot; Expires ${escapeHtml(props.expiration_date)}` : ""}</p>
+<p><span class="status-badge">${escapeHtml(status)}</span>${props.expiration_date ? ` &middot; Expires ${escapeHtml(props.expiration_date)}` : ""} &middot; <a href="${base}/pdf">Download PDF</a></p>
 <table>
 <thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Tax</th><th>Line total</th></tr></thead>
 <tbody>${rows}

@@ -53,6 +53,32 @@ async function requestText(path: string, options: RequestInit = {}): Promise<str
   return text;
 }
 
+/**
+ * Quote PDF export (added 2026-12-17) - same "auth header, non-JSON body"
+ * shape as requestText above, but the response is a binary Blob (a PDF),
+ * not text. On failure, the body is still JSON (Fastify's error handler),
+ * so the error-parsing fallback reads it as text first, same as above.
+ */
+async function requestBlob(path: string, options: RequestInit = {}): Promise<Blob> {
+  const token = getToken();
+  const headers = new Headers(options.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const res = await fetch(`/api${path}`, { ...options, headers });
+  if (!res.ok) {
+    const text = await res.text();
+    const parsed = (() => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return null;
+      }
+    })();
+    throw new Error(parsed?.error ?? `Request failed with ${res.status}`);
+  }
+  return res.blob();
+}
+
 /** File uploads go through here, never `request()` - a multipart body
  * needs the browser's own auto-generated `Content-Type` (with its
  * boundary string), which `request()` would overwrite with
@@ -1530,6 +1556,7 @@ export const api = {
   rejectQuote: (quoteId: string, note?: string) =>
     request<CrmRecordDto>(`/quotes/${quoteId}/reject`, { method: "POST", body: JSON.stringify({ note }) }),
   cloneQuote: (quoteId: string) => request<QuoteWithLineItemsDto>(`/quotes/${quoteId}/clone`, { method: "POST" }),
+  downloadQuotePdf: (quoteId: string) => requestBlob(`/quotes/${quoteId}/pdf`),
   getMarketingEvent: (eventId: string) => request<EventWithRegistrationsDto>(`/marketing-events/${eventId}`),
   registerEventContact: (eventId: string, contactId: string) =>
     request<CrmRecordDto>(`/marketing-events/${eventId}/registrations`, { method: "POST", body: JSON.stringify({ contactId }) }),

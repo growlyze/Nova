@@ -1047,6 +1047,12 @@ part of that explicit list.
   daily-ticked) expiration check in both the public accept/decline path
   and the public quote page's renderer. See `docs/ARCHITECTURE.md` ->
   "Auto-expiring quotes" and `docs/CHANGELOG.md` 2026-12-17.
+- **Quote PDF export** (2026-12-17) - third item under Phase 2 / Quotes-
+  CPQ, closing another parity gap found in that part's own audit: no
+  downloadable PDF, only the hosted web page. New `pdfkit`-based
+  `generateQuotePdf`, an authenticated download route plus an
+  unauthenticated public one. See `docs/ARCHITECTURE.md` -> "Quote PDF
+  export" and `docs/CHANGELOG.md` 2026-12-17.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1071,8 +1077,8 @@ otherwise fall.
 2. **Sales Hub** - Sequences & 1:1 Email (done - sequence performance
    dashboard, smart reply detection, meeting-link merge tag, conditional
    open/click branching, and lightweight step A/B testing all shipped,
-   2026-12-16), Quotes/CPQ (in progress - clone a quote and auto-expiring
-   quotes shipped, 2026-12-17; PDF export and customer-selectable
+   2026-12-16), Quotes/CPQ (in progress - clone a quote, auto-expiring
+   quotes, and PDF export all shipped, 2026-12-17; customer-selectable
    optional line items queued next), Meetings & Calling, Forecasting.
    *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &

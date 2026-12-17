@@ -2,6 +2,16 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-17 - Quote PDF export
+
+Phase 2 ("Sales Hub" -> "Quotes/CPQ") third item, closing another parity
+gap found in this part's own audit: no downloadable PDF, only the hosted
+web page. New `pdfkit`-based `generateQuotePdf` (name, status,
+expiration, line items, total, signature for an accepted quote), an
+authenticated `GET /quotes/:quoteId/pdf` with a "Download PDF" button in
+`Quotes.tsx`, and an unauthenticated `GET /public/quotes/:tenantSlug/
+:quoteId/pdf` linked from the public quote page.
+
 ## 2026-12-17 - Auto-expiring quotes
 
 Phase 2 ("Sales Hub" -> "Quotes/CPQ") second item, closing a parity gap

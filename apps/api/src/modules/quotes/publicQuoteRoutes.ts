@@ -3,6 +3,7 @@ import { withTenant } from "@nova/db";
 import { getPublicQuote, setQuoteStatus } from "./quotesService.js";
 import { ValidationError } from "../records/recordsService.js";
 import { renderQuotePageHtml, renderQuoteResponseHtml } from "./quotePageRenderer.js";
+import { generateQuotePdf } from "./quotePdf.js";
 
 /**
  * Shareable, unauthenticated quote view - same /public/ prefix, tenant-by-
@@ -26,6 +27,18 @@ export async function publicQuoteRoutes(app: FastifyInstance) {
 
     reply.type("text/html");
     return renderQuotePageHtml({ tenantSlug, quoteId, quote: result.quote, lineItems: result.lineItems });
+  });
+
+  // Quote PDF export (added 2026-12-17, see docs/ARCHITECTURE.md -> "Quote
+  // PDF export") - same no-ownership-check trust model as the quote view
+  // itself above (the quote id is the secret).
+  app.get("/public/quotes/:tenantSlug/:quoteId/pdf", async (req, reply) => {
+    const { tenantSlug, quoteId } = req.params as { tenantSlug: string; quoteId: string };
+    const result = await getPublicQuote(tenantSlug, quoteId);
+    if (!result) return reply.code(404).send("Not found");
+
+    const pdf = await generateQuotePdf({ quote: result.quote, lineItems: result.lineItems });
+    return reply.header("content-type", "application/pdf").header("content-disposition", `attachment; filename="quote.pdf"`).send(pdf);
   });
 
   app.post(

@@ -5457,6 +5457,43 @@ expired check across the same scenarios (not yet expired, past-date
 while still `sent`, already `expired`, `draft` with a past date, and an
 already-`accepted` quote).
 
+## Quote PDF export (added 2026-12-17)
+
+Third feedback-grounded upgrade item for Phase 2 / Quotes-CPQ (see
+`docs/ROADMAP.md` -> "Phased upgrade roadmap"), closing another gap found
+in this part's own audit: real HubSpot auto-generates a downloadable PDF
+alongside the hosted web page; this app only ever had the web page.
+
+New `quotePdf.ts` (`generateQuotePdf`) renders a quote's name, status,
+expiration date, line-item table (with the same discount/tax columns the
+web page and internal quote editor already show), total, and - for an
+accepted quote - the signer's name/date and the signature image itself.
+Built with `pdfkit`, a pure-JS PDF generator with no headless-browser/
+Chromium dependency - deliberately the lighter choice over puppeteer/
+playwright for a one-page document like this, same "no new heavy
+dependency when a light one will do" instinct as the signature pad's
+dependency-free canvas script. Renders to an in-memory `Buffer`, not a
+streamed response - simpler route handlers, fine at this document's size.
+A corrupt/unexpected signature image is caught and skipped rather than
+failing the whole PDF - the signer's name/date line still renders either
+way.
+
+Two routes, same auth split every other quote route already has: an
+authenticated `GET /quotes/:quoteId/pdf` (used by `Quotes.tsx`'s new
+"Download PDF" button, via the same client-side blob -> `URL.
+createObjectURL` -> anchor-click trick `ObjectWorkspace.tsx`'s CSV export
+already uses - new `requestBlob` helper in `api.ts`, the Blob-flavored
+twin of the existing `requestText`), and an unauthenticated `GET
+/public/quotes/:tenantSlug/:quoteId/pdf` (same no-ownership-check trust
+model as the quote view itself - the quote id is the secret), linked from
+the public quote page next to the status/expiration line.
+
+New tests: `quotePdf.test.ts` (new file, no DB) - generates a well-formed
+PDF (checked via the `%PDF-` header, not full text extraction) for a
+quote with line items, with no line items at all, for an accepted quote
+with a real signature image, and confirms a corrupt signature image never
+throws.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

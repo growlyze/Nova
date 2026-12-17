@@ -2,6 +2,15 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-17 - Clone a quote
+
+Phase 2 ("Sales Hub" -> "Quotes/CPQ") first item, grounded in HubSpot's
+own community ideas forum's long-running "Clone Quotes" request. New
+`cloneQuote` copies a quote's name/price book/currency and line items
+(keeping each line item's exact quoted price, not re-resolved from the
+catalog) into a new `draft` quote with no carried-over approval or
+signature state. New "Clone" button in `Quotes.tsx`'s quote list.
+
 ## 2026-12-16 - Lightweight A/B testing for sequence steps
 
 Phase 2 ("Sales Hub" -> "Sequences & 1:1 Email") fifth and final queued

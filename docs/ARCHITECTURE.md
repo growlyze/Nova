@@ -5378,6 +5378,40 @@ and asserts both "A" and "B" appear across the resulting (failed, since
 SMTP isn't configured here) `EmailSendLog` rows with the subject matching
 whichever variant was recorded.
 
+## Clone a quote (added 2026-12-17)
+
+First feedback-grounded upgrade item for Phase 2 / Quotes-CPQ (see
+`docs/ROADMAP.md` -> "Phased upgrade roadmap") - HubSpot's own community
+ideas forum has a long-running, still-open request for this ("Clone
+Quotes"). `quotesService.ts`'s `cloneQuote` copies a quote's reusable
+setup (name with a " (copy)" suffix, `price_book_id`, `currency`) and its
+line items into a brand-new `quote` record, but deliberately starts the
+clone fresh rather than a literal duplicate: `status` resets to `draft`,
+and `approver_id`/`approval_note`/`signed_by_name`/`signed_at`/
+`signature_image` are all simply absent on the new record (nothing
+carries them over) - a clone is a new deal's worth of paperwork, not a
+copy of someone else's acceptance or an in-flight approval.
+
+Each line item is copied by calling the existing `addLineItem` with no
+`productId` - the same "manual, non-catalog line item" path that keeps
+`unitPrice` exactly as typed (see `addLineItem`'s own doc comment) -
+rather than re-resolving the price from the catalog/price book. This is
+deliberate: a clone should start from exactly what was quoted before,
+even if the catalog price has since moved on; the user can always re-pick
+from the catalog if they want the current price. The original quote is
+untouched by cloning - these are new rows, not a reparent of the old
+line items.
+
+Route: `POST /quotes/:quoteId/clone`. Web UI: `Quotes.tsx`'s quote list
+table gained a "Clone" button next to "Manage" that calls it and jumps
+straight into the new quote.
+
+New tests in `quotesService.integration.test.ts`: cloning copies name/
+currency/line-items while resetting status and dropping approval/
+signature state (verified against a quote that was actually taken through
+the full approval flow first, and that the original is left untouched),
+and a clone's line item keeps its original unit price unchanged.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

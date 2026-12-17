@@ -353,6 +353,56 @@ export async function approveQuote(
   });
 }
 
+/**
+ * Clone a quote (added 2026-12-17, see docs/ARCHITECTURE.md -> "Clone a
+ * quote") - HubSpot's community ideas forum has a long-running request for
+ * this ("Clone Quotes"); real HubSpot still requires picking a new
+ * contact/company by hand even then. The clone starts fresh: `draft`
+ * status, no approver/approval note, no signature/acceptance state - only
+ * the reusable setup (name, price book, currency) and line items carry
+ * over. Each line item is re-added via addLineItem with no `productId`, the
+ * same "manual, non-catalog line item" path that keeps unitPrice exactly as
+ * typed - a clone preserves the quoted price as-is even if the catalog
+ * price has since changed, rather than silently re-pricing it.
+ */
+export async function cloneQuote(db: TenantDb, params: { tenantId: string; quoteId: string; actorId: string }) {
+  const quoteType = await getObjectTypeByName(db, params.tenantId, "quote");
+  const { quote, lineItems } = await getQuoteWithLineItems(db, params.tenantId, params.quoteId);
+  const props = quote.properties as Record<string, unknown>;
+
+  const clonedProperties: Record<string, unknown> = {
+    name: `${String(props.name ?? quote.primaryLabel ?? "Quote")} (copy)`,
+    status: "draft",
+  };
+  if (props.price_book_id) clonedProperties.price_book_id = props.price_book_id;
+  if (props.currency) clonedProperties.currency = props.currency;
+
+  const clone = await createRecord(db, {
+    tenantId: params.tenantId,
+    objectTypeId: quoteType.id,
+    properties: clonedProperties,
+    actorType: "USER",
+    actorId: params.actorId,
+  });
+
+  for (const item of lineItems) {
+    const p = item.properties as Record<string, unknown>;
+    await addLineItem(db, {
+      tenantId: params.tenantId,
+      quoteId: clone.id,
+      productName: String(p.product_name ?? ""),
+      quantity: Number(p.quantity ?? 0),
+      unitPrice: Number(p.unit_price ?? 0),
+      discountType: p.discount_type as "percent" | "amount" | undefined,
+      discountValue: p.discount_value !== undefined && p.discount_value !== null ? Number(p.discount_value) : undefined,
+      taxRate: p.tax_rate !== undefined && p.tax_rate !== null ? Number(p.tax_rate) : undefined,
+      actorId: params.actorId,
+    });
+  }
+
+  return getQuoteWithLineItems(db, params.tenantId, clone.id);
+}
+
 export async function rejectQuote(
   db: TenantDb,
   params: { tenantId: string; quoteId: string; note?: string; actorUserId: string; actorType: ActorType; actorId: string },

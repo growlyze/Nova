@@ -443,6 +443,23 @@ export function Quotes() {
     }
   }
 
+  /**
+   * Clone a quote (added 2026-12-17, see docs/ARCHITECTURE.md -> "Clone a
+   * quote") - a long-running HubSpot community ideas request. Jumps
+   * straight into the clone (draft status, same line items) so the user
+   * can start editing it right away.
+   */
+  async function clone(quoteId: string) {
+    try {
+      const cloned = await api.cloneQuote(quoteId);
+      await refresh();
+      setSelectedId(cloned.quote.id);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clone quote");
+    }
+  }
+
   return (
     <section>
       <h2>Quotes</h2>
@@ -474,6 +491,9 @@ export function Quotes() {
               <td>
                 <button type="button" onClick={() => setSelectedId(selectedId === q.id ? null : q.id)}>
                   {selectedId === q.id ? "Hide" : "Manage"}
+                </button>{" "}
+                <button type="button" onClick={() => clone(q.id)}>
+                  Clone
                 </button>
               </td>
             </tr>

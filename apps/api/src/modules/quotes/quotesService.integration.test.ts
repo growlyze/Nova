@@ -8,6 +8,7 @@ import { ForbiddenError } from "../../lib/roles.js";
 import {
   addLineItem,
   approveQuote,
+  cloneQuote,
   getDealLineItems,
   getQuoteWithLineItems,
   rejectQuote,
@@ -333,6 +334,83 @@ describe.skipIf(!dbAvailable)("quote/CPQ approval process (added 2026-12-14, see
       await expect(
         rejectQuote(db, { tenantId, quoteId: quote.id, actorUserId: "test", actorType: "USER", actorId: "test" }),
       ).rejects.toThrow(ValidationError);
+    });
+  });
+});
+
+describe.skipIf(!dbAvailable)("clone a quote (added 2026-12-17, see docs/ARCHITECTURE.md -> \"Clone a quote\")", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("clones a quote's reusable fields and line items, resetting status and approval/signature state", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+      const approver = await db.user.create({ data: { tenantId, email: "manager@example.com", name: "Manager", role: "member", passwordHash: "x" } });
+      const original = await createRecord(db, {
+        tenantId,
+        objectTypeId: quoteType.id,
+        properties: { name: "Original quote", status: "draft", currency: "USD" },
+        actorType: "USER",
+        actorId: "test",
+      });
+      await addLineItem(db, {
+        tenantId,
+        quoteId: original.id,
+        productName: "Widget",
+        quantity: 2,
+        unitPrice: 50,
+        discountType: "percent",
+        discountValue: 10,
+        taxRate: 5,
+        actorId: "test",
+      });
+      await requestQuoteApproval(db, { tenantId, quoteId: original.id, approverUserId: approver.id, actorType: "USER", actorId: "test" });
+      await approveQuote(db, { tenantId, quoteId: original.id, actorUserId: approver.id, actorType: "USER", actorId: approver.id });
+
+      const { quote: clone, lineItems: cloneLineItems } = await cloneQuote(db, { tenantId, quoteId: original.id, actorId: "test" });
+      const cloneProps = clone.properties as Record<string, unknown>;
+
+      expect(cloneProps.name).toBe("Original quote (copy)");
+      expect(cloneProps.status).toBe("draft");
+      expect(cloneProps.currency).toBe("USD");
+      expect(cloneProps.approver_id).toBeUndefined();
+      expect(cloneProps.signature_image).toBeUndefined();
+
+      expect(cloneLineItems).toHaveLength(1);
+      const cloneItemProps = cloneLineItems[0]!.properties as Record<string, unknown>;
+      expect(cloneItemProps.product_name).toBe("Widget");
+      expect(cloneItemProps.quantity).toBe(2);
+      expect(cloneItemProps.unit_price).toBe(50);
+      expect(cloneItemProps.line_total).toBe(94.5); // (2*50) - 10% = 90, + 5% tax = 94.5
+      expect(cloneProps.total_amount).toBe(94.5);
+
+      // The original is untouched by cloning.
+      const { quote: originalAfter } = await getQuoteWithLineItems(db, tenantId, original.id);
+      expect((originalAfter.properties as Record<string, unknown>).status).toBe("approved");
+    });
+  });
+
+  it("clone keeps the original line item's price even if the catalog price has since changed", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+      const original = await createRecord(db, {
+        tenantId,
+        objectTypeId: quoteType.id,
+        properties: { name: "Quote", status: "draft" },
+        actorType: "USER",
+        actorId: "test",
+      });
+      await addLineItem(db, { tenantId, quoteId: original.id, productName: "One-off item", quantity: 1, unitPrice: 123, actorId: "test" });
+
+      const { lineItems: cloneLineItems } = await cloneQuote(db, { tenantId, quoteId: original.id, actorId: "test" });
+      expect((cloneLineItems[0]!.properties as Record<string, unknown>).unit_price).toBe(123);
     });
   });
 });

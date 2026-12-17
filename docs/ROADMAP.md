@@ -1032,6 +1032,14 @@ part of that explicit list.
   param, and a `variantTest` per-variant rollup in
   `getSequenceAnalytics`. See `docs/ARCHITECTURE.md` -> "Lightweight
   sequence step A/B testing" and `docs/CHANGELOG.md` 2026-12-16.
+- **Clone a quote** (2026-12-17) - first item under Phase 2 / Quotes-CPQ,
+  from a feedback-grounded research pass: HubSpot's own community ideas
+  forum has a long-running, still-open request for this. New
+  `cloneQuote` copies a quote's name/price book/currency and line items
+  (keeping each line item's exact quoted price rather than re-resolving
+  it from the catalog) into a new `draft` quote with no carried-over
+  approval or signature state. See `docs/ARCHITECTURE.md` -> "Clone a
+  quote" and `docs/CHANGELOG.md` 2026-12-17.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1056,8 +1064,10 @@ otherwise fall.
 2. **Sales Hub** - Sequences & 1:1 Email (done - sequence performance
    dashboard, smart reply detection, meeting-link merge tag, conditional
    open/click branching, and lightweight step A/B testing all shipped,
-   2026-12-16), Quotes/CPQ, Meetings & Calling, Forecasting. *(in
-   progress)*
+   2026-12-16), Quotes/CPQ (in progress - clone a quote shipped,
+   2026-12-17; auto-expiration, PDF export, and customer-selectable
+   optional line items queued next), Meetings & Calling, Forecasting.
+   *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,

@@ -2,7 +2,15 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { addLineItem, approveQuote, getQuoteWithLineItems, rejectQuote, removeLineItem, requestQuoteApproval } from "./quotesService.js";
+import {
+  addLineItem,
+  approveQuote,
+  cloneQuote,
+  getQuoteWithLineItems,
+  rejectQuote,
+  removeLineItem,
+  requestQuoteApproval,
+} from "./quotesService.js";
 
 const RequestApprovalBody = z.object({
   approverUserId: z.string().min(1),
@@ -52,6 +60,15 @@ export async function quotesRoutes(app: FastifyInstance) {
         actorId: session.userId,
       }),
     );
+    return reply.code(201).send(created);
+  });
+
+  // Clone a quote (added 2026-12-17, see docs/ARCHITECTURE.md -> "Clone a
+  // quote").
+  app.post("/quotes/:quoteId/clone", async (req, reply) => {
+    const session = requireSession(req);
+    const { quoteId } = req.params as { quoteId: string };
+    const created = await withTenant(session.tenantId, (db) => cloneQuote(db, { tenantId: session.tenantId, quoteId, actorId: session.userId }));
     return reply.code(201).send(created);
   });
 

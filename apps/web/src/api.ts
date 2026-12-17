@@ -1529,6 +1529,7 @@ export const api = {
   approveQuote: (quoteId: string) => request<CrmRecordDto>(`/quotes/${quoteId}/approve`, { method: "POST" }),
   rejectQuote: (quoteId: string, note?: string) =>
     request<CrmRecordDto>(`/quotes/${quoteId}/reject`, { method: "POST", body: JSON.stringify({ note }) }),
+  cloneQuote: (quoteId: string) => request<QuoteWithLineItemsDto>(`/quotes/${quoteId}/clone`, { method: "POST" }),
   getMarketingEvent: (eventId: string) => request<EventWithRegistrationsDto>(`/marketing-events/${eventId}`),
   registerEventContact: (eventId: string, contactId: string) =>
     request<CrmRecordDto>(`/marketing-events/${eventId}/registrations`, { method: "POST", body: JSON.stringify({ contactId }) }),

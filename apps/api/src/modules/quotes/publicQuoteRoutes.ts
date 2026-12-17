@@ -49,12 +49,28 @@ export async function publicQuoteRoutes(app: FastifyInstance) {
       const result = await getPublicQuote(tenantSlug, quoteId);
       if (!result) return reply.code(404).send("Not found");
 
-      const body = (req.body ?? {}) as { action?: string; signedByName?: string; signatureDataUrl?: string };
+      const body = (req.body ?? {}) as Record<string, string | undefined> & {
+        action?: string;
+        signedByName?: string;
+        signatureDataUrl?: string;
+      };
       const status = body.action === "accept" ? "accepted" : body.action === "decline" ? "declined" : null;
       reply.type("text/html");
       if (!status) {
         return reply.code(400).send(renderQuoteResponseHtml({ title: "Quote", message: "Invalid response." }));
       }
+
+      // Customer-selectable optional line items (added 2026-12-17, see
+      // docs/ARCHITECTURE.md -> "Customer-selectable optional line
+      // items") - the page renders one `keepItem_<id>` checkbox per
+      // optional line item (quotePageRenderer.ts); a present, truthy key
+      // means the visitor left it checked. Only meaningful on accept.
+      const keptOptionalLineItemIds =
+        status === "accepted"
+          ? result.lineItems
+              .filter((li) => (li.properties as Record<string, unknown>).is_optional === true && body[`keepItem_${li.id}`])
+              .map((li) => li.id)
+          : undefined;
 
       try {
         await withTenant(result.tenantId, (db) =>
@@ -64,6 +80,7 @@ export async function publicQuoteRoutes(app: FastifyInstance) {
             status,
             signedByName: body.signedByName,
             signatureDataUrl: body.signatureDataUrl,
+            keptOptionalLineItemIds,
             actorType: "SYSTEM",
             actorId: `quote_response:${quoteId}`,
           }),

@@ -49,3 +49,40 @@ describe("renderQuotePageHtml - auto-expiring quotes (added 2026-12-17, see docs
     expect(html).not.toContain("can no longer be accepted");
   });
 });
+
+describe("renderQuotePageHtml - customer-selectable optional line items (added 2026-12-17, see docs/ARCHITECTURE.md -> \"Customer-selectable optional line items\")", () => {
+  it("shows a checkbox for an optional item, associated with the accept form, on a sent quote", () => {
+    const html = renderQuotePageHtml({
+      ...BASE,
+      quote: { primaryLabel: "Q", properties: { status: "sent" } },
+      lineItems: [
+        { id: "li-optional", properties: { product_name: "Add-on", is_optional: true, line_total: 20 } },
+        { id: "li-required", properties: { product_name: "Core", line_total: 100 } },
+      ],
+    });
+    expect(html).toContain('name="keepItem_li-optional"');
+    expect(html).toContain('form="accept-form"');
+    expect(html).not.toContain('name="keepItem_li-required"');
+    expect(html).toContain("<th>Include</th>");
+  });
+
+  it("omits the selection column entirely when no line item is optional", () => {
+    const html = renderQuotePageHtml({
+      ...BASE,
+      quote: { primaryLabel: "Q", properties: { status: "sent" } },
+      lineItems: [{ id: "li-required", properties: { product_name: "Core", line_total: 100 } }],
+    });
+    expect(html).not.toContain("<th>Include</th>");
+    expect(html).not.toContain("keepItem_");
+  });
+
+  it("never shows selectable checkboxes once a quote is no longer open to a response (accepted)", () => {
+    const html = renderQuotePageHtml({
+      ...BASE,
+      quote: { primaryLabel: "Q", properties: { status: "accepted", signed_by_name: "Jane Doe" } },
+      lineItems: [{ id: "li-optional", properties: { product_name: "Add-on", is_optional: true, line_total: 20 } }],
+    });
+    expect(html).not.toContain("<th>Include</th>");
+    expect(html).not.toContain("keepItem_");
+  });
+});

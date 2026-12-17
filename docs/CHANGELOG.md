@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-17 - Customer-selectable optional line items
+
+Phase 2 ("Sales Hub" -> "Quotes/CPQ") fourth and final queued item, from
+HubSpot's own community ideas forum: a real, still-open request for
+buyer-facing optional add-on items. New `quote_line_item.is_optional`,
+an "Include" checkbox column on the public quote page (`sent` quotes
+with at least one optional item), a dependency-free live-total script,
+and server-side enforcement in `setQuoteStatus` - an unchecked optional
+item is actually removed (and the total recalculated) on accept; a
+required item is never touched. This completes Phase 2's Quotes/CPQ
+part.
+
 ## 2026-12-17 - Quote PDF export
 
 Phase 2 ("Sales Hub" -> "Quotes/CPQ") third item, closing another parity

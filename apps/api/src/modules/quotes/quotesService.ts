@@ -128,6 +128,12 @@ export async function addLineItem(
     discountValue?: number;
     /** A percent, applied after the discount above. */
     taxRate?: number;
+    /** Customer-selectable optional line items (added 2026-12-17, see
+     * docs/ARCHITECTURE.md -> "Customer-selectable optional line items") -
+     * when true, the public quote page lets the visitor uncheck this item
+     * before accepting; unset/false (the default) behaves exactly as
+     * before this feature - a required item the customer can't remove. */
+    isOptional?: boolean;
     actorId: string;
   },
 ) {
@@ -167,6 +173,7 @@ export async function addLineItem(
     properties.discount_value = params.discountValue;
   }
   if (params.taxRate) properties.tax_rate = params.taxRate;
+  if (params.isOptional) properties.is_optional = true;
   properties.line_total = computeLineTotal({
     quantity: params.quantity,
     unitPrice,
@@ -247,6 +254,16 @@ export async function setQuoteStatus(
     status: "draft" | "sent" | "accepted" | "declined";
     signedByName?: string;
     signatureDataUrl?: string;
+    /** Customer-selectable optional line items (added 2026-12-17, see
+     * docs/ARCHITECTURE.md -> "Customer-selectable optional line items") -
+     * ids of this quote's OPTIONAL line items the visitor chose to keep.
+     * Any optional item not in this list is removed as part of accepting
+     * (and the total recalculated); a required, non-optional item is
+     * never touched regardless of what's passed here. Ignored unless
+     * `status === "accepted"`. Undefined (the internal app's generic
+     * status-update path never passes this) means "don't touch any line
+     * item" - unchanged behavior from before this feature existed. */
+    keptOptionalLineItemIds?: string[];
     actorType: ActorType;
     actorId: string;
   },
@@ -288,13 +305,30 @@ export async function setQuoteStatus(
     properties.signed_at = new Date().toISOString(); // server time, not client-supplied
   }
 
-  return updateRecord(db, {
+  const updated = await updateRecord(db, {
     tenantId: params.tenantId,
     recordId: params.quoteId,
     properties,
     actorType: params.actorType,
     actorId: params.actorId,
   });
+
+  if (params.status === "accepted" && params.keptOptionalLineItemIds) {
+    const lineItems = await getLineItems(db, params.tenantId, params.quoteId);
+    const keptSet = new Set(params.keptOptionalLineItemIds);
+    const toRemove = lineItems.filter(
+      (item) => (item.properties as Record<string, unknown>).is_optional === true && !keptSet.has(item.id),
+    );
+    for (const item of toRemove) {
+      await removeLineItem(db, { tenantId: params.tenantId, quoteId: params.quoteId, lineItemId: item.id, actorId: params.actorId });
+    }
+    // The line item removals above already recalculated total_amount, but
+    // `updated` above is now stale (it reflects the pre-removal total) -
+    // re-fetch so the caller sees the real final state.
+    if (toRemove.length > 0) return getQuoteRecord(db, params.tenantId, params.quoteId);
+  }
+
+  return updated;
 }
 
 async function getQuoteRecord(db: TenantDb, tenantId: string, quoteId: string) {
@@ -410,6 +444,7 @@ export async function cloneQuote(db: TenantDb, params: { tenantId: string; quote
       discountType: p.discount_type as "percent" | "amount" | undefined,
       discountValue: p.discount_value !== undefined && p.discount_value !== null ? Number(p.discount_value) : undefined,
       taxRate: p.tax_rate !== undefined && p.tax_rate !== null ? Number(p.tax_rate) : undefined,
+      isOptional: p.is_optional === true,
       actorId: params.actorId,
     });
   }

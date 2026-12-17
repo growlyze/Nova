@@ -1546,6 +1546,7 @@ export const api = {
       discountType?: "percent" | "amount";
       discountValue?: number;
       taxRate?: number;
+      isOptional?: boolean;
     },
   ) => request<CrmRecordDto>(`/quotes/${quoteId}/line-items`, { method: "POST", body: JSON.stringify(data) }),
   removeQuoteLineItem: (quoteId: string, lineItemId: string) =>

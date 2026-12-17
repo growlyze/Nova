@@ -34,6 +34,9 @@ const AddLineItemBody = z.object({
   discountType: z.enum(["percent", "amount"]).optional(),
   discountValue: z.number().nonnegative().optional(),
   taxRate: z.number().nonnegative().optional(),
+  // Customer-selectable optional line items (added 2026-12-17) - see
+  // "Customer-selectable optional line items" in docs/ARCHITECTURE.md.
+  isOptional: z.boolean().optional(),
 });
 
 export async function quotesRoutes(app: FastifyInstance) {
@@ -68,6 +71,7 @@ export async function quotesRoutes(app: FastifyInstance) {
         discountType: body.discountType,
         discountValue: body.discountValue,
         taxRate: body.taxRate,
+        isOptional: body.isOptional,
         actorId: session.userId,
       }),
     );

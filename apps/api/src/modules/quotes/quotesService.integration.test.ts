@@ -511,6 +511,122 @@ describe.skipIf(!dbAvailable)("auto-expiring quotes (added 2026-12-17, see docs/
   });
 });
 
+describe.skipIf(!dbAvailable)("customer-selectable optional line items (added 2026-12-17, see docs/ARCHITECTURE.md -> \"Customer-selectable optional line items\")", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  async function makeSentQuote(tenantId: string) {
+    return withTenant(tenantId, async (db) => {
+      const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+      return createRecord(db, { tenantId, objectTypeId: quoteType.id, properties: { name: "Test quote", status: "sent" }, actorType: "USER", actorId: "test" });
+    });
+  }
+
+  it("marks a line item optional only when asked, leaving it unset by default", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeSentQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      const optional = await addLineItem(db, { tenantId, quoteId: quote.id, productName: "Add-on", quantity: 1, unitPrice: 20, isOptional: true, actorId: "test" });
+      const required = await addLineItem(db, { tenantId, quoteId: quote.id, productName: "Core", quantity: 1, unitPrice: 100, actorId: "test" });
+      expect((optional.properties as Record<string, unknown>).is_optional).toBe(true);
+      expect((required.properties as Record<string, unknown>).is_optional).toBeUndefined();
+    });
+  });
+
+  it("accepting a quote removes a deselected optional item and recalculates the total", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeSentQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      await addLineItem(db, { tenantId, quoteId: quote.id, productName: "Core", quantity: 1, unitPrice: 100, actorId: "test" });
+      const optional = await addLineItem(db, { tenantId, quoteId: quote.id, productName: "Add-on", quantity: 1, unitPrice: 20, isOptional: true, actorId: "test" });
+
+      // Visitor unchecks the optional add-on - keptOptionalLineItemIds
+      // doesn't include it.
+      const accepted = await setQuoteStatus(db, {
+        tenantId,
+        quoteId: quote.id,
+        status: "accepted",
+        signedByName: "Jane Doe",
+        signatureDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        keptOptionalLineItemIds: [],
+        actorType: "USER",
+        actorId: "test",
+      });
+
+      expect((accepted.properties as Record<string, unknown>).total_amount).toBe(100);
+      const { lineItems } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect(lineItems).toHaveLength(1);
+      expect((lineItems[0]!.properties as Record<string, unknown>).product_name).toBe("Core");
+    });
+  });
+
+  it("accepting a quote keeps a selected optional item and never touches a required one", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeSentQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      await addLineItem(db, { tenantId, quoteId: quote.id, productName: "Core", quantity: 1, unitPrice: 100, actorId: "test" });
+      const optional = await addLineItem(db, { tenantId, quoteId: quote.id, productName: "Add-on", quantity: 1, unitPrice: 20, isOptional: true, actorId: "test" });
+
+      const accepted = await setQuoteStatus(db, {
+        tenantId,
+        quoteId: quote.id,
+        status: "accepted",
+        signedByName: "Jane Doe",
+        signatureDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        keptOptionalLineItemIds: [optional.id],
+        actorType: "USER",
+        actorId: "test",
+      });
+
+      expect((accepted.properties as Record<string, unknown>).total_amount).toBe(120);
+      const { lineItems } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect(lineItems).toHaveLength(2);
+    });
+  });
+
+  it("leaves every line item untouched when keptOptionalLineItemIds is undefined - the internal app's generic status-update path", async () => {
+    tenantId = await createTestTenant();
+    const quote = await makeSentQuote(tenantId);
+
+    await withTenant(tenantId, async (db) => {
+      await addLineItem(db, { tenantId, quoteId: quote.id, productName: "Core", quantity: 1, unitPrice: 100, actorId: "test" });
+      await addLineItem(db, { tenantId, quoteId: quote.id, productName: "Add-on", quantity: 1, unitPrice: 20, isOptional: true, actorId: "test" });
+
+      await setQuoteStatus(db, {
+        tenantId,
+        quoteId: quote.id,
+        status: "accepted",
+        signedByName: "Jane Doe",
+        signatureDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        actorType: "USER",
+        actorId: "test",
+      });
+
+      const { lineItems } = await getQuoteWithLineItems(db, tenantId, quote.id);
+      expect(lineItems).toHaveLength(2);
+    });
+  });
+
+  it("clone carries over is_optional on a line item", async () => {
+    tenantId = await createTestTenant();
+
+    await withTenant(tenantId, async (db) => {
+      const quoteType = await getObjectTypeByName(db, tenantId, "quote");
+      const original = await createRecord(db, { tenantId, objectTypeId: quoteType.id, properties: { name: "Quote", status: "draft" }, actorType: "USER", actorId: "test" });
+      await addLineItem(db, { tenantId, quoteId: original.id, productName: "Add-on", quantity: 1, unitPrice: 20, isOptional: true, actorId: "test" });
+
+      const { lineItems: cloneLineItems } = await cloneQuote(db, { tenantId, quoteId: original.id, actorId: "test" });
+      expect((cloneLineItems[0]!.properties as Record<string, unknown>).is_optional).toBe(true);
+    });
+  });
+});
+
 describe.skipIf(!dbAvailable)("line items directly on Deals (added 2026-12-14, see docs/ARCHITECTURE.md -> \"Line items directly on Deals\")", () => {
   let tenantId: string;
 

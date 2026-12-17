@@ -614,6 +614,14 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       { name: "discount_value", label: "Discount value", fieldType: "NUMBER", group: "Line item" },
       { name: "tax_rate", label: "Tax rate (%)", fieldType: "NUMBER", group: "Line item" },
       { name: "line_total", label: "Line total", fieldType: "NUMBER", group: "Line item", isPinned: true },
+      // Customer-selectable optional line items (added 2026-12-17, see
+      // docs/ARCHITECTURE.md -> "Customer-selectable optional line
+      // items") - a real, still-open HubSpot community ideas request
+      // ("Quote options for customers to select and agree to"). false
+      // (the default) is unchanged behavior - a required item the
+      // customer can't remove, same as every line item before this
+      // feature existed.
+      { name: "is_optional", label: "Optional (customer can remove)", fieldType: "BOOLEAN", group: "Line item" },
     ],
   },
   {

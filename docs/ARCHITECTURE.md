@@ -5494,6 +5494,56 @@ quote with line items, with no line items at all, for an accepted quote
 with a real signature image, and confirms a corrupt signature image never
 throws.
 
+## Customer-selectable optional line items (added 2026-12-17)
+
+Fourth and final feedback-grounded upgrade item for Phase 2 / Quotes-CPQ
+(see `docs/ROADMAP.md` -> "Phased upgrade roadmap"), from the same
+feedback-grounded research pass as the other three Quotes items: HubSpot's
+community ideas forum has a real, still-open request for this ("Quote
+options for customers to select and agree to") - a buyer-facing add-on/
+upsell item they can check or uncheck before accepting, which HubSpot
+itself doesn't fully support today.
+
+`quote_line_item` gained `is_optional` (BOOLEAN, default unset/false -
+unchanged behavior, a required item the customer can't remove). Settable
+at creation time via `addLineItem`'s new `isOptional` param (a new
+checkbox in `Quotes.tsx`'s add-line-item form) and carried over by
+`cloneQuote`.
+
+Public quote page (`quotePageRenderer.ts`): while a quote is still `sent`
+and has at least one optional item, the line-item table gains an
+"Include" column - a checkbox per optional row (none for a required row,
+which can't be unchecked), each using the HTML `form="accept-form"`
+attribute to associate with the accept form despite living in the table
+above it, rather than restructuring the page to nest the table inside the
+form. A dependency-free inline script (`liveTotalScript`, same "no new
+npm dependency" instinct as the signature pad) recomputes the displayed
+total as checkboxes toggle - purely cosmetic; the server never trusts it.
+
+Enforcement (`quotesService.ts`'s `setQuoteStatus`, new
+`keptOptionalLineItemIds` param): when accepting, any optional line item
+NOT in that list is removed from the quote (recalculating the total) -
+reusing the existing `removeLineItem`; a required item is never touched
+regardless of what's passed. Undefined (the internal app's generic
+status-update path, and every decline) means "don't touch any line item"
+- unchanged behavior. `publicQuoteRoutes.ts`'s respond handler builds the
+list from the posted `keepItem_<lineItemId>` checkbox fields, checked
+against each line item's own `is_optional` flag (never from a line item
+the request didn't actually have, since it's built by filtering the
+quote's own already-fetched line items, not by trusting arbitrary posted
+ids).
+
+New tests: `quotesService.integration.test.ts` - `addLineItem`'s
+`isOptional` only sets the flag when asked, accepting removes a
+deselected optional item and recalculates the total, accepting keeps a
+selected optional item and never touches a required one, an undefined
+`keptOptionalLineItemIds` leaves every item untouched, and `cloneQuote`
+carries `is_optional` over. `quotePageRenderer.test.ts` - the checkbox
+markup and `form="accept-form"` association appear only for an optional
+item on a still-open quote, the whole "Include" column is omitted when
+no item is optional, and it never appears once a quote is no longer open
+to a response.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

@@ -5,6 +5,7 @@ interface QuoteLike {
   properties: unknown;
 }
 interface LineItemLike {
+  id: string;
   properties: unknown;
 }
 
@@ -106,6 +107,40 @@ function signaturePadScript(): string {
 }
 
 /**
+ * Customer-selectable optional line items (added 2026-12-17, see
+ * docs/ARCHITECTURE.md -> "Customer-selectable optional line items") -
+ * purely cosmetic, client-side total recalculation as a visitor toggles an
+ * optional item's checkbox, same "no new npm dependency" dependency-free
+ * inline script choice as the signature pad above. The server never
+ * trusts this number - it recomputes the real kept-item total itself from
+ * the posted checkbox state when the accept form is actually submitted
+ * (quotesService.ts's setQuoteStatus).
+ */
+function liveTotalScript(): string {
+  return `<script>(function(){
+  var totalCell = document.getElementById('quote-total');
+  var requiredRows = document.querySelectorAll('[data-required-total]');
+  var checkboxes = document.querySelectorAll('.keep-item');
+  if (!totalCell) return;
+
+  function recompute() {
+    var total = 0;
+    for (var i = 0; i < requiredRows.length; i++) {
+      total += parseFloat(requiredRows[i].getAttribute('data-required-total')) || 0;
+    }
+    for (var j = 0; j < checkboxes.length; j++) {
+      if (checkboxes[j].checked) total += parseFloat(checkboxes[j].getAttribute('data-line-total')) || 0;
+    }
+    totalCell.textContent = total;
+  }
+
+  for (var k = 0; k < checkboxes.length; k++) {
+    checkboxes[k].addEventListener('change', recompute);
+  }
+})();</script>`;
+}
+
+/**
  * Auto-expiring quotes (added 2026-12-17, see docs/ARCHITECTURE.md ->
  * "Auto-expiring quotes") - the background processor only ticks daily, so
  * the public page computes "is this actually expired right now" itself
@@ -130,6 +165,18 @@ export function renderQuotePageHtml(params: { tenantSlug: string; quoteId: strin
   const rawStatus = String(props.status ?? "draft");
   const expired = isEffectivelyExpired(rawStatus, props);
   const status = expired ? "expired" : rawStatus;
+
+  // Customer-selectable optional line items (added 2026-12-17, see
+  // docs/ARCHITECTURE.md -> "Customer-selectable optional line items") -
+  // only shown while the quote is still open to a response, and only when
+  // there's actually an optional item to choose about. Each checkbox uses
+  // the HTML `form` attribute to associate with #accept-form despite living
+  // in the table above it, rather than restructuring the page to nest the
+  // table inside the form - a declining visitor never needs to see this at
+  // all, so the table staying outside any one form is the simpler shape.
+  const hasOptionalItems = params.lineItems.some((li) => propsOf(li.properties).is_optional === true);
+  const showSelection = status === "sent" && hasOptionalItems;
+
   const rows = params.lineItems
     .map((li) => {
       const p = propsOf(li.properties);
@@ -137,7 +184,19 @@ export function renderQuotePageHtml(params: { tenantSlug: string; quoteId: strin
       const discountCell = discountValue > 0 ? escapeHtml(p.discount_type === "amount" ? discountValue : `${discountValue}%`) : "-";
       const taxRate = Number(p.tax_rate ?? 0);
       const taxCell = taxRate > 0 ? `${escapeHtml(taxRate)}%` : "-";
-      return `<tr><td>${escapeHtml(p.product_name)}</td><td>${escapeHtml(p.quantity)}</td><td>${escapeHtml(p.unit_price)}</td><td>${discountCell}</td><td>${taxCell}</td><td>${escapeHtml(p.line_total)}</td></tr>`;
+      const isOptional = p.is_optional === true;
+      const lineTotal = Number(p.line_total ?? 0);
+      const selectionCell = showSelection
+        ? isOptional
+          ? `<td><input type="checkbox" class="keep-item" name="keepItem_${escapeHtml(li.id)}" value="1" checked form="accept-form" data-line-total="${lineTotal}" /></td>`
+          : `<td>-</td>`
+        : "";
+      // data-optional-total lets the live-total script (below) find this
+      // row's own contribution without re-reading the checkbox markup -
+      // only set on an optional row, so a required row's total is always
+      // added in regardless of any checkbox state.
+      const rowAttrs = showSelection && !isOptional ? ` data-required-total="${lineTotal}"` : "";
+      return `<tr${rowAttrs}>${selectionCell}<td>${escapeHtml(p.product_name)}</td><td>${escapeHtml(p.quantity)}</td><td>${escapeHtml(p.unit_price)}</td><td>${discountCell}</td><td>${taxCell}</td><td>${escapeHtml(p.line_total)}</td></tr>`;
     })
     .join("");
 
@@ -167,16 +226,20 @@ ${props.signature_image ? `<img src="${escapeHtml(props.signature_image)}" alt="
     actions = `<p>This quote expired${props.expiration_date ? ` on ${escapeHtml(props.expiration_date)}` : ""} and can no longer be accepted or declined.</p>`;
   }
 
+  const selectionHeader = showSelection ? "<th>Include</th>" : "";
+  const totalColspan = showSelection ? 6 : 5;
+
   return basePage(
     params.quote.primaryLabel ?? "Quote",
     `<h1>${escapeHtml(params.quote.primaryLabel ?? "Quote")}</h1>
 <p><span class="status-badge">${escapeHtml(status)}</span>${props.expiration_date ? ` &middot; Expires ${escapeHtml(props.expiration_date)}` : ""} &middot; <a href="${base}/pdf">Download PDF</a></p>
 <table>
-<thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Tax</th><th>Line total</th></tr></thead>
+<thead><tr>${selectionHeader}<th>Item</th><th>Qty</th><th>Unit price</th><th>Discount</th><th>Tax</th><th>Line total</th></tr></thead>
 <tbody>${rows}
-<tr class="total-row"><td colspan="5">Total</td><td>${escapeHtml(props.total_amount ?? 0)}</td></tr>
+<tr class="total-row"><td colspan="${totalColspan}">Total</td><td id="quote-total">${escapeHtml(props.total_amount ?? 0)}</td></tr>
 </tbody>
 </table>
+${showSelection ? liveTotalScript() : ""}
 ${actions}`,
   );
 }

@@ -127,6 +127,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
   const [discountType, setDiscountType] = useState<"percent" | "amount">("percent");
   const [discountValue, setDiscountValue] = useState(0);
   const [taxRate, setTaxRate] = useState(0);
+  const [isOptional, setIsOptional] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -223,6 +224,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
         discountType,
         discountValue: discountValue || undefined,
         taxRate: taxRate || undefined,
+        isOptional: isOptional || undefined,
       });
       setSelectedProductId("");
       setProductName("");
@@ -230,6 +232,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
       setUnitPrice(0);
       setDiscountValue(0);
       setTaxRate(0);
+      setIsOptional(false);
       setError(null);
       await load();
     } catch (err) {
@@ -341,6 +344,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
             <th>Discount</th>
             <th>Tax</th>
             <th>Line total</th>
+            <th>Optional</th>
             <th></th>
           </tr>
         </thead>
@@ -364,6 +368,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
                 </td>
                 <td>{taxRateForItem > 0 ? `${taxRateForItem}%` : "-"}</td>
                 <td>{formatMoney(Number(item.properties.line_total ?? 0), quoteCurrency)}</td>
+                <td>{item.properties.is_optional === true ? "Yes - customer can remove" : "-"}</td>
                 <td>
                   <button type="button" onClick={() => removeItem(item.id)}>
                     Remove
@@ -373,7 +378,7 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
             );
           })}
           <tr>
-            <td colSpan={5}>
+            <td colSpan={6}>
               <strong>Total</strong>
             </td>
             <td colSpan={2}>
@@ -430,6 +435,9 @@ function QuoteDetail({ quoteId, onChanged }: { quoteId: string; onChanged: () =>
           value={taxRate}
           onChange={(e) => setTaxRate(Number(e.target.value))}
         />
+        <label>
+          <input type="checkbox" checked={isOptional} onChange={(e) => setIsOptional(e.target.checked)} /> Optional (customer can remove)
+        </label>
         <button type="submit">Add line item</button>
       </form>
     </div>

@@ -1,13 +1,19 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { createRecord } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
+import { encryptSecret } from "../../lib/crypto.js";
 import {
+  fetchRecordingAudio,
   findDefaultForwardingNumber,
+  getCallOutcomeAnalytics,
+  getCallRecordingTarget,
   InvalidCallOutcomeError,
   recordInboundCall,
+  RecordingNotAvailableError,
+  renderBridgeTwiml,
   renderInboundTwiml,
   setCallOutcome,
 } from "./callingService.js";
@@ -144,6 +150,127 @@ describe.skipIf(!dbAvailable)("setCallOutcome", () => {
         InvalidCallOutcomeError,
       ),
     );
+  });
+});
+
+describe("renderBridgeTwiml", () => {
+  it("turns on dual-channel call recording so recordCallStatusWebhook's recordingUrl can ever have a value", () => {
+    const xml = renderBridgeTwiml("+15551112222", "+15559998888");
+    expect(xml).toContain('record="record-from-answer-dual"');
+    expect(xml).toContain('<Dial callerId="+15559998888" record="record-from-answer-dual">+15551112222</Dial>');
+  });
+});
+
+describe.skipIf(!dbAvailable)("call recording playback & outcome analytics", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("getCallRecordingTarget rejects a call with no stored recording", async () => {
+    tenantId = await createTestTenant();
+    const callId = await withTenant(tenantId, async (db) => {
+      const call = await recordInboundCall(db, { tenantId, fromNumber: "+15551230000", toNumber: "+15559998888", callSid: "CA_no_rec" });
+      return call.id;
+    });
+
+    await withTenant(tenantId, (db) =>
+      expect(getCallRecordingTarget(db, { tenantId, callId })).rejects.toThrow(RecordingNotAvailableError),
+    );
+  });
+
+  it("getCallRecordingTarget resolves the stored recording URL and decrypted Twilio credentials", async () => {
+    tenantId = await createTestTenant();
+    const { callId } = await withTenant(tenantId, async (db) => {
+      await db.twilioConnection.create({
+        data: { tenantId, accountSid: "AC_test", authTokenEnc: encryptSecret("secret-token"), fromNumber: "+15559998888", phoneNumberSid: "PN_test" },
+      });
+      const call = await db.callActivity.create({
+        data: {
+          tenantId,
+          direction: "OUTBOUND",
+          fromNumber: "+15559998888",
+          toNumber: "+15551230000",
+          status: "COMPLETED",
+          recordingUrl: "https://api.twilio.com/2010-04-01/Accounts/AC_test/Recordings/RE_test",
+          createdBy: "u1",
+        },
+      });
+      return { callId: call.id };
+    });
+
+    const target = await withTenant(tenantId, (db) => getCallRecordingTarget(db, { tenantId, callId }));
+    expect(target.recordingUrl).toBe("https://api.twilio.com/2010-04-01/Accounts/AC_test/Recordings/RE_test");
+    expect(target.accountSid).toBe("AC_test");
+    expect(target.authToken).toBe("secret-token");
+  });
+
+  it("fetchRecordingAudio appends .mp3 and sends Basic auth, returning the audio bytes", async () => {
+    tenantId = ""; // pure test, no tenant created - don't let a prior test's tenantId leak into afterEach's cleanup
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new TextEncoder().encode("fake-audio-bytes").buffer });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const audio = await fetchRecordingAudio({
+      recordingUrl: "https://api.twilio.com/2010-04-01/Accounts/AC_test/Recordings/RE_test",
+      accountSid: "AC_test",
+      authToken: "secret-token",
+    });
+
+    expect(audio.toString()).toBe("fake-audio-bytes");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.twilio.com/2010-04-01/Accounts/AC_test/Recordings/RE_test.mp3",
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: expect.stringContaining("Basic ") }) }),
+    );
+  });
+
+  it("fetchRecordingAudio throws RecordingNotAvailableError when Twilio refuses the download", async () => {
+    tenantId = ""; // pure test, no tenant created - don't let a prior test's tenantId leak into afterEach's cleanup
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+    await expect(
+      fetchRecordingAudio({ recordingUrl: "https://api.twilio.com/2010-04-01/Accounts/AC_test/Recordings/RE_missing", accountSid: "AC_test", authToken: "x" }),
+    ).rejects.toThrow(RecordingNotAvailableError);
+  });
+
+  it("getCallOutcomeAnalytics counts outcomes, total talk time, and recorded calls", async () => {
+    tenantId = await createTestTenant();
+    await withTenant(tenantId, async (db) => {
+      await db.callActivity.createMany({
+        data: [
+          {
+            tenantId,
+            direction: "OUTBOUND",
+            fromNumber: "+1",
+            toNumber: "+2",
+            status: "COMPLETED",
+            outcome: "connected",
+            durationSeconds: 120,
+            recordingUrl: "https://api.twilio.com/x/Recordings/1",
+            createdBy: "u1",
+          },
+          {
+            tenantId,
+            direction: "OUTBOUND",
+            fromNumber: "+1",
+            toNumber: "+3",
+            status: "NO_ANSWER",
+            outcome: "no_answer",
+            durationSeconds: null,
+            createdBy: "u1",
+          },
+          { tenantId, direction: "INBOUND", fromNumber: "+4", toNumber: "+1", status: "COMPLETED", durationSeconds: 30, createdBy: "system" },
+        ],
+      });
+    });
+
+    const analytics = await withTenant(tenantId, (db) => getCallOutcomeAnalytics(db, tenantId));
+    expect(analytics.totalCalls).toBe(3);
+    expect(analytics.outcomeCounts.connected).toBe(1);
+    expect(analytics.outcomeCounts.no_answer).toBe(1);
+    expect(analytics.outcomeCounts.not_set).toBe(1);
+    expect(analytics.totalTalkTimeSeconds).toBe(150);
+    expect(analytics.recordedCallCount).toBe(1);
   });
 });
 

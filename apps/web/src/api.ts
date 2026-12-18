@@ -391,6 +391,13 @@ export interface CallActivityDto {
   createdAt: string;
 }
 
+export interface CallAnalyticsDto {
+  totalCalls: number;
+  outcomeCounts: Record<CallOutcome | "not_set", number>;
+  totalTalkTimeSeconds: number;
+  recordedCallCount: number;
+}
+
 export type SmsStatus = "QUEUED" | "SENT" | "DELIVERED" | "FAILED" | "UNDELIVERED" | "RECEIVED";
 
 export interface SmsMessageDto {
@@ -1817,6 +1824,8 @@ export const api = {
     request<CallActivityDto[]>(`/calling/calls${recordId ? `?recordId=${recordId}` : ""}`),
   setCallOutcome: (callId: string, outcome: CallOutcome | null) =>
     request<CallActivityDto>(`/calling/calls/${callId}/outcome`, { method: "PATCH", body: JSON.stringify({ outcome }) }),
+  getCallRecording: (callId: string) => requestBlob(`/calling/calls/${callId}/recording`),
+  getCallAnalytics: () => request<CallAnalyticsDto>("/calling/analytics"),
   getMyCallingNumber: () => request<{ callForwardingNumber: string | null }>("/calling/my-number"),
   setMyCallingNumber: (callForwardingNumber: string | null) =>
     request<{ callForwardingNumber: string | null }>("/calling/my-number", {

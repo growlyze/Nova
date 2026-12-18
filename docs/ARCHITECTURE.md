@@ -5604,6 +5604,63 @@ forward), plus two `bookSlot` integration tests (rejects a booking that
 no longer meets minimum notice before even checking the calendar; pads
 the final `checkAvailability` call by the page's configured buffer).
 
+## Call recording playback & analytics (added 2026-12-18)
+
+Second item under Phase 2 / Meetings & Calling (see `docs/ROADMAP.md` ->
+"Phased upgrade roadmap"). G2 reviews of HubSpot's own calling tool
+specifically call out call recording/dial pad as valuable where present,
+while also noting call analytics often ends up living outside the CRM in
+a third-party tool. The parity-check pass for this part found the
+groundwork for recordings was already half-built - `CallActivity.
+recordingUrl`/`durationSeconds` were captured off Twilio's status
+webhook, and `recordCallStatusWebhook` already knew how to read
+`RecordingUrl` - but recording was never actually turned on, so that
+field could never have a value, and nothing displayed it or the
+`outcome` picklist in aggregate.
+
+**Turning recording on**: `renderBridgeTwiml` (the TwiML Twilio fetches
+once the rep's own phone answers, bridging to the record's number) now
+sets `record="record-from-answer-dual"` on the `<Dial>`. Twilio only adds
+`RecordingUrl`/`RecordingSid`/`RecordingDuration` to a call's status
+callback when recording was actually enabled for that call - this one
+attribute is what makes the already-built webhook plumbing ever receive
+a value.
+
+**Playback**: a Twilio recording's stored URL is a bare, unauthenticated
+Recording resource reference - fetching the actual audio needs a `.mp3`
+suffix and HTTP Basic auth with the tenant's own Twilio (sub)account
+credentials, which must never reach the browser directly. New
+`getCallRecordingTarget` (DB-only: looks up the call's `recordingUrl` and
+decrypts that tenant's stored Twilio credentials) and `fetchRecordingAudio`
+(the actual download) are deliberately two separate functions - the DB
+half runs inside `withTenant`, the external Twilio fetch runs outside it,
+same "never run an external fetch inside a `withTenant` transaction"
+rule documented in `fetchWithTimeout.ts`. New authenticated `GET
+/calling/calls/:callId/recording` streams the audio back as
+`audio/mpeg`. `Calling.tsx` fetches it on click via the same
+`requestBlob` + `createObjectURL` pattern the quote PDF download already
+uses, rendering a native `<audio controls>` element in place of the
+"Play recording" button.
+
+**Analytics**: new `getCallOutcomeAnalytics` - a breakdown by the
+business-level `outcome` picklist (`CALL_OUTCOMES`), total talk time, and
+a recorded-call count. Deliberately NOT folded into
+`reportsService.ts`'s existing cross-channel `getCommunicationsAnalytics`
+(which already aggregates connect/no-answer rate off `CallActivity.
+status`, a technical delivery status, not the outcome a rep sets by
+hand) - this is surfaced directly on the Calling page itself via a new
+`GET /calling/analytics`, on the theory that keeping it a click away
+from where calls are actually made and logged is exactly the gap G2
+reviewers were describing.
+
+New tests: `callingService.integration.test.ts` - `renderBridgeTwiml`
+now emits the `record` attribute; `getCallRecordingTarget` rejects a call
+with no stored recording and resolves the URL/decrypted credentials for
+one that has it; `fetchRecordingAudio` appends `.mp3`/sends Basic auth
+and surfaces a clean `RecordingNotAvailableError` when Twilio refuses;
+`getCallOutcomeAnalytics` counts outcomes, total talk time, and recorded
+calls across a small fixture set.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

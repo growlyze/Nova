@@ -2,6 +2,20 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Call recording playback & analytics
+
+Phase 2 ("Sales Hub" -> "Meetings & Calling") second item: G2 reviews of
+HubSpot's calling tool call out recording as valuable where present and
+note call analytics often lives outside the CRM. Recording was
+previously never actually turned on (`renderBridgeTwiml` now sets
+`record="record-from-answer-dual"` on the bridge `<Dial>`), so the
+existing `recordingUrl` webhook plumbing could never have a value. New
+authenticated `GET /calling/calls/:callId/recording` proxies the audio
+from Twilio (Basic-auth credentials never reach the browser) for an
+on-page `<audio>` player, and a new `GET /calling/analytics` surfaces an
+outcome-picklist breakdown, total talk time, and recorded-call count
+directly on the Calling page.
+
 ## 2026-12-18 - Flexible buffer time & minimum notice on booking pages
 
 Phase 2 ("Sales Hub" -> "Meetings & Calling") first item, grounded in

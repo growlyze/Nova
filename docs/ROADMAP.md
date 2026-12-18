@@ -1072,6 +1072,16 @@ part of that explicit list.
   slots and again at the final booking re-check. See
   `docs/ARCHITECTURE.md` -> "Flexible buffer time & minimum notice on
   booking pages" and `docs/CHANGELOG.md` 2026-12-18.
+- **Call recording playback & analytics** (2026-12-18) - second item
+  under Phase 2 / Meetings & Calling: G2 reviews of HubSpot's calling
+  tool call out recording as valuable where present and note call
+  analytics often lives outside the CRM. Recording is now actually
+  turned on (it never was before), a new authenticated route proxies the
+  audio for an on-page player without ever exposing Twilio credentials
+  to the browser, and a new outcome/talk-time/recorded-count breakdown
+  is surfaced directly on the Calling page. See `docs/ARCHITECTURE.md`
+  -> "Call recording playback & analytics" and `docs/CHANGELOG.md`
+  2026-12-18.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1099,7 +1109,8 @@ otherwise fall.
    2026-12-16), Quotes/CPQ (done - clone a quote, auto-expiring quotes,
    PDF export, and customer-selectable optional line items all shipped,
    2026-12-17), Meetings & Calling (in progress - flexible buffer time &
-   minimum notice shipped, 2026-12-18), Forecasting. *(in progress)*
+   minimum notice, and call recording playback & analytics shipped,
+   2026-12-18), Forecasting. *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,

@@ -217,7 +217,15 @@ export async function setMyCallingNumber(
  * practice it's always digits/+ from this app's own stored CallActivity. */
 export function renderBridgeTwiml(toNumber: string, callerId: string): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Dial callerId="${esc(callerId)}">${esc(toNumber)}</Dial></Response>`;
+  // record="record-from-answer-dual" (added 2026-12-18, see
+  // docs/ARCHITECTURE.md -> "Call recording playback & analytics") -
+  // without this, recordCallStatusWebhook's `recordingUrl` param (which
+  // the status-callback plumbing was already built to accept) could never
+  // actually have a value: Twilio only adds RecordingUrl/RecordingSid/
+  // RecordingDuration to a call's status callback when recording was
+  // actually turned on for that call. Dual-channel (not mono) so each
+  // leg's audio stays on its own channel.
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Dial callerId="${esc(callerId)}" record="record-from-answer-dual">${esc(toNumber)}</Dial></Response>`;
 }
 
 /**
@@ -301,6 +309,96 @@ export async function listCallActivities(db: TenantDb, tenantId: string, recordI
     where: { tenantId, ...(recordId ? { recordId } : {}) },
     orderBy: { createdAt: "desc" },
   });
+}
+
+export class RecordingNotAvailableError extends Error {}
+
+interface RecordingFetchTarget {
+  recordingUrl: string;
+  accountSid: string;
+  authToken: string;
+}
+
+/**
+ * Call recording playback (added 2026-12-18, see docs/ARCHITECTURE.md ->
+ * "Call recording playback & analytics"). Split into two steps - same
+ * "DB read inside the transaction, external fetch outside it" shape
+ * fetchWithTimeout.ts's doc comment prescribes - so the Twilio download
+ * below never runs inside a `withTenant` transaction. This one (the DB
+ * half) resolves what fetchRecordingAudio needs: the stored recording URL
+ * (a bare, unauthenticated Twilio Recording resource URL - fetching the
+ * actual audio needs Basic auth with the tenant's OWN subaccount
+ * credentials, same as every other Twilio REST call in this file) plus
+ * that same tenant's decrypted Twilio credentials.
+ */
+export async function getCallRecordingTarget(
+  db: TenantDb,
+  params: { tenantId: string; callId: string },
+): Promise<RecordingFetchTarget> {
+  const call = await db.callActivity.findFirst({ where: { id: params.callId, tenantId: params.tenantId } });
+  if (!call?.recordingUrl) {
+    throw new RecordingNotAvailableError("No recording is available for this call.");
+  }
+  const connection = await db.twilioConnection.findUnique({ where: { tenantId: params.tenantId } });
+  if (!connection) {
+    throw new RecordingNotAvailableError("No recording is available for this call.");
+  }
+  return { recordingUrl: call.recordingUrl, accountSid: connection.accountSid, authToken: decryptSecret(connection.authTokenEnc) };
+}
+
+/** The external half of recording playback - see getCallRecordingTarget's
+ * doc comment for why these are two separate functions. Twilio's stored
+ * `recordingUrl` is the bare Recording resource URL (no extension); a
+ * `.mp3` suffix is what actually returns playable audio bytes, same
+ * Basic-auth scheme as twilioApi's own `twilioBasicAuth` helper. */
+export async function fetchRecordingAudio(target: RecordingFetchTarget): Promise<Buffer> {
+  const res = await fetchWithTimeout(`${target.recordingUrl}.mp3`, {
+    headers: { Authorization: twilioBasicAuth(target.accountSid, target.authToken) },
+    timeoutMs: 15_000,
+  });
+  if (!res.ok) {
+    throw new RecordingNotAvailableError(`Could not fetch the call recording (${res.status}).`);
+  }
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/**
+ * Call outcome analytics (added 2026-12-18, see docs/ARCHITECTURE.md ->
+ * "Call recording playback & analytics") - the one call-level breakdown
+ * `getCommunicationsAnalytics` (reportsService.ts) doesn't already cover:
+ * that report aggregates connect/no-answer RATE off CallActivity.status
+ * (a technical delivery status), never the business-level `outcome`
+ * picklist a rep sets by hand. Surfaced on the Calling page itself, not
+ * folded into the cross-channel report, since G2 reviews of HubSpot's own
+ * calling tool specifically flag that call analytics tends to live
+ * outside the CRM in a third-party tool - the point here is keeping it a
+ * click away from where calls are actually made and logged, not another
+ * cross-channel rollup.
+ */
+export async function getCallOutcomeAnalytics(db: TenantDb, tenantId: string) {
+  const calls = await db.callActivity.findMany({
+    where: { tenantId },
+    select: { outcome: true, durationSeconds: true, recordingUrl: true },
+  });
+
+  const outcomeCounts: Record<CallOutcome | "not_set", number> = {
+    connected: 0,
+    left_voicemail: 0,
+    left_live_message: 0,
+    no_answer: 0,
+    busy: 0,
+    wrong_number: 0,
+    not_set: 0,
+  };
+  for (const call of calls) {
+    const key = (call.outcome as CallOutcome | null) ?? "not_set";
+    outcomeCounts[key in outcomeCounts ? key : "not_set"]++;
+  }
+
+  const totalTalkTimeSeconds = calls.reduce((sum, c) => sum + (c.durationSeconds ?? 0), 0);
+  const recordedCallCount = calls.filter((c) => c.recordingUrl !== null).length;
+
+  return { totalCalls: calls.length, outcomeCounts, totalTalkTimeSeconds, recordedCallCount };
 }
 
 /** Call-outcome picklist (added 2026-12-09, see docs/ARCHITECTURE.md ->

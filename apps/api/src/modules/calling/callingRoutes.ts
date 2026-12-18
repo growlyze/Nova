@@ -8,11 +8,15 @@ import {
   CALL_OUTCOMES,
   connectTwilio,
   disconnectTwilio,
+  fetchRecordingAudio,
   findDefaultForwardingNumber,
+  getCallOutcomeAnalytics,
+  getCallRecordingTarget,
   getMyCallingNumber,
   getTwilioConnection,
   listCallActivities,
   placeCall,
+  RecordingNotAvailableError,
   recordCallStatusWebhook,
   recordInboundCall,
   renderBridgeTwiml,
@@ -59,6 +63,32 @@ export async function callingRoutes(app: FastifyInstance) {
     const session = requireSession(req);
     const { recordId } = req.query as { recordId?: string };
     return withTenant(session.tenantId, (db) => listCallActivities(db, session.tenantId, recordId));
+  });
+
+  // Call recording playback (added 2026-12-18) - the DB lookup (tenant-
+  // scoped call + decrypted Twilio credentials) runs inside withTenant;
+  // the actual download from Twilio deliberately runs OUTSIDE it - see
+  // fetchWithTimeout.ts's doc comment on why an external fetch must never
+  // run inside a withTenant transaction.
+  app.get("/calling/calls/:callId/recording", async (req, reply) => {
+    const session = requireSession(req);
+    const { callId } = req.params as { callId: string };
+    try {
+      const target = await withTenant(session.tenantId, (db) => getCallRecordingTarget(db, { tenantId: session.tenantId, callId }));
+      const audio = await fetchRecordingAudio(target);
+      reply.type("audio/mpeg");
+      return reply.send(audio);
+    } catch (err) {
+      if (err instanceof RecordingNotAvailableError) {
+        return reply.code(404).send({ error: err.message });
+      }
+      throw err;
+    }
+  });
+
+  app.get("/calling/analytics", async (req) => {
+    const session = requireSession(req);
+    return withTenant(session.tenantId, (db) => getCallOutcomeAnalytics(db, session.tenantId));
   });
 
   // Settable on any call - real (Twilio) or manually logged - since a real

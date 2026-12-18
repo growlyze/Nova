@@ -16,6 +16,7 @@ export function BookingPages() {
   const [bufferBeforeMinutes, setBufferBeforeMinutes] = useState(0);
   const [bufferAfterMinutes, setBufferAfterMinutes] = useState(0);
   const [minimumNoticeHours, setMinimumNoticeHours] = useState(0);
+  const [isGroupMeeting, setIsGroupMeeting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function refresh() {
@@ -44,6 +45,10 @@ export function BookingPages() {
   async function create(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (isGroupMeeting && rotationUserIds.length < 2) {
+      setError("A group meeting link needs at least 2 hosts selected.");
+      return;
+    }
     try {
       await api.createBookingPage({
         name,
@@ -53,6 +58,7 @@ export function BookingPages() {
         bufferBeforeMinutes,
         bufferAfterMinutes,
         minimumNoticeHours,
+        isGroupMeeting,
       });
       setName("");
       setDurationMinutes(30);
@@ -60,6 +66,7 @@ export function BookingPages() {
       setBufferBeforeMinutes(0);
       setBufferAfterMinutes(0);
       setMinimumNoticeHours(0);
+      setIsGroupMeeting(false);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create booking page");
@@ -155,7 +162,7 @@ export function BookingPages() {
         </label>
       </fieldset>
       <fieldset className="rotation-hosts">
-        <legend>Round-robin between</legend>
+        <legend>Multiple hosts</legend>
         <p>Leave all unchecked to keep this page single-host (booked by you).</p>
         {users.map((u) => (
           <label key={u.id} className="checkbox-field">
@@ -167,6 +174,11 @@ export function BookingPages() {
             {u.name || u.email}
           </label>
         ))}
+        <label className="checkbox-field">
+          <input type="checkbox" checked={isGroupMeeting} onChange={(e) => setIsGroupMeeting(e.target.checked)} />
+          Group meeting - every selected host must be free (instead of round-robin picking just one)
+        </label>
+        {isGroupMeeting && <p>Select at least 2 hosts above for a group meeting link.</p>}
       </fieldset>
       {error && <p className="error">{error}</p>}
 
@@ -177,7 +189,9 @@ export function BookingPages() {
             {p.name} <span className="property-type">({p.durationMinutes} min)</span>
           </strong>
           {p.rotationUserIds && p.rotationUserIds.length > 0 && (
-            <p>Rotates between: {p.rotationUserIds.map(userLabel).join(", ")}</p>
+            <p>
+              {p.isGroupMeeting ? "Group meeting with" : "Rotates between"}: {p.rotationUserIds.map(userLabel).join(", ")}
+            </p>
           )}
           <p>
             <a href={p.bookingUrl} target="_blank" rel="noreferrer">

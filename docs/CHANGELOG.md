@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Group meeting links
+
+Phase 2 ("Sales Hub" -> "Meetings & Calling") fourth and final item:
+HubSpot's "team event" booking pages let a visitor book a slot where
+every selected host joins the SAME meeting, requiring all of them to be
+free - distinct from rotation, which hands the visitor to just one
+available host. `BookingPage.isGroupMeeting` plus a new
+`assignGroupHosts`/intersection-based `getAvailableSlots` mode
+(`requireAllHostsFree`) implement this; the organizing host's calendar
+event now invites every other host alongside the visitor. Web gained a
+"Group meeting" checkbox on booking page creation. Meetings & Calling is
+now fully shipped (all 4 items); next up is Forecasting.
+
 ## 2026-12-18 - Inbound call record-pop notification
 
 Phase 2 ("Sales Hub" -> "Meetings & Calling") third item, grounded in a

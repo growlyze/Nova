@@ -41,6 +41,7 @@ export async function publicBookingPageRoutes(app: FastifyInstance) {
           bufferBeforeMinutes: result.page.bufferBeforeMinutes,
           bufferAfterMinutes: result.page.bufferAfterMinutes,
           minimumNoticeHours: result.page.minimumNoticeHours,
+          requireAllHostsFree: result.page.isGroupMeeting,
         }),
       );
       return renderBookingPageHtml({

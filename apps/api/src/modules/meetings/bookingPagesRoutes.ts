@@ -19,6 +19,7 @@ const CreateBody = z.object({
   bufferBeforeMinutes: z.number().int().min(0).max(1440).optional(),
   bufferAfterMinutes: z.number().int().min(0).max(1440).optional(),
   minimumNoticeHours: z.number().int().min(0).max(720).optional(),
+  isGroupMeeting: z.boolean().optional(),
 });
 
 const UpdateTimezoneBody = z.object({
@@ -57,6 +58,7 @@ export async function bookingPagesRoutes(app: FastifyInstance) {
         bufferBeforeMinutes: body.bufferBeforeMinutes,
         bufferAfterMinutes: body.bufferAfterMinutes,
         minimumNoticeHours: body.minimumNoticeHours,
+        isGroupMeeting: body.isGroupMeeting,
       });
       const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
       return { created, tenant };

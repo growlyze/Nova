@@ -2076,6 +2076,17 @@ model BookingPage {
   bufferBeforeMinutes Int @default(0)
   bufferAfterMinutes  Int @default(0)
   minimumNoticeHours  Int @default(0)
+  // Group meeting links (added 2026-12-18, see docs/ARCHITECTURE.md ->
+  // "Group meeting links") - closes the last Meetings & Calling parity
+  // gap: a real HubSpot group link puts every selected host in the SAME
+  // meeting, requiring them ALL to be free, rather than rotation's "pick
+  // one available host" semantics. When true, `rotationUserIds` (required
+  // non-empty, >= 2 entries, validated at creation) is read as the full
+  // required host set instead of a rotation pool - see
+  // bookingPagesService.ts's getAvailableSlots (requireAllHostsFree) and
+  // assignGroupHosts. Defaults to false - unchanged rotation/single-host
+  // behavior for every page created before this existed.
+  isGroupMeeting  Boolean  @default(false)
   createdAt       DateTime @default(now())
 }
 

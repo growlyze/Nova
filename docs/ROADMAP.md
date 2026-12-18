@@ -1091,6 +1091,16 @@ part of that explicit list.
   name and a link, or the raw phone number if unmatched. See
   `docs/ARCHITECTURE.md` -> "Inbound call record-pop notification" and
   `docs/CHANGELOG.md` 2026-12-18.
+- **Group meeting links** (2026-12-18) - fourth and final item under
+  Phase 2 / Meetings & Calling: HubSpot's "team event" booking pages
+  put every selected host in the SAME meeting (all must be free),
+  unlike rotation's "pick one available host". New
+  `BookingPage.isGroupMeeting`, an intersection-based
+  `getAvailableSlots` mode (`requireAllHostsFree`), and a new
+  `assignGroupHosts` host-assignment path that invites every other host
+  on the organizing host's calendar event. This completes Phase 2's
+  Meetings & Calling part. See `docs/ARCHITECTURE.md` -> "Group meeting
+  links" and `docs/CHANGELOG.md` 2026-12-18.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1117,9 +1127,10 @@ otherwise fall.
    open/click branching, and lightweight step A/B testing all shipped,
    2026-12-16), Quotes/CPQ (done - clone a quote, auto-expiring quotes,
    PDF export, and customer-selectable optional line items all shipped,
-   2026-12-17), Meetings & Calling (in progress - flexible buffer time &
-   minimum notice, call recording playback & analytics, and inbound call
-   record-pop notification all shipped, 2026-12-18), Forecasting.
+   2026-12-17), Meetings & Calling (done - flexible buffer time &
+   minimum notice, call recording playback & analytics, inbound call
+   record-pop notification, and group meeting links all shipped,
+   2026-12-18), Forecasting.
    *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*

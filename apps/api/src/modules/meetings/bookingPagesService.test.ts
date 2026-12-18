@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withTenant } from "@nova/db";
 import { isDbAvailable } from "../../test/dbAvailable.js";
 import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
+import { ValidationError } from "../records/recordsService.js";
 import { computeAvailableSlots, pickRotationHost } from "./bookingPagesService.js";
 
 describe("computeAvailableSlots - buffer time & minimum notice", () => {
@@ -114,12 +115,72 @@ vi.mock("../calendar/calendarService.js", async (importOriginal) => {
 });
 
 const { checkAvailability, createEvent, CalendarNotConnectedError } = await import("../calendar/calendarService.js");
-const { bookSlot, createBookingPage } = await import("./bookingPagesService.js");
+const { bookSlot, createBookingPage, getAvailableSlots } = await import("./bookingPagesService.js");
 
 const checkAvailabilityMock = vi.mocked(checkAvailability);
 const createEventMock = vi.mocked(createEvent);
 
 const dbAvailable = await isDbAvailable();
+
+describe("getAvailableSlots - group meeting intersection (requireAllHostsFree, added 2026-12-18)", () => {
+  afterEach(() => {
+    checkAvailabilityMock.mockReset();
+  });
+
+  it("only offers a slot when every host is free for it, not just one", async () => {
+    const hostA = "host-a";
+    const hostB = "host-b";
+    checkAvailabilityMock.mockImplementation(async (_db, params: { userId: string }) => {
+      if (params.userId === hostA) return { isFree: true, busy: [] };
+      // hostB is busy for the whole window except nothing - so no slot should ever qualify.
+      return { isFree: true, busy: [{ start: "2027-01-04T10:00:00.000Z", end: "2027-01-04T10:30:00.000Z" }] };
+    });
+
+    const slots = await getAvailableSlots(undefined as never, {
+      tenantId: "t1",
+      hostUserIds: [hostA, hostB],
+      durationMinutes: 30,
+      requireAllHostsFree: true,
+    });
+
+    expect(slots.some((s) => s.startISO === "2027-01-04T10:00:00.000Z")).toBe(false);
+  });
+
+  it("rotation mode (requireAllHostsFree unset) still offers a slot when only one host is free", async () => {
+    const hostA = "host-a";
+    const hostB = "host-b";
+    checkAvailabilityMock.mockImplementation(async (_db, params: { userId: string }) => {
+      if (params.userId === hostA) return { isFree: true, busy: [] };
+      throw new CalendarNotConnectedError("not connected");
+    });
+
+    const slots = await getAvailableSlots(undefined as never, {
+      tenantId: "t1",
+      hostUserIds: [hostA, hostB],
+      durationMinutes: 30,
+    });
+
+    expect(slots.length).toBeGreaterThan(0);
+  });
+
+  it("immediately throws CalendarNotConnectedError the moment one host is disconnected, instead of tolerating it", async () => {
+    const hostA = "host-a";
+    const hostB = "host-b";
+    checkAvailabilityMock.mockImplementation(async (_db, params: { userId: string }) => {
+      if (params.userId === hostA) return { isFree: true, busy: [] };
+      throw new CalendarNotConnectedError("not connected");
+    });
+
+    await expect(
+      getAvailableSlots(undefined as never, {
+        tenantId: "t1",
+        hostUserIds: [hostA, hostB],
+        durationMinutes: 30,
+        requireAllHostsFree: true,
+      }),
+    ).rejects.toThrow(CalendarNotConnectedError);
+  });
+});
 
 describe.skipIf(!dbAvailable)("bookSlot - round-robin meeting assignment", () => {
   let tenantId: string;
@@ -295,5 +356,77 @@ describe.skipIf(!dbAvailable)("bookSlot - round-robin meeting assignment", () =>
       expect.anything(),
       expect.objectContaining({ startISO: "2027-01-04T09:45:00.000Z", endISO: "2027-01-04T10:40:00.000Z" }),
     );
+  });
+
+  it("createBookingPage rejects a group meeting with fewer than 2 hosts", async () => {
+    tenantId = await createTestTenant();
+    await expect(
+      withTenant(tenantId, (db) =>
+        createBookingPage(db, { tenantId, userId: "owner", name: "Group demo", rotationUserIds: ["only-one"], isGroupMeeting: true }),
+      ),
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it("group meeting pages require every host to be free, and invite them all", async () => {
+    tenantId = await createTestTenant();
+    const hostA = "group-host-a";
+    checkAvailabilityMock.mockResolvedValue({ isFree: true, busy: [] });
+    createEventMock.mockResolvedValue({ htmlLink: "https://calendar.example/event" } as never);
+    const hostBUser = await withTenant(tenantId, (db) =>
+      db.user.create({ data: { tenantId, email: "hostb@example.com", name: "Host B", role: "member" } }),
+    );
+    const hostB = hostBUser.id;
+
+    const page = await withTenant(tenantId, (db) =>
+      createBookingPage(db, { tenantId, userId: hostA, name: "Group demo", rotationUserIds: [hostA, hostB], isGroupMeeting: true }),
+    );
+
+    const { meetingId } = await bookSlot({
+      tenantId,
+      pageId: page.id,
+      startISO: "2027-01-04T10:00:00.000Z",
+      visitorName: "Visitor",
+      visitorEmail: "visitor@example.com",
+    });
+
+    expect(checkAvailabilityMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: hostA }));
+    expect(checkAvailabilityMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: hostB }));
+
+    const meeting = await withTenant(tenantId, (db) => db.crmRecord.findUniqueOrThrow({ where: { id: meetingId } }));
+    const properties = meeting.properties as Record<string, unknown>;
+    expect(properties.host_user_id).toBe(hostA);
+    expect(JSON.parse(properties.attendee_user_ids as string)).toEqual([hostA, hostB]);
+
+    expect(createEventMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ userId: hostA, attendeeEmails: ["visitor@example.com", "hostb@example.com"] }),
+    );
+  });
+
+  it("group meeting booking fails if even one host is busy", async () => {
+    tenantId = await createTestTenant();
+    const hostA = "group-host-busy-a";
+    const hostBUser = await withTenant(tenantId, (db) =>
+      db.user.create({ data: { tenantId, email: "hostbusy@example.com", name: "Host B", role: "member" } }),
+    );
+    const hostB = hostBUser.id;
+    checkAvailabilityMock.mockImplementation(async (_db, params: { userId: string }) => {
+      if (params.userId === hostB) return { isFree: false, busy: [{ start: "2027-01-04T10:00:00.000Z", end: "2027-01-04T10:30:00.000Z" }] };
+      return { isFree: true, busy: [] };
+    });
+
+    const page = await withTenant(tenantId, (db) =>
+      createBookingPage(db, { tenantId, userId: hostA, name: "Group demo", rotationUserIds: [hostA, hostB], isGroupMeeting: true }),
+    );
+
+    await expect(
+      bookSlot({
+        tenantId,
+        pageId: page.id,
+        startISO: "2027-01-04T10:00:00.000Z",
+        visitorName: "Visitor",
+        visitorEmail: "visitor@example.com",
+      }),
+    ).rejects.toThrow("no longer available for every host");
   });
 });

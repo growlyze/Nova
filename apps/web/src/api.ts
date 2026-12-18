@@ -873,6 +873,7 @@ export interface BookingPageDto {
   bufferBeforeMinutes: number;
   bufferAfterMinutes: number;
   minimumNoticeHours: number;
+  isGroupMeeting: boolean;
 }
 
 export interface FormAnalyticsDto {
@@ -1515,6 +1516,7 @@ export const api = {
     bufferBeforeMinutes?: number;
     bufferAfterMinutes?: number;
     minimumNoticeHours?: number;
+    isGroupMeeting?: boolean;
   }) => request<BookingPageDto>("/booking-pages", { method: "POST", body: JSON.stringify(data) }),
   updateBookingPageTimezone: (pageId: string, hostTimezone: string) =>
     request<void>(`/booking-pages/${pageId}/timezone`, { method: "PATCH", body: JSON.stringify({ hostTimezone }) }),

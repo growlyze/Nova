@@ -244,6 +244,14 @@ export const OBJECT_TYPE_DEFS: ObjectTypeDef[] = [
       // so pickRotationHost can count each host's existing load.
       { name: "host_user_id", label: "Host user ID", fieldType: "TEXT", group: "Booking" },
       { name: "booking_page_id", label: "Booking page ID", fieldType: "TEXT", group: "Booking" },
+      // Group meeting links (added 2026-12-18, see docs/ARCHITECTURE.md ->
+      // "Group meeting links") - a JSON-stringified array of every host
+      // User id on a group-meeting booking, set only when the booking page
+      // is a group link (bookSlot() in bookingPagesService.ts); absent for
+      // an ordinary single-host/rotation meeting. Same internal-bookkeeping
+      // convention as host_user_id/booking_page_id above - plain TEXT, not
+      // meant to be hand-edited through the generic record UI.
+      { name: "attendee_user_ids", label: "Attendee user IDs (JSON)", fieldType: "TEXT", group: "Booking" },
     ],
   },
   {

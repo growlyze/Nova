@@ -5704,6 +5704,67 @@ notifies the forwarding user with the matched contact's name and record
 link, falls back to the raw phone number with no link for an unmatched
 caller, and never throws when nobody has a forwarding number set.
 
+## Group meeting links (added 2026-12-18)
+
+Fourth and final item under Phase 2 / Meetings & Calling (see
+`docs/ROADMAP.md` -> "Phased upgrade roadmap"). HubSpot's "team event"
+booking pages let a visitor book a slot where every selected host
+attends the SAME meeting - distinct from rotation, which hands the
+visitor to whichever one host happens to be free. Nova's booking pages
+only had rotation before this; a real "all of us need to be in this
+call together" link had no equivalent.
+
+`BookingPage` gains `isGroupMeeting Boolean @default(false)`.
+`createBookingPage` validates that a group page names at least 2 hosts
+in `rotationUserIds` (throws `ValidationError` otherwise - a "group" of
+one host isn't a group meeting). `rotationUserIds` is reused as-is for
+group pages; it's read as the full required host set instead of a
+rotation pool, not a new field.
+
+`getAvailableSlots` gained `requireAllHostsFree?: boolean`. Rotation
+pages keep the original union logic (a slot qualifies if ANY host is
+free, computed via a Set); group pages switch to intersection logic (a
+per-slot count that must reach `hostUserIds.length` to qualify, via a
+`Map<startISO, count>`). The disconnected-calendar handling also
+diverges deliberately: rotation tolerates a disconnected host (just
+excluded, only failing if ALL hosts are disconnected) because any ONE
+available host is enough to serve the visitor; a group page can't
+"vouch" that everyone is free when one host's calendar was never even
+checked, so `requireAllHostsFree` rethrows `CalendarNotConnectedError`
+the moment the first host fails, rather than silently excluding them.
+
+Host assignment gets a new sibling function, `assignGroupHosts`,
+alongside the existing `assignHost` (rotation/single-host). It pads the
+re-check window by the page's buffer exactly like `assignHost` (shared
+via a new `padBookingWindow` helper), checks EVERY host in
+`rotationUserIds` is free, and wraps any `CalendarNotConnectedError`
+into a `SlotUnavailableError` with a visitor-facing message - the raw
+"connect your calendar" error is never shown on the public booking
+page. `bookSlot` branches on `page.isGroupMeeting` to call
+`assignGroupHosts` instead of `assignHost`; the first/organizing host
+still populates the `meeting` record's existing `host_user_id` property
+(so `countMeetingsForHost`'s load-balancing stays unaffected), and a new
+`attendee_user_ids` TEXT property (JSON-stringified array, internal
+bookkeeping like `host_user_id`/`booking_page_id` - not meant for the
+generic record-properties UI) records the full host set, set only on
+group pages. The calendar event is created on the organizing host's
+calendar with the other hosts' emails (looked up via `db.user`) added to
+`attendeeEmails` alongside the visitor's.
+
+Web side: `BookingPages.tsx`'s host-selection fieldset gained a "Group
+meeting" checkbox (client-side mirrors the same <2-host validation
+before submitting) and the page list shows "Group meeting with: ..."
+instead of "Rotates between: ..." for pages with `isGroupMeeting` set.
+
+New tests: `bookingPagesService.test.ts` - `getAvailableSlots` only
+offers a slot when every host is free under `requireAllHostsFree`
+(vs. rotation's any-one-free), immediately throws
+`CalendarNotConnectedError` on the first disconnected host in that
+mode, `createBookingPage` rejects a group page with fewer than 2 hosts,
+and `bookSlot`'s group path sets `host_user_id`/`attendee_user_ids`
+correctly, invites every other host on the calendar event, and fails
+the whole booking if even one host is busy.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

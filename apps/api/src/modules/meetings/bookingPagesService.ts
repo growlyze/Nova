@@ -1,7 +1,7 @@
 import { prisma, withTenant, type TenantDb } from "@nova/db";
 import { brand } from "@nova/config";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
-import { createRecord } from "../records/recordsService.js";
+import { createRecord, ValidationError } from "../records/recordsService.js";
 import { createAssociation } from "../associations/associationsService.js";
 import { hashPropertyValue } from "../properties/propertiesService.js";
 import { checkAvailability, createEvent, CalendarNotConnectedError } from "../calendar/calendarService.js";
@@ -107,9 +107,18 @@ export async function createBookingPage(
     bufferBeforeMinutes?: number;
     bufferAfterMinutes?: number;
     minimumNoticeHours?: number;
+    /** Group meeting links (added 2026-12-18, see docs/ARCHITECTURE.md ->
+     * "Group meeting links") - `rotationUserIds` becomes the required
+     * host set (every one of them must be free, not just one), so it
+     * must name at least 2 hosts; a single "group" of one host isn't a
+     * group meeting. */
+    isGroupMeeting?: boolean;
   },
 ) {
   if (params.hostTimezone) assertValidTimeZone(params.hostTimezone);
+  if (params.isGroupMeeting && (params.rotationUserIds?.length ?? 0) < 2) {
+    throw new ValidationError("A group meeting link needs at least 2 hosts selected.");
+  }
   return db.bookingPage.create({
     data: {
       tenantId: params.tenantId,
@@ -121,6 +130,7 @@ export async function createBookingPage(
       bufferBeforeMinutes: params.bufferBeforeMinutes ?? 0,
       bufferAfterMinutes: params.bufferAfterMinutes ?? 0,
       minimumNoticeHours: params.minimumNoticeHours ?? 0,
+      isGroupMeeting: params.isGroupMeeting ?? false,
     },
   });
 }
@@ -265,7 +275,16 @@ export function pickRotationHost(params: {
  * the one host they'd have gotten pre-rotation. A host with no connected
  * calendar is treated as having zero free slots rather than failing the
  * whole request - only rethrown if EVERY host is unconnected (preserves
- * the single-host page's existing 503 behavior). */
+ * the single-host page's existing 503 behavior).
+ *
+ * `requireAllHostsFree` (group meeting links, added 2026-12-18, see
+ * docs/ARCHITECTURE.md -> "Group meeting links") flips that to real
+ * group semantics: a slot only counts if EVERY host in `hostUserIds` is
+ * free for it (an intersection of each host's own available slots,
+ * tracked via a per-slot count that must reach `hostUserIds.length`
+ * rather than just 1), and a single disconnected host fails the whole
+ * request immediately - there's no way to vouch "everyone is free" for a
+ * host whose calendar was never even checked. */
 export async function getAvailableSlots(
   db: TenantDb,
   params: {
@@ -276,14 +295,15 @@ export async function getAvailableSlots(
     bufferBeforeMinutes?: number;
     bufferAfterMinutes?: number;
     minimumNoticeHours?: number;
+    requireAllHostsFree?: boolean;
   },
 ): Promise<Slot[]> {
   const hostTimezone = params.hostTimezone ?? "UTC";
   const now = new Date();
   const rangeEnd = new Date(now.getTime() + DAYS_AHEAD * 24 * 3600_000);
 
-  const seen = new Set<string>();
-  const slots: Slot[] = [];
+  const slotCounts = new Map<string, number>();
+  const slotByStart = new Map<string, Slot>();
   let notConnectedCount = 0;
 
   for (const userId of params.hostUserIds) {
@@ -298,6 +318,9 @@ export async function getAvailableSlots(
       busyIntervals = busy.map((b) => ({ start: new Date(b.start).getTime(), end: new Date(b.end).getTime() }));
     } catch (err) {
       if (err instanceof CalendarNotConnectedError) {
+        if (params.requireAllHostsFree) {
+          throw new CalendarNotConnectedError("Not every host on this group meeting page has connected their calendar yet.");
+        }
         notConnectedCount++;
         continue;
       }
@@ -314,16 +337,19 @@ export async function getAvailableSlots(
       minimumNoticeHours: params.minimumNoticeHours,
     });
     for (const slot of hostSlots) {
-      if (!seen.has(slot.startISO)) {
-        seen.add(slot.startISO);
-        slots.push(slot);
-      }
+      slotCounts.set(slot.startISO, (slotCounts.get(slot.startISO) ?? 0) + 1);
+      slotByStart.set(slot.startISO, slot);
     }
   }
 
   if (notConnectedCount === params.hostUserIds.length) {
     throw new CalendarNotConnectedError("No host on this booking page has a connected calendar yet.");
   }
+
+  const requiredCount = params.requireAllHostsFree ? params.hostUserIds.length : 1;
+  const slots = Array.from(slotCounts.entries())
+    .filter(([, count]) => count >= requiredCount)
+    .map(([startISO]) => slotByStart.get(startISO)!);
 
   slots.sort((a, b) => a.startISO.localeCompare(b.startISO));
   return slots;
@@ -387,6 +413,23 @@ async function countMeetingsForHost(
  * alternating turn order, because a strict turn would hand an unavailable
  * host's turn to nobody instead of the next person who can actually meet.
  */
+/** Pad the final re-check window by the same buffer computeAvailableSlots
+ * applied when it first offered this slot - otherwise a slot that was
+ * correctly excluded from the listing (too close to a busy event) could
+ * still slip through this final re-check, which never saw the buffer.
+ * Shared by assignHost and assignGroupHosts below. */
+function padBookingWindow(params: {
+  startISO: string;
+  endISO: string;
+  bufferBeforeMinutes: number;
+  bufferAfterMinutes: number;
+}): { startISO: string; endISO: string } {
+  return {
+    startISO: new Date(new Date(params.startISO).getTime() - params.bufferBeforeMinutes * 60_000).toISOString(),
+    endISO: new Date(new Date(params.endISO).getTime() + params.bufferAfterMinutes * 60_000).toISOString(),
+  };
+}
+
 async function assignHost(
   db: TenantDb,
   params: {
@@ -399,12 +442,12 @@ async function assignHost(
   const rotationUserIds = Array.isArray(params.page.rotationUserIds) ? (params.page.rotationUserIds as string[]) : [];
   const candidates = rotationUserIds.length > 0 ? rotationUserIds : [params.page.userId];
 
-  // Pad the re-check window by the same buffer computeAvailableSlots
-  // applied when it first offered this slot - otherwise a slot that was
-  // correctly excluded from the listing (too close to a busy event) could
-  // still slip through this final re-check, which never saw the buffer.
-  const paddedStartISO = new Date(new Date(params.startISO).getTime() - params.page.bufferBeforeMinutes * 60_000).toISOString();
-  const paddedEndISO = new Date(new Date(params.endISO).getTime() + params.page.bufferAfterMinutes * 60_000).toISOString();
+  const { startISO: paddedStartISO, endISO: paddedEndISO } = padBookingWindow({
+    startISO: params.startISO,
+    endISO: params.endISO,
+    bufferBeforeMinutes: params.page.bufferBeforeMinutes,
+    bufferAfterMinutes: params.page.bufferAfterMinutes,
+  });
 
   if (candidates.length === 1) {
     const { isFree } = await checkAvailability(db, {
@@ -447,6 +490,48 @@ async function assignHost(
   return picked;
 }
 
+/**
+ * Group meeting links (added 2026-12-18, see docs/ARCHITECTURE.md ->
+ * "Group meeting links") - the group-mode sibling of assignHost above.
+ * Every host named in `rotationUserIds` must be free for the SAME slot
+ * (real HubSpot group-link semantics: the whole team meets together,
+ * not rotation's "pick the least-loaded available one"). If even one
+ * host is busy, or their calendar can't be checked at all, the whole
+ * booking fails rather than silently dropping a host from the meeting.
+ */
+async function assignGroupHosts(
+  db: TenantDb,
+  params: {
+    tenantId: string;
+    page: { rotationUserIds: unknown; bufferBeforeMinutes: number; bufferAfterMinutes: number };
+    startISO: string;
+    endISO: string;
+  },
+): Promise<string[]> {
+  const hostUserIds = Array.isArray(params.page.rotationUserIds) ? (params.page.rotationUserIds as string[]) : [];
+  const { startISO, endISO } = padBookingWindow({
+    startISO: params.startISO,
+    endISO: params.endISO,
+    bufferBeforeMinutes: params.page.bufferBeforeMinutes,
+    bufferAfterMinutes: params.page.bufferAfterMinutes,
+  });
+
+  for (const userId of hostUserIds) {
+    let isFree: boolean;
+    try {
+      ({ isFree } = await checkAvailability(db, { tenantId: params.tenantId, userId, startISO, endISO }));
+    } catch (err) {
+      if (err instanceof CalendarNotConnectedError) {
+        throw new SlotUnavailableError("That time could not be confirmed for every host - please pick another slot.");
+      }
+      throw err;
+    }
+    if (!isFree) throw new SlotUnavailableError("That time is no longer available for every host - please pick another slot.");
+  }
+
+  return hostUserIds;
+}
+
 export async function bookSlot(params: {
   tenantId: string;
   pageId: string;
@@ -468,7 +553,15 @@ export async function bookSlot(params: {
       throw new SlotUnavailableError("That time no longer meets the minimum notice required - please pick another slot.");
     }
 
-    const hostUserId = await assignHost(db, { tenantId: params.tenantId, page, startISO: params.startISO, endISO });
+    // Group pages (added 2026-12-18, see docs/ARCHITECTURE.md -> "Group
+    // meeting links") require EVERY rotationUserIds host to be free for the
+    // same slot; the first host is treated as the organizer (event owner,
+    // host_user_id) and the rest are additional calendar invitees.
+    const hostUserIds = page.isGroupMeeting
+      ? await assignGroupHosts(db, { tenantId: params.tenantId, page, startISO: params.startISO, endISO })
+      : [await assignHost(db, { tenantId: params.tenantId, page, startISO: params.startISO, endISO })];
+    const hostUserId = hostUserIds[0];
+    const otherHostIds = hostUserIds.slice(1);
 
     const contactId = await findOrCreateContactByEmail(db, {
       tenantId: params.tenantId,
@@ -487,6 +580,7 @@ export async function bookSlot(params: {
         end_time: endISO,
         host_user_id: hostUserId,
         booking_page_id: page.id,
+        ...(page.isGroupMeeting ? { attendee_user_ids: JSON.stringify(hostUserIds) } : {}),
       },
       actorType: "SYSTEM",
       actorId,
@@ -503,13 +597,18 @@ export async function bookSlot(params: {
       actorId,
     });
 
+    // The calendar event lives on the organizing (first) host's calendar;
+    // the other group hosts are invited as attendees alongside the visitor.
+    const otherHosts = otherHostIds.length
+      ? await db.user.findMany({ where: { id: { in: otherHostIds }, tenantId: params.tenantId }, select: { email: true } })
+      : [];
     const event = await createEvent(db, {
       tenantId: params.tenantId,
       userId: hostUserId,
       summary: `Meeting with ${params.visitorName}`,
       startISO: params.startISO,
       endISO,
-      attendeeEmails: [params.visitorEmail],
+      attendeeEmails: [params.visitorEmail, ...otherHosts.map((u) => u.email)],
       actorType: "SYSTEM",
       actorId,
     });

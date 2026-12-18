@@ -6,6 +6,7 @@ import {
   addStage,
   createPipeline,
   getForecastByCategoryReport,
+  getForecastByOwnerReport,
   getForecastReport,
   getMrrByMonthReport,
   getPipelineReport,
@@ -86,6 +87,16 @@ export async function pipelinesRoutes(app: FastifyInstance) {
     const { valueProperty } = req.query as { valueProperty?: string };
     return withTenant(session.tenantId, (db) =>
       getForecastByCategoryReport(db, { tenantId: session.tenantId, pipelineId, valueProperty }),
+    );
+  });
+
+  app.get("/pipelines/:pipelineId/forecast-by-owner", async (req, reply) => {
+    const session = requireSession(req);
+    const { pipelineId } = req.params as { pipelineId: string };
+    const { teamId, valueProperty } = req.query as { teamId?: string; valueProperty?: string };
+    if (!teamId) return reply.code(400).send({ error: "teamId query parameter is required" });
+    return withTenant(session.tenantId, (db) =>
+      getForecastByOwnerReport(db, { tenantId: session.tenantId, pipelineId, teamId, valueProperty }),
     );
   });
 

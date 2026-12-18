@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Forecast roll-up by owner
+
+Phase 2 ("Sales Hub" -> "Forecasting") first item, grounded in a real
+HubSpot community-ideas complaint: a rep with zero open pipeline simply
+vanishes from HubSpot's forecast report instead of appearing with a
+visible "nothing in pipeline" status. New `getForecastByOwnerReport`
+groups the existing weighted-forecast math by `owner_id`, scoped to one
+Team via `TeamMembership`, and lists every team member explicitly -
+even ones with zero pipeline (`hasPipeline: false`) - rather than
+letting them disappear. Web gained a team picker and roll-up table on
+the Reports page's forecast section.
+
 ## 2026-12-18 - Group meeting links
 
 Phase 2 ("Sales Hub" -> "Meetings & Calling") fourth and final item:

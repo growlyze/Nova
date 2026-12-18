@@ -5765,6 +5765,40 @@ and `bookSlot`'s group path sets `host_user_id`/`attendee_user_ids`
 correctly, invites every other host on the calendar event, and fails
 the whole booking if even one host is busy.
 
+## Forecast roll-up by owner (added 2026-12-18)
+
+First item under Phase 2 / Forecasting (see `docs/ROADMAP.md` ->
+"Phased upgrade roadmap"). Grounded in a real HubSpot community-ideas
+complaint ("Include Zeros in Forecast Reports"): a rep with zero open
+pipeline simply doesn't appear in HubSpot's forecast report at all, so a
+manager looking at the roll-up can't tell "this rep genuinely has
+nothing in pipeline right now" apart from "this rep's data hasn't
+loaded" - both look like silence.
+
+New `getForecastByOwnerReport` (pipelinesService.ts), a third sibling to
+the existing `getForecastReport` (by month) and `getForecastByCategoryReport`
+(by forecast_category): same weighted-value math (stageValue *
+stage.probability, closed-won at full weight) as `getForecastReport`,
+grouped by `owner_id` instead, and scoped to one `Team` via
+`TeamMembership`. Every team member is listed explicitly - even one
+with zero weighted value, flagged with `hasPipeline: false` rather than
+simply not appearing - which is the entire point: a manager sees
+"nothing in pipeline" as a real, visible status, not an absence. A deal
+owned by someone NOT on the given team never appears in this report;
+this is a team roll-up view, not a tenant-wide one.
+
+New route: `GET /pipelines/:pipelineId/forecast-by-owner?teamId=...`
+(400 if `teamId` is omitted - there's no sensible default team to roll
+up). Web: `Reports.tsx`'s `ForecastSection` gained a team picker and a
+"Forecast roll-up by rep" table (rep, deal count, total value, weighted
+forecast, status) with a team-total row, reusing the existing
+`listTeams()` call.
+
+New tests: `pipelinesService.forecastByOwner.integration.test.ts` -
+lists every team member even with zero pipeline and excludes a deal
+owned by a non-member, and returns an empty owners list for a team with
+no members.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

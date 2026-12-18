@@ -403,6 +403,92 @@ export async function getForecastByCategoryReport(
   };
 }
 
+/**
+ * Forecast roll-up by owner, scoped to one Team (added 2026-12-18, see
+ * docs/ARCHITECTURE.md -> "Forecast roll-up by owner"). Grounded in a real
+ * HubSpot community-ideas complaint ("Include Zeros in Forecast Reports"):
+ * a rep who currently has zero open pipeline simply doesn't appear in
+ * HubSpot's forecast report at all, so a manager can't tell "this rep has
+ * nothing in pipeline" apart from "this rep hasn't loaded/synced yet" -
+ * both look identical (silence). This report fixes that by listing EVERY
+ * member of the given team explicitly, even ones with zero weighted value,
+ * with `hasPipeline: false` flagging the zero-pipeline case so it reads as
+ * a real, visible status rather than an absence.
+ *
+ * Same weighted-value math as getForecastReport (stageValue * stage.
+ * probability, closed-won at full weight), just grouped by `owner_id`
+ * instead of by close-date month, and restricted to deals owned by someone
+ * on the given team - a deal owned by a non-member never appears here, this
+ * is a team roll-up view, not a tenant-wide one.
+ */
+export async function getForecastByOwnerReport(
+  db: TenantDb,
+  params: { tenantId: string; pipelineId: string; teamId: string; valueProperty?: string },
+) {
+  const pipeline = await db.pipeline.findFirstOrThrow({
+    where: { id: params.pipelineId, tenantId: params.tenantId },
+    include: { stages: { orderBy: { order: "asc" } } },
+  });
+  const team = await db.team.findFirstOrThrow({ where: { id: params.teamId, tenantId: params.tenantId } });
+  const memberships = await db.teamMembership.findMany({
+    where: { tenantId: params.tenantId, teamId: params.teamId },
+    select: { userId: true, user: { select: { name: true, email: true } } },
+  });
+
+  const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
+  const valueProperty = params.valueProperty ?? "amount";
+  const currencies = await listCurrencies(db, params.tenantId);
+
+  type OwnerBucket = { userId: string; userName: string; totalValue: number; weightedValue: number; count: number };
+  const buckets = new Map<string, OwnerBucket>();
+  for (const m of memberships) {
+    buckets.set(m.userId, { userId: m.userId, userName: m.user.name || m.user.email, totalValue: 0, weightedValue: 0, count: 0 });
+  }
+
+  for (const stage of pipeline.stages) {
+    if (stage.isClosedLost) continue;
+    const records = await db.crmRecord.findMany({
+      where: { tenantId: params.tenantId, objectTypeId: objectType.id, properties: { path: ["stage_id"], equals: stage.id } },
+    });
+    const weight = stage.isClosedWon ? 1 : stage.probability;
+
+    for (const record of records) {
+      const props = record.properties as Record<string, unknown>;
+      const ownerId = props.owner_id as string | undefined;
+      const bucket = ownerId ? buckets.get(ownerId) : undefined;
+      if (!bucket) continue; // not owned by anyone on this team - out of scope for a team roll-up
+
+      const raw = props[valueProperty];
+      const rawNum = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(rawNum)) continue;
+      const num = convertToBase(currencies, rawNum, props.currency as string | undefined);
+
+      bucket.totalValue += num;
+      bucket.weightedValue += num * weight;
+      bucket.count += 1;
+    }
+  }
+
+  const owners = Array.from(buckets.values())
+    .sort((a, b) => a.userName.localeCompare(b.userName))
+    .map((b) => ({ ...b, hasPipeline: b.count > 0 }));
+
+  const teamTotal = owners.reduce(
+    (acc, o) => ({ totalValue: acc.totalValue + o.totalValue, weightedValue: acc.weightedValue + o.weightedValue, count: acc.count + o.count }),
+    { totalValue: 0, weightedValue: 0, count: 0 },
+  );
+
+  return {
+    pipelineId: pipeline.id,
+    pipelineName: pipeline.name,
+    teamId: team.id,
+    teamName: team.name,
+    valueProperty,
+    owners,
+    teamTotal,
+  };
+}
+
 /** One deal's recurring revenue can't stay active forever in this report -
  * caps how many months a single deal with no inactive date set contributes
  * to (36, i.e. 3 years), so one old test/demo deal can't make this report's

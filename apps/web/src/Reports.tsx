@@ -6,6 +6,7 @@ import {
   type CommunicationsAnalyticsDto,
   type DealSplitAttributionRowDto,
   type ForecastByCategoryReportDto,
+  type ForecastByOwnerReportDto,
   type ForecastReportDto,
   type MrrByMonthReportDto,
   type ObjectTypeDto,
@@ -13,6 +14,7 @@ import {
   type PropertyBreakdownDto,
   type ReportOverviewRowDto,
   type SavedReportDto,
+  type TeamDto,
 } from "./api.js";
 import { BreakdownChart } from "./Charts.js";
 import { formatMoney } from "./money.js";
@@ -258,6 +260,9 @@ function ForecastSection() {
   const [forecast, setForecast] = useState<ForecastReportDto | null>(null);
   const [byCategory, setByCategory] = useState<ForecastByCategoryReportDto | null>(null);
   const [mrr, setMrr] = useState<MrrByMonthReportDto | null>(null);
+  const [teams, setTeams] = useState<TeamDto[]>([]);
+  const [teamId, setTeamId] = useState("");
+  const [byOwner, setByOwner] = useState<ForecastByOwnerReportDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const baseCurrency = useBaseCurrency();
 
@@ -270,6 +275,13 @@ function ForecastSection() {
         if (def) setPipelineId(def.id);
       })
       .catch(() => setPipelines([]));
+    api
+      .listTeams()
+      .then((result) => {
+        setTeams(result);
+        if (result[0]) setTeamId(result[0].id);
+      })
+      .catch(() => setTeams([]));
   }, []);
 
   useEffect(() => {
@@ -287,6 +299,17 @@ function ForecastSection() {
       .then(setMrr)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
   }, [pipelineId]);
+
+  useEffect(() => {
+    if (!pipelineId || !teamId) {
+      setByOwner(null);
+      return;
+    }
+    api
+      .getForecastByOwnerReport(pipelineId, teamId)
+      .then(setByOwner)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast roll-up"));
+  }, [pipelineId, teamId]);
 
   if (pipelines.length === 0) return null;
 
@@ -363,6 +386,70 @@ function ForecastSection() {
               ))}
             </tbody>
           </table>
+        </>
+      )}
+
+      {teams.length > 0 && (
+        <>
+          <h4>Forecast roll-up by rep</h4>
+          <p className="nova-hint">
+            Every rep on the selected team, including anyone with zero pipeline right now - shown explicitly
+            instead of silently disappearing from the roll-up, so a manager can tell "nothing in pipeline" apart
+            from "hasn't submitted yet".
+          </p>
+          {teams.length > 1 && (
+            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {byOwner && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Rep</th>
+                  <th>Deal count</th>
+                  <th>Total value</th>
+                  <th>Weighted (forecast)</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byOwner.owners.map((o) => (
+                  <tr key={o.userId}>
+                    <td>{o.userName}</td>
+                    <td>{o.count}</td>
+                    <td>{formatMoney(o.totalValue, baseCurrency)}</td>
+                    <td>{formatMoney(o.weightedValue, baseCurrency)}</td>
+                    <td>{o.hasPipeline ? "" : "No pipeline"}</td>
+                  </tr>
+                ))}
+                {byOwner.owners.length === 0 && (
+                  <tr>
+                    <td colSpan={5}>This team has no members yet.</td>
+                  </tr>
+                )}
+                <tr>
+                  <td>
+                    <strong>Team total</strong>
+                  </td>
+                  <td>
+                    <strong>{byOwner.teamTotal.count}</strong>
+                  </td>
+                  <td>
+                    <strong>{formatMoney(byOwner.teamTotal.totalValue, baseCurrency)}</strong>
+                  </td>
+                  <td>
+                    <strong>{formatMoney(byOwner.teamTotal.weightedValue, baseCurrency)}</strong>
+                  </td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          )}
         </>
       )}
 

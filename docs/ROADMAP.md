@@ -1101,6 +1101,15 @@ part of that explicit list.
   on the organizing host's calendar event. This completes Phase 2's
   Meetings & Calling part. See `docs/ARCHITECTURE.md` -> "Group meeting
   links" and `docs/CHANGELOG.md` 2026-12-18.
+- **Forecast roll-up by owner** (2026-12-18) - first item under Phase 2
+  / Forecasting, from a real HubSpot community-ideas complaint: a rep
+  with zero open pipeline simply vanishes from HubSpot's forecast
+  report instead of showing a visible "nothing in pipeline" status. New
+  `getForecastByOwnerReport` groups the existing weighted-forecast math
+  by `owner_id`, scoped to a Team via `TeamMembership`, listing every
+  team member explicitly (even at zero pipeline). See
+  `docs/ARCHITECTURE.md` -> "Forecast roll-up by owner" and
+  `docs/CHANGELOG.md` 2026-12-18.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1130,7 +1139,8 @@ otherwise fall.
    2026-12-17), Meetings & Calling (done - flexible buffer time &
    minimum notice, call recording playback & analytics, inbound call
    record-pop notification, and group meeting links all shipped,
-   2026-12-18), Forecasting.
+   2026-12-18), Forecasting (in progress - forecast roll-up by owner
+   shipped, 2026-12-18).
    *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*

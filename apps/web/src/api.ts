@@ -179,6 +179,16 @@ export interface ForecastByCategoryReportDto {
   categories: { category: ForecastCategory; totalValue: number; count: number }[];
 }
 
+export interface ForecastByOwnerReportDto {
+  pipelineId: string;
+  pipelineName: string;
+  teamId: string;
+  teamName: string;
+  valueProperty: string;
+  owners: { userId: string; userName: string; totalValue: number; weightedValue: number; count: number; hasPipeline: boolean }[];
+  teamTotal: { totalValue: number; weightedValue: number; count: number };
+}
+
 export interface MrrByMonthReportDto {
   pipelineId: string;
   pipelineName: string;
@@ -1409,6 +1419,12 @@ export const api = {
   getForecastByCategoryReport: (pipelineId: string, valueProperty?: string) =>
     request<ForecastByCategoryReportDto>(
       `/pipelines/${pipelineId}/forecast-by-category${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
+    ),
+  getForecastByOwnerReport: (pipelineId: string, teamId: string, valueProperty?: string) =>
+    request<ForecastByOwnerReportDto>(
+      `/pipelines/${pipelineId}/forecast-by-owner?teamId=${encodeURIComponent(teamId)}${
+        valueProperty ? `&valueProperty=${encodeURIComponent(valueProperty)}` : ""
+      }`,
     ),
   getMrrByMonthReport: (pipelineId: string) => request<MrrByMonthReportDto>(`/pipelines/${pipelineId}/mrr-by-month`),
   getReportOverview: () => request<ReportOverviewRowDto[]>("/reports/overview"),

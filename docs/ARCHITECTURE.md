@@ -5832,6 +5832,41 @@ property while ignoring `close_date` entirely when one is given, and
 skips a deal missing the requested property even though it has a
 `close_date`.
 
+## Forecast reconciliation (added 2026-12-18)
+
+Third item under Phase 2 / Forecasting (see `docs/ROADMAP.md` ->
+"Phased upgrade roadmap"). Grounded in a real HubSpot community-ideas
+complaint: HubSpot's stage-probability-weighted forecast and its deal-
+stage/category-based forecast can show two different, disconnected
+totals for the same pipeline, with no way to see why they differ -
+confusing reps and managers about which number is "real".
+
+Rather than hiding that gap, `getForecastReconciliationReport` puts
+both numbers side by side with the delta between them made explicit:
+`stageWeightedTotal` (the same `stageValue * stage.probability` math
+`getForecastReport`/`getPipelineReport` already use, closed-won at
+full weight) vs `repCommittedTotal` (the sum of deals a rep has
+actually marked "Commit" or "Best case" via `forecast_category` - a
+new `REP_COMMITTED_CATEGORIES` constant - their own subjective call,
+independent of what the stage model says). A large positive `delta`
+means the model is more optimistic than what reps have actually
+committed to; a large negative delta means reps have committed to
+deals the stage model doesn't yet weight that highly. Same open-deals
+(non-closed-lost) scope as the two sibling reports, and deliberately
+NOT bucketed by month/date - this is a right-now snapshot comparison,
+not a trend, so it's unaffected by the `dateProperty` feature above.
+
+New route: `GET /pipelines/:pipelineId/forecast-reconciliation`. Web:
+`Reports.tsx`'s `ForecastSection` gained a "Forecast reconciliation"
+card (stage-probability model, rep-committed total, delta, open deal
+count) right under the forecast-category breakdown.
+
+New tests:
+`pipelinesService.forecastReconciliation.integration.test.ts` -
+computes both totals and their delta independently (verified against
+hand-computed numbers), excludes closed-lost deals entirely, and
+reports an all-zero reconciliation for a pipeline with no open deals.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

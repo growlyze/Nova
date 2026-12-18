@@ -414,6 +414,87 @@ export async function getForecastByCategoryReport(
   };
 }
 
+/** A rep marking a deal "Commit" or "Best case" is the rep's own call that
+ * it's very likely to close - the natural "rep-committed" number to
+ * compare against the stage-probability model below. "Pipeline"/
+ * "Most likely"/unset deals are deliberately excluded - they're not yet a
+ * real commitment, same reasoning getForecastByCategoryReport's own
+ * category split already encodes. */
+const REP_COMMITTED_CATEGORIES = new Set<string>(["commit", "best_case"]);
+
+/**
+ * Forecast reconciliation (added 2026-12-18, see docs/ARCHITECTURE.md ->
+ * "Forecast reconciliation"). Third item under Phase 2 / Forecasting,
+ * grounded in a real HubSpot community-ideas complaint: HubSpot's
+ * stage-probability-weighted forecast and its deal-stage/category-based
+ * forecast can show two different, disconnected totals for the same
+ * pipeline with no way to see WHY they differ - confusing reps and
+ * managers about which number is "real".
+ *
+ * Rather than hiding that gap, this report puts both numbers side by side
+ * with the delta between them made explicit: `stageWeightedTotal` (the
+ * same stageValue * stage.probability math getForecastReport/
+ * getPipelineReport use, closed-won at full weight) vs `repCommittedTotal`
+ * (the sum of deals a rep has actually marked "Commit" or "Best case" via
+ * `forecast_category` - their own subjective call, independent of what the
+ * stage model says). A large positive delta means the model is more
+ * optimistic than what reps have actually committed to; a large negative
+ * delta means reps have committed to deals the stage model doesn't yet
+ * weight that highly. Same open-deals (non-closed-lost) scope as both
+ * sibling reports above, and deliberately NOT bucketed by month/date -
+ * this is a right-now snapshot comparison, not a trend.
+ */
+export async function getForecastReconciliationReport(
+  db: TenantDb,
+  params: { tenantId: string; pipelineId: string; valueProperty?: string },
+) {
+  const pipeline = await db.pipeline.findFirstOrThrow({
+    where: { id: params.pipelineId, tenantId: params.tenantId },
+    include: { stages: { orderBy: { order: "asc" } } },
+  });
+  const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
+  const valueProperty = params.valueProperty ?? "amount";
+  const currencies = await listCurrencies(db, params.tenantId);
+
+  let dealCount = 0;
+  let stageWeightedTotal = 0;
+  let repCommittedTotal = 0;
+
+  for (const stage of pipeline.stages) {
+    if (stage.isClosedLost) continue;
+    const records = await db.crmRecord.findMany({
+      where: { tenantId: params.tenantId, objectTypeId: objectType.id, properties: { path: ["stage_id"], equals: stage.id } },
+    });
+    const weight = stage.isClosedWon ? 1 : stage.probability;
+
+    for (const record of records) {
+      const props = record.properties as Record<string, unknown>;
+      const raw = props[valueProperty];
+      const rawNum = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(rawNum)) continue;
+      const num = convertToBase(currencies, rawNum, props.currency as string | undefined);
+
+      dealCount += 1;
+      stageWeightedTotal += num * weight;
+
+      const rawCategory = props.forecast_category;
+      if (typeof rawCategory === "string" && REP_COMMITTED_CATEGORIES.has(rawCategory)) {
+        repCommittedTotal += num;
+      }
+    }
+  }
+
+  return {
+    pipelineId: pipeline.id,
+    pipelineName: pipeline.name,
+    valueProperty,
+    dealCount,
+    stageWeightedTotal,
+    repCommittedTotal,
+    delta: stageWeightedTotal - repCommittedTotal,
+  };
+}
+
 /**
  * Forecast roll-up by owner, scoped to one Team (added 2026-12-18, see
  * docs/ARCHITECTURE.md -> "Forecast roll-up by owner"). Grounded in a real

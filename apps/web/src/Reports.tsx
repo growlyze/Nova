@@ -7,6 +7,7 @@ import {
   type DealSplitAttributionRowDto,
   type ForecastByCategoryReportDto,
   type ForecastByOwnerReportDto,
+  type ForecastReconciliationReportDto,
   type ForecastReportDto,
   type MrrByMonthReportDto,
   type ObjectTypeDto,
@@ -263,6 +264,7 @@ function ForecastSection() {
   const [teams, setTeams] = useState<TeamDto[]>([]);
   const [teamId, setTeamId] = useState("");
   const [byOwner, setByOwner] = useState<ForecastByOwnerReportDto | null>(null);
+  const [reconciliation, setReconciliation] = useState<ForecastReconciliationReportDto | null>(null);
   const [dealDateProperties, setDealDateProperties] = useState<{ name: string; label: string }[]>([]);
   const [dateProperty, setDateProperty] = useState("close_date");
   const [error, setError] = useState<string | null>(null);
@@ -311,6 +313,10 @@ function ForecastSection() {
     api
       .getMrrByMonthReport(pipelineId)
       .then(setMrr)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
+    api
+      .getForecastReconciliationReport(pipelineId)
+      .then(setReconciliation)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
   }, [pipelineId, dateProperty]);
 
@@ -410,6 +416,36 @@ function ForecastSection() {
                   <td>{formatMoney(c.totalValue, baseCurrency)}</td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {reconciliation && (
+        <>
+          <h4>Forecast reconciliation</h4>
+          <p className="nova-hint">
+            Two different forecast numbers for the same pipeline, side by side instead of disconnected: the
+            stage-probability model above vs. what reps have actually marked "Commit" or "Best case" themselves. A
+            large gap between them is informative, not a bug - it tells you whether the model is more optimistic
+            than your reps, or the other way around.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Stage-probability model</th>
+                <th>Rep-committed (Commit + Best case)</th>
+                <th>Delta</th>
+                <th>Open deal count</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>{formatMoney(reconciliation.stageWeightedTotal, baseCurrency)}</td>
+                <td>{formatMoney(reconciliation.repCommittedTotal, baseCurrency)}</td>
+                <td>{formatMoney(reconciliation.delta, baseCurrency)}</td>
+                <td>{reconciliation.dealCount}</td>
+              </tr>
             </tbody>
           </table>
         </>

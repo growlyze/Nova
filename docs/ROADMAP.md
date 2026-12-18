@@ -1117,6 +1117,15 @@ part of that explicit list.
   (defaults to `close_date`) so a tenant can forecast against any DATE
   property on Deal. See `docs/ARCHITECTURE.md` -> "Configurable
   forecast date field" and `docs/CHANGELOG.md` 2026-12-18.
+- **Forecast reconciliation** (2026-12-18) - third and final item under
+  Phase 2 / Forecasting, grounded in a real HubSpot community-ideas
+  complaint: HubSpot's stage-probability and category-based forecasts
+  can show two disconnected totals for the same pipeline with no way
+  to see why. New `getForecastReconciliationReport` puts both numbers
+  side by side with the delta between them made explicit. This
+  completes Phase 2's Forecasting part and Phase 2 (Sales Hub)
+  overall. See `docs/ARCHITECTURE.md` -> "Forecast reconciliation" and
+  `docs/CHANGELOG.md` 2026-12-18.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1146,9 +1155,9 @@ otherwise fall.
    2026-12-17), Meetings & Calling (done - flexible buffer time &
    minimum notice, call recording playback & analytics, inbound call
    record-pop notification, and group meeting links all shipped,
-   2026-12-18), Forecasting (in progress - forecast roll-up by owner
-   and configurable forecast date field shipped, 2026-12-18).
-   *(in progress)*
+   2026-12-18), Forecasting (done - forecast roll-up by owner,
+   configurable forecast date field, and forecast reconciliation all
+   shipped, 2026-12-18). *(done)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,

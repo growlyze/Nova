@@ -180,6 +180,16 @@ export interface ForecastByCategoryReportDto {
   categories: { category: ForecastCategory; totalValue: number; count: number }[];
 }
 
+export interface ForecastReconciliationReportDto {
+  pipelineId: string;
+  pipelineName: string;
+  valueProperty: string;
+  dealCount: number;
+  stageWeightedTotal: number;
+  repCommittedTotal: number;
+  delta: number;
+}
+
 export interface ForecastByOwnerReportDto {
   pipelineId: string;
   pipelineName: string;
@@ -1423,6 +1433,10 @@ export const api = {
   getForecastByCategoryReport: (pipelineId: string, valueProperty?: string) =>
     request<ForecastByCategoryReportDto>(
       `/pipelines/${pipelineId}/forecast-by-category${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
+    ),
+  getForecastReconciliationReport: (pipelineId: string, valueProperty?: string) =>
+    request<ForecastReconciliationReportDto>(
+      `/pipelines/${pipelineId}/forecast-reconciliation${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
     ),
   getForecastByOwnerReport: (pipelineId: string, teamId: string, valueProperty?: string) =>
     request<ForecastByOwnerReportDto>(

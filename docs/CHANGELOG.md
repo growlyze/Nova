@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Forecast reconciliation
+
+Phase 2 ("Sales Hub" -> "Forecasting") third and final item, grounded
+in a real HubSpot community-ideas complaint: HubSpot's stage-
+probability forecast and its category-based forecast can show two
+disconnected totals for the same pipeline with no way to see why they
+differ. New `getForecastReconciliationReport` puts both numbers side
+by side - the stage-probability model vs. what reps have actually
+marked "Commit"/"Best case" - with the delta between them made
+explicit instead of hidden across two separate reports. Web gained a
+"Forecast reconciliation" card on the Reports page. This completes
+Phase 2's Forecasting part and Phase 2 (Sales Hub) overall.
+
 ## 2026-12-18 - Configurable forecast date field
 
 Phase 2 ("Sales Hub" -> "Forecasting") second item, fixing a limitation

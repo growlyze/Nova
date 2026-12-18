@@ -1082,6 +1082,16 @@ model PageView {
   pageId       String
   page         LandingPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
   isConversion Boolean  @default(false)
+  /// Landing page click tracking (added 2026-12-19, see
+  /// docs/ARCHITECTURE.md -> "Landing page click tracking") - true when
+  /// this row represents a visitor clicking a "button" block's link
+  /// (routed through the /click redirect in publicPagesRoutes.ts) rather
+  /// than a page view or form-conversion. `clickTarget` is the
+  /// destination URL that was clicked, so getPageAnalytics can break
+  /// clicks down per link the same way bySource breaks views down per
+  /// traffic source.
+  isClick      Boolean  @default(false)
+  clickTarget  String?
   /// Traffic-source attribution (added 2026-11-30) - captured once at view
   /// time from the request's query string/Referer header, never updated.
   /// See pagesService.ts -> getPageAnalytics's bySource breakdown.

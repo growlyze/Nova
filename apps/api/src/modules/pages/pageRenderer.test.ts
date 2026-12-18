@@ -112,6 +112,42 @@ describe("renderPageHtml", () => {
     expect(withDynamic).toContain('"property":"lifecycle_stage"');
   });
 
+  it("renders a raw button href when no pageId is given (blog posts never pass one)", () => {
+    const html = renderPageHtml(
+      { title: "Test", blocks: [{ type: "button", text: "Go", href: "https://example.com" }] },
+      "acme",
+    );
+    expect(html).toContain('href="https://example.com/"');
+    expect(html).not.toContain("/click?to=");
+  });
+
+  it("routes a button href through the click-tracking redirect when pageId is given", () => {
+    const html = renderPageHtml(
+      { title: "Test", blocks: [{ type: "button", text: "Go", href: "https://example.com/pricing" }] },
+      "acme",
+      undefined,
+      undefined,
+      "page-123",
+    );
+    expect(html).toContain('href="');
+    expect(html).toContain("/public/pages/acme/page-123/click?to=");
+    expect(html).toContain(encodeURIComponent("https://example.com/pricing"));
+  });
+
+  it("routes a button nested inside a columns block through click tracking too", () => {
+    const html = renderPageHtml(
+      {
+        title: "Test",
+        blocks: [{ type: "columns", columns: [[{ type: "button", text: "Go", href: "https://example.com" }], []] }],
+      },
+      "acme",
+      undefined,
+      undefined,
+      "page-123",
+    );
+    expect(html).toContain("/public/pages/acme/page-123/click?to=");
+  });
+
   it("escapes a </script>-containing condition value so it can't break out of the inline swap script", () => {
     const html = renderPageHtml(
       {

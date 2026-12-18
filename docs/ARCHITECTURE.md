@@ -7058,6 +7058,46 @@ values is worth keeping) purely so `getFormAnalytics`'s new
 doing something, surfaced on the Forms page's per-form analytics line
 ("N blocked as spam").
 
+## Landing page click tracking (added 2026-12-19)
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Forms & Pages") third and final
+item, grounded in HubSpot's own Community Ideas forum explicitly
+requesting click tracking on landing pages, something HubSpot doesn't
+offer today (cited: "Track clicks on landing pages," idi-p/618267).
+
+Scoped to "button" blocks (the structured CTA element - not arbitrary
+links inside a tenant-authored "html" block, which would be too
+fragile to safely rewrite). `pageRenderer.ts`'s `clickTrackingUrl`
+routes a button's real href through a new server-side redirect first
+(`GET /public/pages/:tenantSlug/:pageId/click?to=<url>` in
+`publicPagesRoutes.ts`), the same "record then redirect" shape
+`ctaService.ts`'s existing CTA click tracking already uses - records a
+`PageView` row with the new `isClick: true`/`clickTarget` fields, then
+redirects on to the real destination (re-validated server-side via
+`safeUrl`, never trusting the round-tripped query param blind, same
+posture as the CTA click route). `renderBlock`'s `pageId` param is
+optional and threads through `renderBlocksToHtml`/
+`renderBlocksToHtmlWithDynamic`/`renderPageHtml` - omitted by
+`blogRenderer.ts` (click tracking is a landing-page-only feature, so a
+blog post's button renders its raw href unchanged) and passed by every
+landing-page caller (the public render route, the A/B test render
+route using the variant's own page id, and the authenticated preview
+route, which already promises byte-for-byte WYSIWYG with the public
+render). The A/B test's own auto-appended CTA button is deliberately
+NOT wrapped a second time - its href is already a server-built
+`/convert` redirect that records the A/B conversion itself
+(`publicAbTestRoutes.ts`); wrapping it again would just add an extra
+hop with no new information.
+
+Click rows share the `PageView` table with ordinary views/conversions
+(same model `CtaEvent` already uses for CTA views vs. clicks) but are
+a distinct event type - every `getPageAnalytics` query now explicitly
+excludes `isClick: true` rows from `totalViews`/`totalConversions`/the
+by-day trend, the same fix pattern as the honeypot feature's
+`isSpam` exclusion above. New `totalClicks`/`clickThroughRate` plus a
+`byClickTarget` breakdown (grouped by destination URL, mirroring
+`bySource`'s shape) surfaced on the Pages analytics card.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

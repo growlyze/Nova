@@ -108,7 +108,31 @@ function PageAnalytics({ pageId }: { pageId: string }) {
       <p>
         {analytics.totalViews} views &middot; {analytics.totalConversions} conversions &middot;{" "}
         {(analytics.conversionRate * 100).toFixed(1)}% conversion rate
+        {analytics.totalClicks > 0 && (
+          <>
+            {" "}
+            &middot; {analytics.totalClicks} button clicks &middot; {(analytics.clickThroughRate * 100).toFixed(1)}% click-through rate
+          </>
+        )}
       </p>
+      {analytics.byClickTarget.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>Button destination</th>
+              <th>Clicks</th>
+            </tr>
+          </thead>
+          <tbody>
+            {analytics.byClickTarget.map((t) => (
+              <tr key={t.target}>
+                <td>{t.target}</td>
+                <td>{t.count}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       {analytics.byDay.length > 0 && (
         <table>
           <thead>

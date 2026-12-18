@@ -34,10 +34,13 @@ export const THEME_VARS: Record<PageTheme, string> = {
  * renderPageHtml-only, below) - a blog post's dynamic block therefore
  * renders only its fallback content, server-side; see
  * renderBlocksToHtmlWithDynamic for the variant that also collects the
- * {id, condition} pairs the swap script needs. */
-export function renderBlocksToHtml(blocks: unknown, tenantSlug: string): string {
+ * {id, condition} pairs the swap script needs. `pageId` (added 2026-12-19)
+ * drives button-click tracking (see clickTrackingUrl below) - omitted by
+ * blogRenderer.ts, since click tracking is a landing-page-only feature;
+ * a "button" block renders its raw href when pageId is absent. */
+export function renderBlocksToHtml(blocks: unknown, tenantSlug: string, pageId?: string): string {
   const list = Array.isArray(blocks) ? (blocks as PageBlock[]) : [];
-  return list.map((b) => renderBlock(b, tenantSlug, { n: 0 })).join("\n");
+  return list.map((b) => renderBlock(b, tenantSlug, { n: 0 }, undefined, pageId)).join("\n");
 }
 
 export interface DynamicBlockRef {
@@ -49,12 +52,33 @@ export interface DynamicBlockRef {
  * condition} pairs needed to drive the client-side swap script - used only
  * by renderPageHtml (Pages, not Blog - see the client-side-swap limitation
  * noted on renderBlocksToHtml above). */
-export function renderBlocksToHtmlWithDynamic(blocks: unknown, tenantSlug: string): { html: string; dynamicBlocks: DynamicBlockRef[] } {
+export function renderBlocksToHtmlWithDynamic(
+  blocks: unknown,
+  tenantSlug: string,
+  pageId?: string,
+): { html: string; dynamicBlocks: DynamicBlockRef[] } {
   const list = Array.isArray(blocks) ? (blocks as PageBlock[]) : [];
   const counter = { n: 0 };
   const dynamicBlocks: DynamicBlockRef[] = [];
-  const html = list.map((b) => renderBlock(b, tenantSlug, counter, dynamicBlocks)).join("\n");
+  const html = list.map((b) => renderBlock(b, tenantSlug, counter, dynamicBlocks, pageId)).join("\n");
   return { html, dynamicBlocks };
+}
+
+/**
+ * Landing page click tracking (added 2026-12-19, see docs/ARCHITECTURE.md
+ * -> "Landing page click tracking") - grounded in a HubSpot Community
+ * Ideas thread explicitly asking for click tracking on landing pages,
+ * which HubSpot doesn't offer. Routes a button's real destination through
+ * a server-side redirect (same "record then redirect" shape as
+ * ctaService.ts's CTA click tracking) so the click actually gets counted
+ * before the visitor leaves. `safeUrl` already guarantees `href` is a
+ * real http(s) URL by the time this runs (or "#", which just round-trips
+ * through the redirect harmlessly) - defense-in-depth re-validation
+ * happens again server-side in the /click route itself, same posture as
+ * publicCtaRoutes.ts.
+ */
+function clickTrackingUrl(tenantSlug: string, pageId: string, href: string): string {
+  return `${brand.url}/public/pages/${encodeURIComponent(tenantSlug)}/${encodeURIComponent(pageId)}/click?to=${encodeURIComponent(href)}`;
 }
 
 /**
@@ -76,7 +100,13 @@ export function renderBlocksToHtmlWithDynamic(blocks: unknown, tenantSlug: strin
  * renderPageHtml appends can swap the div's content in-place once the
  * server tells it the visitor's condition matched - no second page load.
  */
-function renderBlock(block: PageBlock, tenantSlug: string, dynamicCounter: { n: number }, dynamicBlocks?: DynamicBlockRef[]): string {
+function renderBlock(
+  block: PageBlock,
+  tenantSlug: string,
+  dynamicCounter: { n: number },
+  dynamicBlocks?: DynamicBlockRef[],
+  pageId?: string,
+): string {
   switch (block.type) {
     case "heading": {
       const level = [1, 2, 3, 4].includes(Number(block.level)) ? Number(block.level) : 2;
@@ -86,8 +116,11 @@ function renderBlock(block: PageBlock, tenantSlug: string, dynamicCounter: { n: 
       return `<p>${escapeHtml(block.text)}</p>`;
     case "image":
       return `<img src="${safeUrl(block.url)}" alt="${escapeHtml(block.alt ?? "")}" style="max-width:100%;" />`;
-    case "button":
-      return `<p><a class="nova-page-button" href="${safeUrl(block.href)}">${escapeHtml(block.text)}</a></p>`;
+    case "button": {
+      const href = safeUrl(block.href);
+      const trackedHref = pageId ? clickTrackingUrl(tenantSlug, pageId, href) : href;
+      return `<p><a class="nova-page-button" href="${trackedHref}">${escapeHtml(block.text)}</a></p>`;
+    }
     case "divider":
       return "<hr />";
     case "spacer": {
@@ -99,7 +132,10 @@ function renderBlock(block: PageBlock, tenantSlug: string, dynamicCounter: { n: 
     case "columns": {
       const columns = Array.isArray(block.columns) ? (block.columns as PageBlock[][]) : [];
       const cols = columns
-        .map((col) => `<div class="nova-column">${col.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks)).join("\n")}</div>`)
+        .map(
+          (col) =>
+            `<div class="nova-column">${col.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks, pageId)).join("\n")}</div>`,
+        )
         .join("\n");
       return `<div class="nova-columns" style="--nova-column-count:${columns.length}">${cols}</div>`;
     }
@@ -108,8 +144,8 @@ function renderBlock(block: PageBlock, tenantSlug: string, dynamicCounter: { n: 
       dynamicBlocks?.push({ id, condition: block.condition });
       const fallbackBlocks = Array.isArray(block.fallbackBlocks) ? (block.fallbackBlocks as PageBlock[]) : [];
       const matchBlocks = Array.isArray(block.matchBlocks) ? (block.matchBlocks as PageBlock[]) : [];
-      const fallbackHtml = fallbackBlocks.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks)).join("\n");
-      const matchHtml = matchBlocks.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks)).join("\n");
+      const fallbackHtml = fallbackBlocks.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks, pageId)).join("\n");
+      const matchHtml = matchBlocks.map((b) => renderBlock(b, tenantSlug, dynamicCounter, dynamicBlocks, pageId)).join("\n");
       return `<div data-nova-dynamic="${id}">${fallbackHtml}</div><template data-nova-dynamic-match="${id}">${matchHtml}</template>`;
     }
     case "form":
@@ -174,12 +210,22 @@ export function renderPageHtml(
   // existing caller (pagesRoutes.ts preview, pageRenderer.test.ts) keeps
   // working unchanged.
   themeVarsOverride?: string,
+  // Landing page click tracking (added 2026-12-19) - the real LandingPage
+  // id this render is for, so "button" blocks route through
+  // clickTrackingUrl. Optional (and last) so every pre-existing call site
+  // that doesn't pass it keeps compiling; omitted, button hrefs render
+  // untracked, same as before this feature existed.
+  pageId?: string,
 ): string {
-  const { html: body, dynamicBlocks } = renderBlocksToHtmlWithDynamic(page.blocks, tenantSlug);
+  const { html: body, dynamicBlocks } = renderBlocksToHtmlWithDynamic(page.blocks, tenantSlug, pageId);
   const dynamicScript = renderDynamicContentScript(tenantSlug, dynamicBlocks);
   // A/B test variants get one automatically appended call-to-action
   // (abTestsService.ts) - not part of the tenant's own block content, so
   // it's rendered separately rather than injected into `blocks`.
+  // Deliberately NOT routed through clickTrackingUrl: its href is
+  // already a server-built /convert redirect that records the A/B
+  // conversion itself (publicAbTestRoutes.ts) - wrapping it in a second
+  // redirect would just add an extra hop for no new information.
   const ctaHtml = extraCta
     ? `\n<p><a class="nova-page-button" href="${safeUrl(extraCta.href)}">${escapeHtml(extraCta.text)}</a></p>`
     : "";

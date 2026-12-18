@@ -396,6 +396,14 @@ export async function getPublishedPageBySlug(db: TenantDb, tenantId: string, slu
   return db.landingPage.findFirst({ where: { tenantId, slug, status: "PUBLISHED" } });
 }
 
+/** Same "null, not throw" posture as getPublishedPageBySlug above - backs
+ * the click-tracking redirect route (publicPagesRoutes.ts), which is keyed
+ * by id (the id is what renderBlock bakes into each button's click URL),
+ * not slug. */
+export async function getPublishedPageById(db: TenantDb, tenantId: string, pageId: string) {
+  return db.landingPage.findFirst({ where: { tenantId, id: pageId, status: "PUBLISHED" } });
+}
+
 /** Fire-and-forget from the public render route - never blocks or fails
  * the page render itself (analytics is best-effort, not load-bearing).
  * `referrer`/`utm*` (added 2026-11-30) are captured once at view time from
@@ -408,6 +416,12 @@ export async function recordPageView(
     tenantId: string;
     pageId: string;
     isConversion?: boolean;
+    /** Landing page click tracking (added 2026-12-19) - set when this row
+     * represents a visitor clicking a button block's link rather than a
+     * page view/form-conversion. See docs/ARCHITECTURE.md -> "Landing
+     * page click tracking". */
+    isClick?: boolean;
+    clickTarget?: string | null;
     referrer?: string | null;
     utmSource?: string | null;
     utmMedium?: string | null;
@@ -419,6 +433,8 @@ export async function recordPageView(
       tenantId: params.tenantId,
       pageId: params.pageId,
       isConversion: params.isConversion ?? false,
+      isClick: params.isClick ?? false,
+      clickTarget: params.clickTarget || undefined,
       referrer: params.referrer || undefined,
       utmSource: params.utmSource || undefined,
       utmMedium: params.utmMedium || undefined,
@@ -433,11 +449,17 @@ export async function recordPageView(
 export async function getPageAnalytics(db: TenantDb, tenantId: string, pageId: string) {
   await db.landingPage.findFirstOrThrow({ where: { id: pageId, tenantId } });
 
-  const [totalViews, totalConversions, recentViews] = await Promise.all([
-    db.pageView.count({ where: { tenantId, pageId, isConversion: false } }),
-    db.pageView.count({ where: { tenantId, pageId, isConversion: true } }),
+  // Click rows (isClick: true - see "Landing page click tracking" below)
+  // share the PageView table with views/conversions but are a distinct
+  // event type, so every one of these queries excludes them explicitly
+  // rather than letting them silently inflate totalViews.
+  const [totalViews, totalConversions, totalClicks, byClickTargetRows, recentViews] = await Promise.all([
+    db.pageView.count({ where: { tenantId, pageId, isConversion: false, isClick: false } }),
+    db.pageView.count({ where: { tenantId, pageId, isConversion: true, isClick: false } }),
+    db.pageView.count({ where: { tenantId, pageId, isClick: true } }),
+    db.pageView.groupBy({ by: ["clickTarget"], where: { tenantId, pageId, isClick: true }, _count: { _all: true } }),
     db.pageView.findMany({
-      where: { tenantId, pageId, createdAt: { gte: new Date(Date.now() - 30 * 24 * 3600_000) } },
+      where: { tenantId, pageId, isClick: false, createdAt: { gte: new Date(Date.now() - 30 * 24 * 3600_000) } },
       select: { createdAt: true, isConversion: true, utmSource: true, referrer: true },
     }),
   ]);
@@ -472,11 +494,16 @@ export async function getPageAnalytics(db: TenantDb, tenantId: string, pageId: s
     totalViews,
     totalConversions,
     conversionRate: totalViews > 0 ? totalConversions / totalViews : 0,
+    totalClicks,
+    clickThroughRate: totalViews > 0 ? totalClicks / totalViews : 0,
     byDay: Array.from(byDay.entries())
       .map(([day, counts]) => ({ day, ...counts }))
       .sort((a, b) => a.day.localeCompare(b.day)),
     bySource: Array.from(bySource.entries())
       .map(([source, count]) => ({ source, count }))
+      .sort((a, b) => b.count - a.count),
+    byClickTarget: byClickTargetRows
+      .map((row) => ({ target: row.clickTarget ?? "unknown", count: row._count._all }))
       .sort((a, b) => b.count - a.count),
   };
 }

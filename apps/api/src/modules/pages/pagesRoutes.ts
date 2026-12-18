@@ -141,6 +141,7 @@ export async function pagesRoutes(app: FastifyInstance) {
       tenantSlug,
       undefined,
       themeVars,
+      pageId,
     );
     return { html };
   });

@@ -258,6 +258,11 @@ export interface PageAnalyticsDto {
   totalViews: number;
   totalConversions: number;
   conversionRate: number;
+  /** Landing page click tracking (added 2026-12-19) - see
+   * docs/ARCHITECTURE.md -> "Landing page click tracking". */
+  totalClicks: number;
+  clickThroughRate: number;
+  byClickTarget: { target: string; count: number }[];
   byDay: { day: string; views: number; conversions: number }[];
 }
 

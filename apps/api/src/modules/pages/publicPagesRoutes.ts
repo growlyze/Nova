@@ -3,8 +3,10 @@ import { z } from "zod";
 import { brand } from "@nova/config";
 import { prisma, withTenant } from "@nova/db";
 import { CONDITION_OPERATORS } from "../../lib/conditionMatching.js";
+import { safeUrl } from "../../lib/html.js";
 import {
   evaluateDynamicContentConditions,
+  getPublishedPageById,
   getPublishedPageBySlug,
   listPublishedPageSlugs,
   recordPageView,
@@ -62,7 +64,34 @@ export async function publicPagesRoutes(app: FastifyInstance) {
     const themeVars = await withTenant(tenant.id, (db) => resolveThemeVars(db, tenant.id, page));
 
     reply.type("text/html");
-    return renderPageHtml(page, tenantSlug, undefined, themeVars);
+    return renderPageHtml(page, tenantSlug, undefined, themeVars, page.id);
+  });
+
+  // Landing page click tracking (added 2026-12-19, see
+  // docs/ARCHITECTURE.md -> "Landing page click tracking") - every
+  // "button" block's href is rewritten by pageRenderer.ts's
+  // clickTrackingUrl to point here first; records a click PageView row,
+  // then redirects on to the real destination. Same "record then
+  // redirect" shape as publicCtaRoutes.ts's CTA click route, including
+  // re-validating the destination server-side rather than trusting the
+  // query param blind (it round-tripped through a visitor's browser).
+  app.get("/public/pages/:tenantSlug/:pageId/click", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const { tenantSlug, pageId } = req.params as { tenantSlug: string; pageId: string };
+    const { to } = req.query as { to?: string };
+
+    const tenant = await prisma.tenant.findUnique({ where: { slug: tenantSlug } });
+    if (!tenant) return reply.code(404).send("Not found");
+
+    const page = await withTenant(tenant.id, (db) => getPublishedPageById(db, tenant.id, pageId));
+    if (!page) return reply.code(404).send("Not found");
+
+    const destination = safeUrl(to ?? "#");
+    await withTenant(tenant.id, (db) =>
+      recordPageView(db, { tenantId: tenant.id, pageId, isClick: true, clickTarget: destination, referrer: req.headers.referer ?? null }),
+    ).catch((err) => app.log.error({ err }, "page click recording failed"));
+
+    if (destination === "#") return reply.code(500).send("This button's destination is misconfigured.");
+    return reply.redirect(destination);
   });
 
   // Backs the inline swap script renderPageHtml appends for pages with at

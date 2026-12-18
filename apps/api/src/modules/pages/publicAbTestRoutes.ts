@@ -40,6 +40,7 @@ export async function publicAbTestRoutes(app: FastifyInstance) {
         href: `${brand.url}/public/ab/${encodeURIComponent(tenantSlug)}/${encodeURIComponent(testSlug)}/convert?variant=${variant}&page=${encodeURIComponent(pageId)}`,
       },
       themeVars,
+      pageId,
     );
   });
 

@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-19 - Landing page click tracking
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Forms & Pages") third and final
+item, grounded in a HubSpot Community Ideas thread explicitly asking
+for click tracking on landing pages, which HubSpot doesn't offer
+today. Every "button" block's link now routes through a server-side
+click-tracking redirect (same "record then redirect" shape as the
+existing CTA click tracking) before reaching its real destination, so
+clicks on a landing page's buttons are counted. Pages analytics gained
+total clicks, click-through rate, and a per-destination breakdown.
+This completes Phase 3's Forms & Pages part.
+
 ## 2026-12-19 - Honeypot spam protection for lead forms
 
 Phase 3 ("Marketing Hub (+ CMS)" -> "Forms & Pages") second item,

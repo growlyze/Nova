@@ -928,6 +928,12 @@ export type LeadFormTriggerConfig =
   | { trigger: "scroll_percent"; percent: number }
   | { trigger: "exit_intent" };
 
+export type FieldRuleOperator = "equals" | "not_equals" | "is_not_empty" | "is_empty";
+export interface FieldRule {
+  fieldName: string;
+  showWhen: { property: string; operator: FieldRuleOperator; value?: string };
+}
+
 export interface LeadFormDto {
   id: string;
   name: string;
@@ -941,6 +947,9 @@ export interface LeadFormDto {
   widgetUrl: string | null;
   displayType: LeadFormDisplayType;
   triggerConfig: LeadFormTriggerConfig | null;
+  /** Conditional/dependent field visibility rules - see
+   * docs/ARCHITECTURE.md -> "Conditional/dependent form fields". */
+  fieldRules: FieldRule[] | null;
   createdAt: string;
 }
 
@@ -1552,10 +1561,13 @@ export const api = {
     successMessage?: string;
     displayType?: LeadFormDisplayType;
     triggerConfig?: LeadFormTriggerConfig;
+    fieldRules?: FieldRule[];
   }) => request<LeadFormDto>("/lead-forms", { method: "POST", body: JSON.stringify(data) }),
   deleteLeadForm: (formId: string) => request<void>(`/lead-forms/${formId}`, { method: "DELETE" }),
   updateLeadFormDisplay: (formId: string, data: { displayType: LeadFormDisplayType; triggerConfig: LeadFormTriggerConfig | null }) =>
     request<LeadFormDto>(`/lead-forms/${formId}/display`, { method: "PATCH", body: JSON.stringify(data) }),
+  updateLeadFormFieldRules: (formId: string, fieldRules: FieldRule[] | null) =>
+    request<LeadFormDto>(`/lead-forms/${formId}/field-rules`, { method: "PATCH", body: JSON.stringify({ fieldRules }) }),
   getFormAnalytics: (formId: string) => request<FormAnalyticsDto>(`/lead-forms/${formId}/analytics`),
   listCtas: () => request<CtaDto[]>("/ctas"),
   createCta: (data: { name: string; buttonText: string; targetUrl: string }) =>

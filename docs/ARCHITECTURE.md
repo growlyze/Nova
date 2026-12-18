@@ -6976,6 +6976,58 @@ attribution field in this app (`sequenceStepId`, `variant`, etc.).
 Web: a new "Email health" section on the Reports page (right after
 "Communications"), with "By list" and "By blast" tables.
 
+## Conditional/dependent form fields (added 2026-12-19)
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Forms & Pages") first item,
+grounded in HubSpot's own long-running Community Ideas threads
+("Enable multiple layers of dependent fields logic", idc-p/368864;
+"Forms: Conditional Logic", idi-p/219065): HubSpot caps conditional
+logic at one rule per property and gates the whole feature behind a
+Marketing/Content Hub Pro or Enterprise plan.
+
+`LeadForm.fieldRules` (JSONB, nullable) holds an array of
+`{ fieldName, showWhen: { property, operator, value? } }` -
+`fieldName` is the field a rule shows/hides, `showWhen.property` is
+the OTHER field whose answer controls it. Deliberately no per-property
+cap and no plan-gating: a trigger property can drive any number of
+dependent fields, and a dependent field can itself be a trigger for a
+further field, so multi-layer chains fall out for free rather than
+needing special-casing - the exact shape the HubSpot threads above ask
+for. `operator` is one of `equals` / `not_equals` / `is_not_empty` /
+`is_empty` (`FIELD_RULE_OPERATORS` in `leadFormsService.ts`).
+
+`validateFieldRules` (called from `createLeadForm` and the new
+`updateLeadFormFieldRules`) rejects: a rule referencing a field not on
+the form, a field gating its own visibility, more than one rule per
+field (matching HubSpot's cap would be the regression here, so this
+check is about "well-formed," not "one rule per property"), a missing
+`value` for `equals`/`not_equals`, and any cycle (walked via each
+rule's chain of `showWhen.property` back-references).
+
+`evaluateFieldVisibility` resolves a field's visibility by recursively
+resolving its trigger's visibility first - a dependent field is
+treated as hidden whenever its own trigger is hidden, so hiding the
+top of a chain hides everything beneath it. Used in two places that
+must agree: `submitLeadForm` (server-side, authoritative - drops a
+hidden field's submitted value even if a direct POST tried to set
+one, so a visitor can't bypass a hidden required field or write
+garbage into a property they were never shown a control for) and a
+small vanilla-JS block `formRenderer.ts` injects into the rendered
+form HTML (`fieldRulesScript` - a client-side mirror of the exact same
+switch statement, since there's no round-trip to the server while a
+visitor is filling the form out). Each rendered field is now wrapped
+in `<div data-field="name">` so that script has something to toggle
+`display: none` on.
+
+Routes: `POST /lead-forms` accepts an optional `fieldRules` array;
+`PATCH /lead-forms/:id/field-rules` (mirrors the existing
+`PATCH /lead-forms/:id/display` shape) replaces them wholesale -
+`fieldRules: null` or `[]` clears every rule back to "every field
+always visible." Web: a shared `FieldRulesBuilder` (add/remove
+dependent-field/trigger-field/operator/value rows) used by both the
+"New form" creation flow and each existing form's "Field rules"
+inline editor on the Forms page.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -47,6 +47,67 @@ function renderField(prop: PropertyLike): string {
   return `<label>${escapeHtml(prop.label)}<input type="${inputTypeFor(prop.fieldType)}" name="${escapeHtml(prop.name)}" ${required} /></label>`;
 }
 
+interface FieldRuleLike {
+  fieldName: string;
+  showWhen: { property: string; operator: "equals" | "not_equals" | "is_not_empty" | "is_empty"; value?: string };
+}
+
+/** Client-side mirror of leadFormsService.ts's evaluateFieldVisibility -
+ * there's no round-trip to the server while a visitor is filling the form
+ * out, so the same showWhen semantics are duplicated here as vanilla JS to
+ * toggle field wrappers live. submitLeadForm re-applies the real check
+ * server-side regardless, so this script is UX only, never the source of
+ * truth. */
+function fieldRulesScript(fieldRules: FieldRuleLike[]): string {
+  const rulesJson = JSON.stringify(fieldRules).replace(/</g, "\\u003c");
+  return `<script>
+(function () {
+  var rules = ${rulesJson};
+  var form = document.currentScript.closest("form");
+  var ruleByField = {};
+  rules.forEach(function (r) { ruleByField[r.fieldName] = r; });
+
+  function getValue(name) {
+    var el = form.elements[name];
+    if (!el) return "";
+    if (el.type === "checkbox") return el.checked ? (el.value || "true") : "";
+    return el.value || "";
+  }
+
+  function isVisible(name, cache) {
+    if (Object.prototype.hasOwnProperty.call(cache, name)) return cache[name];
+    var rule = ruleByField[name];
+    if (!rule) { cache[name] = true; return true; }
+    var triggerVisible = isVisible(rule.showWhen.property, cache);
+    var raw = triggerVisible ? getValue(rule.showWhen.property) : "";
+    var visible;
+    switch (rule.showWhen.operator) {
+      case "equals": visible = raw === rule.showWhen.value; break;
+      case "not_equals": visible = raw !== rule.showWhen.value; break;
+      case "is_not_empty": visible = raw !== ""; break;
+      case "is_empty": visible = raw === ""; break;
+      default: visible = true;
+    }
+    cache[name] = visible;
+    return visible;
+  }
+
+  function update() {
+    var cache = {};
+    Object.keys(ruleByField).forEach(function (name) {
+      var visible = isVisible(name, cache);
+      var wrapper = form.querySelector('[data-field="' + name + '"]');
+      if (wrapper) wrapper.style.display = visible ? "" : "none";
+    });
+  }
+
+  form.addEventListener("input", update);
+  form.addEventListener("change", update);
+  update();
+})();
+</script>`;
+}
+
 export function renderLeadFormHtml(params: {
   formName: string;
   actionUrl: string;
@@ -63,12 +124,17 @@ export function renderLeadFormHtml(params: {
    * form-level source fallback for a newly created Contact when no visitor
    * history exists yet. See leadFormsService.ts's submitLeadForm. */
   utmSource?: string;
+  /** Conditional/dependent field visibility rules - see
+   * leadFormsService.ts's FieldRule. Drives fieldRulesScript below; absent
+   * or empty means every field is always visible (no script injected). */
+  fieldRules?: FieldRuleLike[] | null;
 }): string {
-  const fields = params.properties.map(renderField).join("\n");
+  const fields = params.properties.map((p) => `<div data-field="${escapeHtml(p.name)}">${renderField(p)}</div>`).join("\n");
   const visitorField = params.visitorToken
     ? `<input type="hidden" name="visitorToken" value="${escapeHtml(params.visitorToken)}" />`
     : "";
   const utmField = params.utmSource ? `<input type="hidden" name="utmSource" value="${escapeHtml(params.utmSource)}" />` : "";
+  const script = params.fieldRules && params.fieldRules.length > 0 ? fieldRulesScript(params.fieldRules) : "";
 
   return baseHtmlPage(
     params.formName,
@@ -77,7 +143,8 @@ ${visitorField}
 ${utmField}
 ${fields}
 <button type="submit">Submit</button>
-</form>`,
+</form>
+${script}`,
   );
 }
 

@@ -2020,6 +2020,22 @@ model LeadForm {
   /// { trigger: "exit_intent" }. Validated in leadFormsService.ts.
   triggerConfig   Json?
 
+  /// Conditional/dependent field visibility rules (added 2026-12-19, see
+  /// docs/ARCHITECTURE.md -> "Conditional/dependent form fields") -
+  /// grounded in HubSpot's own long-running community complaints that
+  /// conditional logic is capped at one rule per property and gated
+  /// behind a Pro/Enterprise plan. Shape: array of
+  /// { fieldName: string, showWhen: { property: string, operator:
+  /// "equals" | "not_equals" | "is_not_empty" | "is_empty", value?:
+  /// string } }. `fieldName` is the field this rule shows/hides;
+  /// `showWhen.property` is the OTHER field whose answer controls it -
+  /// unlike HubSpot, a trigger property can drive any number of
+  /// dependent fields, and a dependent field can itself be a trigger for
+  /// a further field, so multi-layer chains fall out for free rather
+  /// than needing special-casing. Validated (no self-reference, no
+  /// cycles, both ends must be in fieldNames) in leadFormsService.ts.
+  fieldRules      Json?
+
   views LeadFormView[]
 
   @@index([tenantId, campaignId])

@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { withTenant } from "@nova/db";
 import { brand } from "@nova/config";
 import { ValidationError } from "../records/recordsService.js";
-import { getPublicLeadForm, recordFormView, submitLeadForm } from "./leadFormsService.js";
+import { getPublicLeadForm, recordFormView, submitLeadForm, type FieldRule } from "./leadFormsService.js";
 import { renderLeadFormHtml, renderLeadFormResultHtml } from "./formRenderer.js";
 import { renderPopupFormScript } from "../../lib/popupFormScript.js";
 
@@ -57,6 +57,7 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
         .filter((p): p is NonNullable<typeof p> => !!p),
       visitorToken,
       utmSource,
+      fieldRules: result.form.fieldRules as FieldRule[] | null,
     });
   });
 

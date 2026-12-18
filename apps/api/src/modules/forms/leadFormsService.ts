@@ -7,6 +7,107 @@ import { identifyVisitor } from "../tracking/trackingService.js";
 export const DISPLAY_TYPES = ["inline", "popup", "slide_in", "banner"] as const;
 export type LeadFormDisplayType = (typeof DISPLAY_TYPES)[number];
 
+export const FIELD_RULE_OPERATORS = ["equals", "not_equals", "is_not_empty", "is_empty"] as const;
+export type FieldRuleOperator = (typeof FIELD_RULE_OPERATORS)[number];
+export interface FieldRule {
+  /** The field this rule shows/hides. */
+  fieldName: string;
+  showWhen: { property: string; operator: FieldRuleOperator; value?: string };
+}
+
+/**
+ * Conditional/dependent form fields (added 2026-12-19, see
+ * docs/ARCHITECTURE.md -> "Conditional/dependent form fields") - validates
+ * at the one place fieldRules can be set, same posture as
+ * validateDisplayRules above. Unlike HubSpot (one rule per property,
+ * gated behind Pro/Enterprise), there's no cap here and no tier to gate -
+ * the only hard requirements are that both ends of every rule are real
+ * fields on this form, a field doesn't gate itself, and there's no cycle
+ * (A shows B, B shows A) that would make every field in the cycle
+ * permanently hidden.
+ */
+function validateFieldRules(fieldNames: string[], fieldRules: FieldRule[] | undefined): void {
+  if (!fieldRules) return;
+  const validNames = new Set(fieldNames);
+  const ruleByField = new Map<string, FieldRule>();
+
+  for (const rule of fieldRules) {
+    if (!validNames.has(rule.fieldName)) {
+      throw new ValidationError(`fieldRules references unknown field "${rule.fieldName}".`);
+    }
+    if (!validNames.has(rule.showWhen.property)) {
+      throw new ValidationError(`fieldRules references unknown trigger field "${rule.showWhen.property}".`);
+    }
+    if (rule.fieldName === rule.showWhen.property) {
+      throw new ValidationError(`A field can't gate its own visibility ("${rule.fieldName}").`);
+    }
+    if (!FIELD_RULE_OPERATORS.includes(rule.showWhen.operator)) {
+      throw new ValidationError(`fieldRules operator must be one of: ${FIELD_RULE_OPERATORS.join(", ")}.`);
+    }
+    if ((rule.showWhen.operator === "equals" || rule.showWhen.operator === "not_equals") && !rule.showWhen.value) {
+      throw new ValidationError(`"${rule.showWhen.operator}" requires a value to compare against.`);
+    }
+    if (ruleByField.has(rule.fieldName)) {
+      throw new ValidationError(`fieldRules has more than one rule for field "${rule.fieldName}".`);
+    }
+    ruleByField.set(rule.fieldName, rule);
+  }
+
+  // Cycle check: walk each field's dependency chain (fieldName -> its
+  // trigger property -> that property's own trigger property -> ...);
+  // if the walk revisits a node already on the current path, that's a
+  // cycle.
+  for (const startField of ruleByField.keys()) {
+    const path = new Set<string>();
+    let current: string | undefined = startField;
+    while (current) {
+      if (path.has(current)) {
+        throw new ValidationError(`fieldRules has a cycle involving "${current}".`);
+      }
+      path.add(current);
+      current = ruleByField.get(current)?.showWhen.property;
+    }
+  }
+}
+
+/** Multi-layer-aware: a dependent field whose own trigger field is itself
+ * hidden is treated as hidden too (the user never saw the trigger field,
+ * so its raw value - whatever it happens to hold - shouldn't count). No
+ * depth limit needed - validateFieldRules already rejects cycles at
+ * creation/update time. */
+function evaluateFieldVisibility(
+  fieldName: string,
+  values: Record<string, string>,
+  ruleByField: Map<string, FieldRule>,
+  cache: Map<string, boolean>,
+): boolean {
+  if (cache.has(fieldName)) return cache.get(fieldName)!;
+  const rule = ruleByField.get(fieldName);
+  if (!rule) {
+    cache.set(fieldName, true);
+    return true;
+  }
+  const triggerVisible = evaluateFieldVisibility(rule.showWhen.property, values, ruleByField, cache);
+  const rawValue = triggerVisible ? (values[rule.showWhen.property] ?? "") : "";
+  let visible: boolean;
+  switch (rule.showWhen.operator) {
+    case "equals":
+      visible = rawValue === rule.showWhen.value;
+      break;
+    case "not_equals":
+      visible = rawValue !== rule.showWhen.value;
+      break;
+    case "is_not_empty":
+      visible = rawValue !== "";
+      break;
+    case "is_empty":
+      visible = rawValue === "";
+      break;
+  }
+  cache.set(fieldName, visible);
+  return visible;
+}
+
 export type LeadFormTriggerConfig =
   | { trigger: "time_delay"; delaySeconds: number }
   | { trigger: "scroll_percent"; percent: number }
@@ -56,6 +157,7 @@ export async function createLeadForm(
     successMessage?: string;
     displayType?: string;
     triggerConfig?: LeadFormTriggerConfig;
+    fieldRules?: FieldRule[];
     createdBy: string;
   },
 ) {
@@ -65,6 +167,7 @@ export async function createLeadForm(
 
   const displayType = params.displayType ?? "inline";
   validateDisplayRules(displayType, params.triggerConfig);
+  validateFieldRules(fieldNames, params.fieldRules);
 
   return db.leadForm.create({
     data: {
@@ -75,7 +178,30 @@ export async function createLeadForm(
       successMessage: params.successMessage,
       displayType,
       triggerConfig: displayType === "inline" || !params.triggerConfig ? undefined : params.triggerConfig,
+      fieldRules:
+        params.fieldRules && params.fieldRules.length > 0 ? (params.fieldRules as unknown as Prisma.InputJsonValue) : undefined,
       createdBy: params.createdBy,
+    },
+    include: { objectType: true },
+  });
+}
+
+/** Editing a form's conditional field-visibility rules after creation -
+ * its own endpoint, same "one concern per update function" shape as
+ * updateLeadFormDisplay below (not bundled into it - display rules and
+ * field rules are unrelated concerns that happen to live on the same
+ * row). `fieldRules: null`/`[]` clears every rule (back to "every field
+ * always visible"). */
+export async function updateLeadFormFieldRules(db: TenantDb, params: { tenantId: string; formId: string; fieldRules: FieldRule[] | null }) {
+  const form = await db.leadForm.findFirstOrThrow({ where: { id: params.formId, tenantId: params.tenantId } });
+  const fieldNames = form.fieldNames as string[];
+  validateFieldRules(fieldNames, params.fieldRules ?? undefined);
+
+  return db.leadForm.update({
+    where: { id: form.id },
+    data: {
+      fieldRules:
+        params.fieldRules && params.fieldRules.length > 0 ? (params.fieldRules as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
     },
     include: { objectType: true },
   });
@@ -235,8 +361,17 @@ export async function submitLeadForm(params: {
     });
     const fieldNames = form.fieldNames as string[];
 
+    // Hidden fields (per fieldRules) are dropped server-side too, not just
+    // hidden in the rendered HTML - otherwise a direct POST to the submit
+    // endpoint could set a value the visitor was never shown a control for.
+    const fieldRules = (form.fieldRules as FieldRule[] | null) ?? undefined;
+    const ruleByField = new Map<string, FieldRule>();
+    for (const rule of fieldRules ?? []) ruleByField.set(rule.fieldName, rule);
+    const visibilityCache = new Map<string, boolean>();
+
     const properties: Record<string, unknown> = {};
     for (const name of fieldNames) {
+      if (!evaluateFieldVisibility(name, params.values, ruleByField, visibilityCache)) continue;
       const raw = params.values[name];
       if (raw !== undefined && raw !== "") properties[name] = raw;
     }

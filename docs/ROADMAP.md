@@ -1161,8 +1161,10 @@ otherwise fall.
 3. **Marketing Hub (+ CMS)** - Email/Blasts (done - bounce/complaint
    suppression webhook, per-contact send-time personalization, and the
    bounce/complaint-rate health dashboard all shipped, 2026-12-18), Forms
-   & Pages, Workflows & Automation, Lead Scoring & Attribution. *(in
-   progress)*
+   & Pages (in progress - conditional/dependent form fields shipped
+   2026-12-19; honeypot spam protection and landing page click tracking
+   still to come), Workflows & Automation, Lead Scoring & Attribution.
+   *(in progress)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,
    Conversations & Live Chat, Surveys. *(not started)*
 5. **Reporting + Operations Hub** - Reports & Dashboards, Data Quality &

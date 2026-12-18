@@ -3,13 +3,30 @@ import { z } from "zod";
 import { brand } from "@nova/config";
 import { withTenant } from "@nova/db";
 import { requireSession } from "../../plugins/auth.js";
-import { createLeadForm, deleteLeadForm, getFormAnalytics, listLeadForms, updateLeadFormDisplay } from "./leadFormsService.js";
+import {
+  createLeadForm,
+  deleteLeadForm,
+  FIELD_RULE_OPERATORS,
+  getFormAnalytics,
+  listLeadForms,
+  updateLeadFormDisplay,
+  updateLeadFormFieldRules,
+} from "./leadFormsService.js";
 
 const TriggerConfigSchema = z.union([
   z.object({ trigger: z.literal("time_delay"), delaySeconds: z.number().positive() }),
   z.object({ trigger: z.literal("scroll_percent"), percent: z.number().positive().max(100) }),
   z.object({ trigger: z.literal("exit_intent") }),
 ]);
+
+const FieldRuleSchema = z.object({
+  fieldName: z.string().min(1),
+  showWhen: z.object({
+    property: z.string().min(1),
+    operator: z.enum(FIELD_RULE_OPERATORS),
+    value: z.string().optional(),
+  }),
+});
 
 const CreateBody = z.object({
   name: z.string().min(1),
@@ -18,11 +35,16 @@ const CreateBody = z.object({
   successMessage: z.string().optional(),
   displayType: z.enum(["inline", "popup", "slide_in", "banner"]).optional(),
   triggerConfig: TriggerConfigSchema.optional(),
+  fieldRules: z.array(FieldRuleSchema).optional(),
 });
 
 const UpdateDisplayBody = z.object({
   displayType: z.enum(["inline", "popup", "slide_in", "banner"]),
   triggerConfig: TriggerConfigSchema.nullable(),
+});
+
+const UpdateFieldRulesBody = z.object({
+  fieldRules: z.array(FieldRuleSchema).nullable(),
 });
 
 /** `widgetUrl` is only meaningful for a non-"inline" displayType - the
@@ -57,6 +79,7 @@ export async function leadFormsRoutes(app: FastifyInstance) {
         successMessage: body.successMessage,
         displayType: body.displayType,
         triggerConfig: body.triggerConfig,
+        fieldRules: body.fieldRules,
         createdBy: session.userId,
       });
       const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
@@ -82,6 +105,22 @@ export async function leadFormsRoutes(app: FastifyInstance) {
         formId: id,
         displayType: body.displayType,
         triggerConfig: body.triggerConfig,
+      });
+      const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
+      return { updated, tenant };
+    });
+    return withEmbedUrls(updated, tenant.slug);
+  });
+
+  app.patch("/lead-forms/:id/field-rules", async (req) => {
+    const session = requireSession(req);
+    const { id } = req.params as { id: string };
+    const body = UpdateFieldRulesBody.parse(req.body);
+    const { updated, tenant } = await withTenant(session.tenantId, async (db) => {
+      const updated = await updateLeadFormFieldRules(db, {
+        tenantId: session.tenantId,
+        formId: id,
+        fieldRules: body.fieldRules,
       });
       const tenant = await db.tenant.findUniqueOrThrow({ where: { id: session.tenantId } });
       return { updated, tenant };

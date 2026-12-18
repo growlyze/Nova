@@ -1,5 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type FormAnalyticsDto, type LeadFormDisplayType, type LeadFormDto, type LeadFormTriggerConfig } from "./api.js";
+import {
+  api,
+  type FieldRule,
+  type FieldRuleOperator,
+  type FormAnalyticsDto,
+  type LeadFormDisplayType,
+  type LeadFormDto,
+  type LeadFormTriggerConfig,
+} from "./api.js";
 import { useObjectTypes } from "./objectTypesContext.js";
 
 function FormAnalytics({ formId }: { formId: string }) {
@@ -95,6 +103,149 @@ function DisplayRulesFields({
   );
 }
 
+const FIELD_RULE_OPERATOR_LABELS: Record<FieldRuleOperator, string> = {
+  equals: "equals",
+  not_equals: "does not equal",
+  is_not_empty: "is not empty",
+  is_empty: "is empty",
+};
+
+/**
+ * Conditional/dependent field rules (added 2026-12-19, see
+ * docs/ARCHITECTURE.md -> "Conditional/dependent form fields") - unlike
+ * HubSpot's one-rule-per-property cap, any field can be a trigger for any
+ * number of dependents, and a dependent can itself trigger a further
+ * field, so multi-layer chains just fall out of this flat list. Shared by
+ * the "New form" creation controls and each existing form's "Field rules"
+ * editor below.
+ */
+function FieldRulesBuilder({
+  fieldNames,
+  rules,
+  setRules,
+}: {
+  fieldNames: string[];
+  rules: FieldRule[];
+  setRules: (rules: FieldRule[]) => void;
+}) {
+  function addRule() {
+    const [first, second] = fieldNames;
+    if (!first || !second) return;
+    setRules([...rules, { fieldName: second, showWhen: { property: first, operator: "equals", value: "" } }]);
+  }
+
+  function updateRule(index: number, updater: (rule: FieldRule) => FieldRule) {
+    setRules(rules.map((r, i) => (i === index ? updater(r) : r)));
+  }
+
+  function removeRule(index: number) {
+    setRules(rules.filter((_, i) => i !== index));
+  }
+
+  if (fieldNames.length < 2) return null;
+
+  return (
+    <div className="field-rules-builder">
+      <p className="nova-hint">Conditional fields: show a field only when another field has a certain value.</p>
+      {rules.map((rule, i) => (
+        <div key={i} className="inline-form">
+          <span>Show</span>
+          <select value={rule.fieldName} onChange={(e) => updateRule(i, (r) => ({ ...r, fieldName: e.target.value }))}>
+            {fieldNames.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <span>when</span>
+          <select
+            value={rule.showWhen.property}
+            onChange={(e) => updateRule(i, (r) => ({ ...r, showWhen: { ...r.showWhen, property: e.target.value } }))}
+          >
+            {fieldNames.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <select
+            value={rule.showWhen.operator}
+            onChange={(e) =>
+              updateRule(i, (r) => ({ ...r, showWhen: { ...r.showWhen, operator: e.target.value as FieldRuleOperator } }))
+            }
+          >
+            {(Object.keys(FIELD_RULE_OPERATOR_LABELS) as FieldRuleOperator[]).map((op) => (
+              <option key={op} value={op}>
+                {FIELD_RULE_OPERATOR_LABELS[op]}
+              </option>
+            ))}
+          </select>
+          {(rule.showWhen.operator === "equals" || rule.showWhen.operator === "not_equals") && (
+            <input
+              placeholder="Value"
+              value={rule.showWhen.value ?? ""}
+              onChange={(e) => updateRule(i, (r) => ({ ...r, showWhen: { ...r.showWhen, value: e.target.value } }))}
+            />
+          )}
+          <button type="button" onClick={() => removeRule(i)}>
+            Remove
+          </button>
+        </div>
+      ))}
+      <button type="button" onClick={addRule}>
+        + Add conditional rule
+      </button>
+    </div>
+  );
+}
+
+function FieldRulesEditor({ form, onSaved }: { form: LeadFormDto; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [rules, setRules] = useState<FieldRule[]>(form.fieldRules ?? []);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    try {
+      await api.updateLeadFormFieldRules(form.id, rules.length > 0 ? rules : null);
+      setEditing(false);
+      setError(null);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update field rules");
+    }
+  }
+
+  if (!editing) {
+    return (
+      <p className="nova-hint">
+        Conditional rules: {form.fieldRules && form.fieldRules.length > 0 ? form.fieldRules.length : "none"}{" "}
+        <button
+          type="button"
+          onClick={() => {
+            setRules(form.fieldRules ?? []);
+            setEditing(true);
+          }}
+        >
+          Change
+        </button>
+      </p>
+    );
+  }
+
+  return (
+    <div className="inline-form">
+      <FieldRulesBuilder fieldNames={form.fieldNames} rules={rules} setRules={setRules} />
+      <button type="button" onClick={save}>
+        Save
+      </button>
+      <button type="button" onClick={() => setEditing(false)}>
+        Cancel
+      </button>
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
 function FormDisplayEditor({ form, onSaved }: { form: LeadFormDto; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
   const [displayType, setDisplayType] = useState<LeadFormDisplayType>(form.displayType);
@@ -164,6 +315,7 @@ export function Forms() {
   const [triggerType, setTriggerType] = useState<TriggerType>("immediate");
   const [delaySeconds, setDelaySeconds] = useState(5);
   const [percent, setPercent] = useState(50);
+  const [fieldRules, setFieldRules] = useState<FieldRule[]>([]);
 
   async function refresh() {
     try {
@@ -183,6 +335,9 @@ export function Forms() {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
       else next.add(name);
+      // Drop any rule that now references a field no longer selected,
+      // otherwise the server would reject the whole create() call.
+      setFieldRules((rules) => rules.filter((r) => next.has(r.fieldName) && next.has(r.showWhen.property)));
       return next;
     });
   }
@@ -198,6 +353,7 @@ export function Forms() {
         successMessage: successMessage || undefined,
         displayType,
         triggerConfig: triggerConfigFrom(triggerType, delaySeconds, percent),
+        fieldRules: fieldRules.length > 0 ? fieldRules : undefined,
       });
       setName("");
       setObjectTypeName("");
@@ -205,6 +361,7 @@ export function Forms() {
       setSuccessMessage("");
       setDisplayType("inline");
       setTriggerType("immediate");
+      setFieldRules([]);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create form");
@@ -266,6 +423,7 @@ export function Forms() {
           percent={percent}
           setPercent={setPercent}
         />
+        <FieldRulesBuilder fieldNames={Array.from(fieldNames)} rules={fieldRules} setRules={setFieldRules} />
         <button type="submit" disabled={!objectTypeName || fieldNames.size === 0}>
           Create form
         </button>
@@ -280,6 +438,7 @@ export function Forms() {
           </strong>
           <FormAnalytics formId={f.id} />
           <FormDisplayEditor form={f} onSaved={refresh} />
+          <FieldRulesEditor form={f} onSaved={refresh} />
           <p>
             <a href={f.embedUrl} target="_blank" rel="noreferrer">
               Preview

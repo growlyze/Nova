@@ -2,6 +2,22 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-19 - Conditional/dependent form fields
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Forms & Pages") first item,
+grounded in HubSpot's own Community Ideas threads asking for "multiple
+layers of dependent fields logic" - HubSpot caps conditional logic at
+one rule per property and gates it behind Marketing/Content Hub Pro or
+Enterprise. New `LeadForm.fieldRules` lets any field show/hide based on
+another field's value, with no per-property cap and no plan-gating -
+a trigger field can drive multiple dependents, and a dependent can
+itself trigger a further field, so multi-layer chains work out of the
+box. Enforced both server-side (`submitLeadForm` drops a hidden
+field's value even on a direct POST) and client-side (a small injected
+script toggles field visibility live as a visitor fills the form in).
+Web gained a shared rule-builder UI on the Forms page, used by both the
+"New form" flow and a per-form "Field rules" editor.
+
 ## 2026-12-18 - Bounce/complaint-rate health dashboard
 
 Phase 3 ("Marketing Hub (+ CMS)" -> "Email/Blasts") third and final item,

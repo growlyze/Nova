@@ -2,6 +2,21 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Bounce/complaint suppression webhook
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Email/Blasts") first item, grounded
+in a real HubSpot Ideas/Community complaint: bounce handling is opaque
+and bounces/complaints never auto-suppress an address unless it goes
+through HubSpot's own (also-criticized) global bounce logic. Nova's
+`EmailSuppression` previously only ever filled via the unsubscribe link.
+Added a manual-add route (`POST /email-suppressions`) for an address a
+tenant already knows is bad, plus a generic per-tenant bounce/complaint
+webhook (`POST /inbound/email-bounce/:token`, same lazily-created
+unguessable-token pattern as the existing inbound-email address) that
+any ESP's bounce webhook can be pointed at to auto-suppress. Web gained
+a suppression-add form and a "Bounce & complaint webhook" URL panel on
+Settings.
+
 ## 2026-12-18 - Forecast reconciliation
 
 Phase 2 ("Sales Hub" -> "Forecasting") third and final item, grounded

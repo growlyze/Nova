@@ -6849,6 +6849,43 @@ table - a "Request approval from..." picker on `draft`/`rejected`, an
 "Approve"/"Reject" pair (shown only to the assigned approver or an
 owner/admin) on `pending_approval`, and the rejection note on `rejected`.
 
+## Bounce/complaint suppression webhook (added 2026-12-18)
+
+Nova's email blast suppression (`EmailSuppression`, checked before every
+send) previously only ever filled from the public unsubscribe link - a
+hard bounce or spam complaint never auto-suppressed, which is exactly the
+gap real HubSpot users complain about (HubSpot's own bounce handling is
+widely criticized as opaque: a transient bounce gets treated as a
+permanent, account-wide block with no remediation path, and there's no
+way to see which list is driving a high bounce rate). This adds two ways
+to close that gap without requiring a specific ESP credential:
+
+- **Manual add** - `POST /email-suppressions` (body `{email, reason?}`,
+  ungated like the existing `GET`/`DELETE /email-suppressions`, 201
+  response) for an address a tenant already knows bounced/complained
+  (e.g. seen in their ESP's own dashboard) before any webhook is wired up.
+  `suppressionService.ts`'s `suppressEmail` now returns the upserted row
+  (was `Promise<void>`) so this route can hand it straight back.
+- **Generic inbound webhook** - same "unguessable per-tenant token IS the
+  identity" pattern as `inboundEmailToken`
+  (`modules/conversations/inboundEmailRoutes.ts`): a new
+  `Tenant.emailBounceWebhookToken`, lazily created via
+  `ensureEmailBounceWebhookToken` the first time a tenant opens the
+  "Bounce & complaint webhook" panel (`Settings.tsx`'s
+  `EmailSuppressionsSection`, `GET /email-bounce-webhook`). A tenant
+  points their ESP's bounce/complaint webhook (SES/SNS, SendGrid Event
+  Webhook, Mailgun, Postmark, etc.) at
+  `POST /inbound/email-bounce/:token` (unauthenticated, under the same
+  `/inbound/` prefix `plugins/auth.ts` already exempts, rate-limited to
+  30/min same as the other generic inbound webhooks) with body
+  `{email, event: "bounce" | "complaint"}`. `receiveEmailBounceEvent` maps
+  the event to a suppression reason (`"bounced"` / `"complained"`) and
+  calls `suppressEmail`. Same "scaffolded, can't be exercised live
+  without a real ESP account" caveat as every other inbound integration
+  in this app (inbound email, Twilio, Calendar) - the endpoint is fully
+  wired and tested, just inert until a tenant has a real provider to
+  point at it.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

@@ -39,6 +39,7 @@ import { conversationsRoutes } from "./modules/conversations/conversationsRoutes
 import { publicConversationsRoutes } from "./modules/conversations/publicConversationsRoutes.js";
 import { chatflowsRoutes } from "./modules/conversations/chatflowsRoutes.js";
 import { inboundEmailRoutes } from "./modules/conversations/inboundEmailRoutes.js";
+import { inboundEmailBounceRoutes } from "./modules/email/inboundEmailBounceRoutes.js";
 import { ChatflowStateError, VisitorTokenMismatchError } from "./modules/conversations/conversationsService.js";
 import { ConversationRoutingError } from "./modules/conversations/conversationRoutingService.js";
 import { quotesRoutes } from "./modules/quotes/quotesRoutes.js";
@@ -404,6 +405,7 @@ export async function buildServer() {
   await app.register(incomingWebhooksRoutes);
   await app.register(inboundWebhookRoutes);
   await app.register(inboundEmailRoutes);
+  await app.register(inboundEmailBounceRoutes);
   await app.register(assistantRoutes);
   });
 

@@ -1484,7 +1484,10 @@ export const api = {
   getAttribution: (model: "first_touch" | "last_touch" | "linear") =>
     request<AttributionRowDto[]>(`/reports/attribution?model=${model}`),
   listEmailSuppressions: () => request<EmailSuppressionDto[]>("/email-suppressions"),
+  createEmailSuppression: (email: string, reason?: string) =>
+    request<EmailSuppressionDto>("/email-suppressions", { method: "POST", body: JSON.stringify({ email, reason }) }),
   removeEmailSuppression: (id: string) => request<void>(`/email-suppressions/${id}`, { method: "DELETE" }),
+  getEmailBounceWebhookUrl: () => request<{ url: string }>("/email-bounce-webhook"),
   deleteDashboard: (dashboardId: string) => request<void>(`/dashboards/${dashboardId}`, { method: "DELETE" }),
   listPlaybooks: (objectTypeName?: string) =>
     request<PlaybookDto[]>(`/playbooks${objectTypeName ? `?objectTypeName=${encodeURIComponent(objectTypeName)}` : ""}`),

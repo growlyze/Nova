@@ -1158,8 +1158,9 @@ otherwise fall.
    2026-12-18), Forecasting (done - forecast roll-up by owner,
    configurable forecast date field, and forecast reconciliation all
    shipped, 2026-12-18). *(done)*
-3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
-   Automation, Lead Scoring & Attribution. *(not started)*
+3. **Marketing Hub (+ CMS)** - Email/Blasts (in progress - bounce/
+   complaint suppression webhook shipped, 2026-12-18), Forms & Pages,
+   Workflows & Automation, Lead Scoring & Attribution. *(in progress)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,
    Conversations & Live Chat, Surveys. *(not started)*
 5. **Reporting + Operations Hub** - Reports & Dashboards, Data Quality &

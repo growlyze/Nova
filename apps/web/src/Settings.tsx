@@ -670,6 +670,11 @@ function FieldPermissionsEditor({ permissionSetId, canManage }: { permissionSetI
 function EmailSuppressionsSection() {
   const [suppressions, setSuppressions] = useState<EmailSuppressionDto[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [newEmail, setNewEmail] = useState("");
+  const [newReason, setNewReason] = useState("bounced");
+  const [adding, setAdding] = useState(false);
+  const [webhookUrl, setWebhookUrl] = useState<string | null>(null);
+  const [webhookPanelOpen, setWebhookPanelOpen] = useState(false);
 
   function refresh() {
     api.listEmailSuppressions().then(setSuppressions).catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
@@ -684,11 +689,68 @@ function EmailSuppressionsSection() {
     refresh();
   }
 
+  async function addSuppression(e: FormEvent) {
+    e.preventDefault();
+    if (!newEmail.trim()) return;
+    setAdding(true);
+    try {
+      await api.createEmailSuppression(newEmail.trim(), newReason);
+      setNewEmail("");
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add suppression");
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  function toggleWebhookPanel() {
+    setWebhookPanelOpen((open) => !open);
+    if (!webhookUrl) {
+      api.getEmailBounceWebhookUrl().then((r) => setWebhookUrl(r.url)).catch(() => {});
+    }
+  }
+
   return (
     <div className="settings-section">
       <h3>Unsubscribed / suppressed emails</h3>
       <p className="nova-hint">Addresses that clicked the unsubscribe link on a marketing email - they're skipped on future sends.</p>
       {error && <p className="error">{error}</p>}
+      <form onSubmit={addSuppression} className="inline-form">
+        <input
+          type="email"
+          placeholder="email@example.com"
+          value={newEmail}
+          onChange={(e) => setNewEmail(e.target.value)}
+          required
+        />
+        <select value={newReason} onChange={(e) => setNewReason(e.target.value)}>
+          <option value="bounced">Bounced</option>
+          <option value="complained">Complained</option>
+          <option value="unsubscribed">Unsubscribed</option>
+        </select>
+        <button type="submit" disabled={adding}>
+          Add suppression
+        </button>
+      </form>
+      <button type="button" className="btn-secondary" onClick={toggleWebhookPanel}>
+        {webhookPanelOpen ? "Hide" : "Show"} bounce & complaint webhook URL
+      </button>
+      {webhookPanelOpen && (
+        <div className="nova-hint">
+          {webhookUrl ? (
+            <>
+              <p>
+                Point your email provider's bounce/complaint webhook (SES/SNS, SendGrid Event Webhook, Mailgun, Postmark, etc.) at
+                this URL to have hard bounces and spam complaints suppress automatically instead of only via the unsubscribe link:
+              </p>
+              <code>{webhookUrl}</code>
+            </>
+          ) : (
+            <p>Loading...</p>
+          )}
+        </div>
+      )}
       <table>
         <thead>
           <tr>

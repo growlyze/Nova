@@ -126,6 +126,13 @@ model Tenant {
   // client (no SECURITY DEFINER function needed): Tenant has no RLS at all,
   // same as resolvePublicTenant's slug lookup above.
   inboundEmailToken String? @unique
+  // Same lazy-token pattern as inboundEmailToken above, for the generic
+  // bounce/complaint webhook (EmailBlasts.tsx's "Bounce & complaint
+  // webhook" panel) - a tenant points their ESP's bounce webhook (SES/SNS,
+  // SendGrid Event Webhook, Mailgun, Postmark, etc.) at this URL so a hard
+  // bounce/spam complaint auto-suppresses the address instead of only ever
+  // being suppressed via the unsubscribe link.
+  emailBounceWebhookToken String? @unique
   conversationRoutingRule ConversationRoutingRule?
 
   users               User[]

@@ -6,8 +6,9 @@ import { requireObjectAction } from "../../lib/roles.js";
 import { resolveRecordViewer } from "../../lib/recordViewer.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { getRecord } from "../records/recordsService.js";
+import { brand } from "@nova/config";
 import { sendEmail } from "./emailSender.js";
-import { listSuppressions, removeSuppression } from "./suppressionService.js";
+import { ensureEmailBounceWebhookToken, listSuppressions, removeSuppression, suppressEmail } from "./suppressionService.js";
 import { createSubscriptionType, deleteSubscriptionType, listSubscriptionTypes } from "./subscriptionTypesService.js";
 import {
   addSequenceStep,
@@ -128,6 +129,26 @@ export async function emailRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     await withTenant(session.tenantId, (db) => removeSuppression(db, session.tenantId, id));
     return reply.code(204).send();
+  });
+
+  // Manual suppression add (added 2026-12-18, see docs/ARCHITECTURE.md ->
+  // "Bounce/complaint suppression") - for an address a tenant knows bounced
+  // or complained (e.g. reported by their ESP's dashboard) before any
+  // webhook is wired up. Ungated like the GET/DELETE routes above - no
+  // capability check exists on this feature today.
+  app.post("/email-suppressions", async (req, reply) => {
+    const session = requireSession(req);
+    const body = z.object({ email: z.string().email(), reason: z.string().min(1).optional() }).parse(req.body);
+    const created = await withTenant(session.tenantId, (db) => suppressEmail(db, { tenantId: session.tenantId, ...body }));
+    return reply.code(201).send(created);
+  });
+
+  // Lazily creates and returns this tenant's bounce/complaint webhook URL -
+  // same "ensure on first ask" shape as /conversations/inbound-email-address.
+  app.get("/email-bounce-webhook", async (req) => {
+    const session = requireSession(req);
+    const token = await ensureEmailBounceWebhookToken(session.tenantId);
+    return { url: `${brand.url}/api/inbound/email-bounce/${token}` };
   });
 
   // Granular email subscription types (added 2026-12-12, see

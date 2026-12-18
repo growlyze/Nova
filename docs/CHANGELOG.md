@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-19 - Honeypot spam protection for lead forms
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Forms & Pages") second item,
+grounded in HubSpot Community complaints that its own form spam
+filtering is "super lax" even with CAPTCHA on, with users resorting to
+honeypot fields themselves. New per-form hidden honeypot field (free,
+no CAPTCHA vendor) - a real visitor never fills it in, but a bot that
+fills every field blindly will, and the submission is silently dropped
+with a response that looks like a real success so the bot can't learn
+to route around it. Dropped submissions are tracked (`LeadFormView.isSpam`)
+and surfaced as a "blocked as spam" count on the Forms page so the
+protection isn't invisible to the tenant.
+
 ## 2026-12-19 - Conditional/dependent form fields
 
 Phase 3 ("Marketing Hub (+ CMS)" -> "Forms & Pages") first item,

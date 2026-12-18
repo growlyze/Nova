@@ -2052,6 +2052,13 @@ model LeadFormView {
   formId      String
   form        LeadForm @relation(fields: [formId], references: [id], onDelete: Cascade)
   isConversion Boolean @default(false)
+  /// Honeypot spam protection (added 2026-12-19, see
+  /// docs/ARCHITECTURE.md -> "Honeypot spam protection for lead forms") -
+  /// true when this submission filled in the hidden honeypot field and
+  /// was dropped rather than becoming a record. Kept as its own
+  /// LeadFormView row (not a CrmRecord) purely so the "X blocked as spam"
+  /// count on the Forms analytics page has something to query.
+  isSpam      Boolean  @default(false)
   referrer    String?
   utmSource   String?
   utmMedium   String?

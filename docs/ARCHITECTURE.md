@@ -7028,6 +7028,36 @@ dependent-field/trigger-field/operator/value rows) used by both the
 "New form" creation flow and each existing form's "Field rules"
 inline editor on the Forms page.
 
+## Honeypot spam protection for lead forms (added 2026-12-19)
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Forms & Pages") second item,
+grounded in HubSpot Community complaints that its form spam/bot
+filtering is "super lax" even with the CAPTCHA toggle on, with users
+resorting to honeypot fields themselves as a workaround. Free - no
+CAPTCHA vendor, no extra click for a real visitor.
+
+`honeypotFieldNameFor(formId)` (`leadFormsService.ts`) derives a
+per-form field name (`hp_<sha256(formId).slice(0,12)>`) rather than a
+single fixed name like "website" - a bot can't hardcode one honeypot
+name across every Nova-hosted form. `formRenderer.ts` renders that
+field as a visually-hidden input (`.nova-form-hp`, off-screen via
+`position: absolute` rather than `display: none`/`hidden`, since some
+bots specifically skip those two) that a real browser never shows or
+lets a human fill in, but a bot that blindly fills every input in a
+form will.
+
+`publicLeadFormRoutes.ts`'s submit handler recomputes the same field
+name and checks it first, before `submitLeadForm` runs: a non-empty
+value means a bot, and the submission is silently dropped - the
+response looks identical to a real success (same success message, same
+status code) so the bot has no signal to learn from and adjust around.
+The drop is still recorded as a `LeadFormView` row with the new
+`isSpam: true` flag (not a `CrmRecord` - nothing about a bot's fake
+values is worth keeping) purely so `getFormAnalytics`'s new
+`spamBlockedCount` can show the tenant the protection is actually
+doing something, surfaced on the Forms page's per-form analytics line
+("N blocked as spam").
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

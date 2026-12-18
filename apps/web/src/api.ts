@@ -918,6 +918,10 @@ export interface FormAnalyticsDto {
   formId: string;
   totalViews: number;
   totalSubmissions: number;
+  /** Honeypot spam protection (added 2026-12-19) - submissions dropped
+   * rather than becoming a record. See docs/ARCHITECTURE.md -> "Honeypot
+   * spam protection for lead forms". */
+  spamBlockedCount: number;
   conversionRate: number;
   byDay: { day: string; views: number; submissions: number }[];
 }

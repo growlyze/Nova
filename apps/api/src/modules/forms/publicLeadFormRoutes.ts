@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { withTenant } from "@nova/db";
 import { brand } from "@nova/config";
 import { ValidationError } from "../records/recordsService.js";
-import { getPublicLeadForm, recordFormView, submitLeadForm, type FieldRule } from "./leadFormsService.js";
+import { getPublicLeadForm, honeypotFieldNameFor, recordFormView, submitLeadForm, type FieldRule } from "./leadFormsService.js";
 import { renderLeadFormHtml, renderLeadFormResultHtml } from "./formRenderer.js";
 import { renderPopupFormScript } from "../../lib/popupFormScript.js";
 
@@ -58,6 +58,7 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
       visitorToken,
       utmSource,
       fieldRules: result.form.fieldRules as FieldRule[] | null,
+      honeypotFieldName: honeypotFieldNameFor(formId),
     });
   });
 
@@ -93,6 +94,21 @@ export async function publicLeadFormRoutes(app: FastifyInstance) {
       const values = (req.body ?? {}) as Record<string, string>;
       const { visitorToken, utmSource, ...fieldValues } = values;
       reply.type("text/html");
+
+      // Honeypot spam protection - a real visitor never fills this field
+      // in (see formRenderer.ts's honeypotField), so a non-empty value
+      // means a bot that fills every field blindly. Respond exactly as a
+      // real success would, so the bot has no signal to learn from - the
+      // submission is just silently dropped rather than becoming a
+      // record. See docs/ARCHITECTURE.md -> "Honeypot spam protection for
+      // lead forms".
+      const honeypotValue = fieldValues[honeypotFieldNameFor(formId)];
+      if (honeypotValue) {
+        await withTenant(result.tenantId, (db) => recordFormView(db, { tenantId: result.tenantId, formId, isSpam: true })).catch(
+          (err) => app.log.error({ err }, "spam-blocked form view recording failed"),
+        );
+        return renderLeadFormResultHtml({ formName: result.form.name, message: result.form.successMessage, isError: false });
+      }
 
       try {
         await submitLeadForm({ tenantId: result.tenantId, formId, values: fieldValues, visitorToken, utmSource });

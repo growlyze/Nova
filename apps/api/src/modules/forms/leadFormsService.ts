@@ -1,8 +1,24 @@
+import { createHash } from "node:crypto";
 import { Prisma, prisma, withTenant, type TenantDb } from "@nova/db";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { createRecord, updateRecord, ValidationError } from "../records/recordsService.js";
 import { hashPropertyValue } from "../properties/propertiesService.js";
 import { identifyVisitor } from "../tracking/trackingService.js";
+
+/**
+ * Honeypot spam protection (added 2026-12-19, see docs/ARCHITECTURE.md ->
+ * "Honeypot spam protection for lead forms") - grounded in HubSpot
+ * Community complaints that its own form spam filtering is "super lax"
+ * even with its CAPTCHA toggle on, with users resorting to honeypot
+ * fields as a workaround themselves. Free (no CAPTCHA vendor, no extra
+ * click for a real visitor) - a hidden input a real browser never fills
+ * in, but a naive bot that fills every field in a form will. The field
+ * name is derived per-form (not a single fixed name like "website") so a
+ * bot can't hardcode one honeypot name across every Nova-hosted form.
+ */
+export function honeypotFieldNameFor(formId: string): string {
+  return `hp_${createHash("sha256").update(formId).digest("hex").slice(0, 12)}`;
+}
 
 export const DISPLAY_TYPES = ["inline", "popup", "slide_in", "banner"] as const;
 export type LeadFormDisplayType = (typeof DISPLAY_TYPES)[number];
@@ -263,6 +279,11 @@ export async function recordFormView(
     tenantId: string;
     formId: string;
     isConversion?: boolean;
+    /** Set when this row represents a submission dropped by the honeypot
+     * check (see honeypotFieldNameFor above) rather than a real view or
+     * conversion - lets getFormAnalytics surface a "blocked as spam"
+     * count so the protection isn't invisible to the tenant. */
+    isSpam?: boolean;
     referrer?: string | null;
     utmSource?: string | null;
     utmMedium?: string | null;
@@ -274,6 +295,7 @@ export async function recordFormView(
       tenantId: params.tenantId,
       formId: params.formId,
       isConversion: params.isConversion ?? false,
+      isSpam: params.isSpam ?? false,
       referrer: params.referrer || undefined,
       utmSource: params.utmSource || undefined,
       utmMedium: params.utmMedium || undefined,
@@ -289,11 +311,12 @@ export async function recordFormView(
 export async function getFormAnalytics(db: TenantDb, tenantId: string, formId: string) {
   await db.leadForm.findFirstOrThrow({ where: { id: formId, tenantId } });
 
-  const [totalViews, totalSubmissions, recentViews] = await Promise.all([
-    db.leadFormView.count({ where: { tenantId, formId, isConversion: false } }),
+  const [totalViews, totalSubmissions, spamBlockedCount, recentViews] = await Promise.all([
+    db.leadFormView.count({ where: { tenantId, formId, isConversion: false, isSpam: false } }),
     db.leadFormView.count({ where: { tenantId, formId, isConversion: true } }),
+    db.leadFormView.count({ where: { tenantId, formId, isSpam: true } }),
     db.leadFormView.findMany({
-      where: { tenantId, formId, createdAt: { gte: new Date(Date.now() - 30 * 24 * 3600_000) } },
+      where: { tenantId, formId, isSpam: false, createdAt: { gte: new Date(Date.now() - 30 * 24 * 3600_000) } },
       select: { createdAt: true, isConversion: true, utmSource: true, referrer: true },
     }),
   ]);
@@ -324,6 +347,7 @@ export async function getFormAnalytics(db: TenantDb, tenantId: string, formId: s
     formId,
     totalViews,
     totalSubmissions,
+    spamBlockedCount,
     conversionRate: totalViews > 0 ? totalSubmissions / totalViews : 0,
     byDay: Array.from(byDay.entries())
       .map(([day, counts]) => ({ day, ...counts }))

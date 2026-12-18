@@ -18,12 +18,13 @@ function FormAnalytics({ formId }: { formId: string }) {
   }, [formId]);
 
   if (!analytics) return null;
-  if (analytics.totalViews === 0 && analytics.totalSubmissions === 0) return null;
+  if (analytics.totalViews === 0 && analytics.totalSubmissions === 0 && analytics.spamBlockedCount === 0) return null;
 
   return (
     <p className="nova-hint">
       {analytics.totalViews} views &middot; {analytics.totalSubmissions} submissions &middot;{" "}
       {(analytics.conversionRate * 100).toFixed(1)}% conversion rate
+      {analytics.spamBlockedCount > 0 && <> &middot; {analytics.spamBlockedCount} blocked as spam</>}
     </p>
   );
 }

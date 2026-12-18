@@ -128,6 +128,13 @@ export function renderLeadFormHtml(params: {
    * leadFormsService.ts's FieldRule. Drives fieldRulesScript below; absent
    * or empty means every field is always visible (no script injected). */
   fieldRules?: FieldRuleLike[] | null;
+  /** Honeypot spam protection (added 2026-12-19, see
+   * docs/ARCHITECTURE.md -> "Honeypot spam protection for lead forms") -
+   * leadFormsService.ts's honeypotFieldNameFor(formId). Rendered as a
+   * visually-hidden (not display:none/hidden - some bots skip those)
+   * input a real visitor never sees or fills in; publicLeadFormRoutes.ts
+   * drops the submission if it comes back non-empty. */
+  honeypotFieldName: string;
 }): string {
   const fields = params.properties.map((p) => `<div data-field="${escapeHtml(p.name)}">${renderField(p)}</div>`).join("\n");
   const visitorField = params.visitorToken
@@ -135,12 +142,14 @@ export function renderLeadFormHtml(params: {
     : "";
   const utmField = params.utmSource ? `<input type="hidden" name="utmSource" value="${escapeHtml(params.utmSource)}" />` : "";
   const script = params.fieldRules && params.fieldRules.length > 0 ? fieldRulesScript(params.fieldRules) : "";
+  const honeypotField = `<div class="nova-form-hp" aria-hidden="true"><label>Leave this field blank<input type="text" name="${escapeHtml(params.honeypotFieldName)}" tabindex="-1" autocomplete="off" /></label></div>`;
 
   return baseHtmlPage(
     params.formName,
     `<form method="POST" action="${escapeHtml(params.actionUrl)}">
 ${visitorField}
 ${utmField}
+${honeypotField}
 ${fields}
 <button type="submit">Submit</button>
 </form>
@@ -165,6 +174,7 @@ function baseHtmlPage(title: string, body: string): string {
   label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; }
   input, select { font: inherit; padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; }
   .nova-form-checkbox { flex-direction: row; align-items: center; }
+  .nova-form-hp { position: absolute; left: -9999px; top: -9999px; width: 1px; height: 1px; overflow: hidden; }
   button { font: inherit; padding: 0.6rem 1.2rem; border: none; border-radius: 6px; background: #1a1a1a; color: #fff; cursor: pointer; }
   .nova-form-success { color: #1a7a3a; }
   .nova-form-error { color: #b3261e; }

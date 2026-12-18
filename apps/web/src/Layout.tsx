@@ -4,6 +4,7 @@ import { SideNav } from "./SideNav.js";
 import { AdminMenu } from "./AdminMenu.js";
 import { AccountMenu } from "./AccountMenu.js";
 import { NotificationBell } from "./NotificationBell.js";
+import { IncomingCallBanner } from "./IncomingCallBanner.js";
 import { GlobalSearch } from "./GlobalSearch.js";
 import { AssistantWidget } from "./AssistantWidget.js";
 
@@ -35,6 +36,7 @@ export function Layout() {
         </main>
       </div>
       <AssistantWidget />
+      <IncomingCallBanner />
     </div>
   );
 }

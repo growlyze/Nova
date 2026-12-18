@@ -1082,6 +1082,15 @@ part of that explicit list.
   is surfaced directly on the Calling page. See `docs/ARCHITECTURE.md`
   -> "Call recording playback & analytics" and `docs/CHANGELOG.md`
   2026-12-18.
+- **Inbound call record-pop notification** (2026-12-18) - third item
+  under Phase 2 / Meetings & Calling, from a real, open request on
+  HubSpot's own Ideas Forum: automatically surface the matched contact
+  record when an inbound call comes in. Built on the existing poll-based
+  Notification center (no websocket/SSE layer exists in this app) - a
+  new app-wide toast, polling every 5s, pops with the matched contact's
+  name and a link, or the raw phone number if unmatched. See
+  `docs/ARCHITECTURE.md` -> "Inbound call record-pop notification" and
+  `docs/CHANGELOG.md` 2026-12-18.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1109,8 +1118,9 @@ otherwise fall.
    2026-12-16), Quotes/CPQ (done - clone a quote, auto-expiring quotes,
    PDF export, and customer-selectable optional line items all shipped,
    2026-12-17), Meetings & Calling (in progress - flexible buffer time &
-   minimum notice, and call recording playback & analytics shipped,
-   2026-12-18), Forecasting. *(in progress)*
+   minimum notice, call recording playback & analytics, and inbound call
+   record-pop notification all shipped, 2026-12-18), Forecasting.
+   *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*
 4. **Service Hub** - Tickets/Helpdesk & SLA, Knowledge Base & Portal,

@@ -2,6 +2,19 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Inbound call record-pop notification
+
+Phase 2 ("Sales Hub" -> "Meetings & Calling") third item, grounded in a
+real, open request on HubSpot's own Ideas Forum: automatically surface
+the matched contact record when an inbound call comes in. Built entirely
+on the existing poll-based Notification center (no websocket/SSE layer
+exists in this app) - `recordInboundCall` now notifies whoever
+`findDefaultForwardingUser` would ring, with the matched contact's name
+and a link when found. New `IncomingCallBanner.tsx`, mounted app-wide in
+`Layout.tsx`, polls every 5s (this app's fastest existing poll interval)
+and pops a dismissible toast for any inbound-call notification from the
+last 25 seconds.
+
 ## 2026-12-18 - Call recording playback & analytics
 
 Phase 2 ("Sales Hub" -> "Meetings & Calling") second item: G2 reviews of

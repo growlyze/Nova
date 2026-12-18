@@ -5661,6 +5661,49 @@ and surfaces a clean `RecordingNotAvailableError` when Twilio refuses;
 `getCallOutcomeAnalytics` counts outcomes, total talk time, and recorded
 calls across a small fixture set.
 
+## Inbound call record-pop notification (added 2026-12-18)
+
+Third item under Phase 2 / Meetings & Calling (see `docs/ROADMAP.md` ->
+"Phased upgrade roadmap"). HubSpot's own Ideas Forum has a real, open
+request for inbound calls to automatically surface the matched contact
+record rather than making the rep go find it themselves - a genuine
+"screen pop" like a real call center tool, not just a logged row the rep
+notices later.
+
+No websocket/SSE layer exists in this app (see "Notification center"
+below), so this is built entirely on existing poll-based infrastructure
+rather than inventing a push mechanism: `recordInboundCall`
+(callingService.ts) now calls a new `notifyIncomingCall` right after
+logging the `CallActivity` row (best-effort, wrapped in
+`.catch(() => {})` - a notification must never be able to fail the call
+being logged). It targets whoever `findDefaultForwardingUser` (a
+sibling of the existing `findDefaultForwardingNumber`, now also
+returning the user's id, not just their phone number) would actually
+ring - the same owner -> admin -> anyone priority `renderInboundTwiml`'s
+forwarding number already uses. The notification's message includes the
+matched contact's `primaryLabel` and a `linkUrl` to their record when
+`findContactByPhone` found one; otherwise it's just the raw phone
+number with no link.
+
+Reuses the existing `Notification` model/`createNotification` 100% -
+no new table, no parallel delivery mechanism. The only new piece is the
+web side: `IncomingCallBanner.tsx`, mounted once in `Layout.tsx`
+(alongside `NotificationBell`) so it keeps working no matter what page
+the rep is looking at, polls `GET /notifications` at a 5s interval - the
+fastest existing poll precedent in this app (`Conversations.tsx`'s
+own message poll), fast enough to catch a call while it's still
+ringing - filtered client-side to `type === "inbound_call"` and a 25s
+recency window (so a stale notification from an hour ago never "pops"
+after the fact if the rep logs in late). Each toast offers "View
+contact" (navigates and marks read) or "Dismiss" (marks read without
+navigating); dismissed ids are tracked locally so neither the same
+poll cycle nor repeated polls can re-pop one already shown.
+
+New tests: `callingService.integration.test.ts` - `recordInboundCall`
+notifies the forwarding user with the matched contact's name and record
+link, falls back to the raw phone number with no link for an unmatched
+caller, and never throws when nobody has a forwarding number set.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

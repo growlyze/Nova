@@ -7,6 +7,7 @@ import { decryptSecret, encryptSecret } from "../../lib/crypto.js";
 import { fetchWithTimeout } from "../../lib/fetchWithTimeout.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { evaluateTriggersForRecord } from "../workflows/workflowEngine.js";
+import { createNotification } from "../notifications/notificationsService.js";
 
 export class TwilioNotConnectedError extends Error {}
 /** The calling rep hasn't set their own phone number yet - real
@@ -517,15 +518,27 @@ export async function findContactByPhone(db: TenantDb, tenantId: string, phoneNu
 /** The first user with their own forwarding number set (owner, then admin,
  * then anyone) - a reasonable default "ring someone" target for an inbound
  * call with no per-tenant "team phone tree" concept to pick from instead.
- * Null means nobody has set one yet - the inbound call still gets logged,
- * it just can't ring anyone (see renderInboundTwiml). */
-export async function findDefaultForwardingNumber(db: TenantDb, tenantId: string): Promise<string | null> {
+ * Null means nobody has set one yet. Exported (rather than folded into
+ * findDefaultForwardingNumber below) so recordInboundCall's record-pop
+ * notification (added 2026-12-18) can target the actual user id, not just
+ * their phone number. */
+export async function findDefaultForwardingUser(
+  db: TenantDb,
+  tenantId: string,
+): Promise<{ id: string; callForwardingNumber: string } | null> {
   for (const role of ["owner", "admin"]) {
     const user = await db.user.findFirst({ where: { tenantId, role, callForwardingNumber: { not: null } } });
-    if (user?.callForwardingNumber) return user.callForwardingNumber;
+    if (user?.callForwardingNumber) return { id: user.id, callForwardingNumber: user.callForwardingNumber };
   }
   const anyUser = await db.user.findFirst({ where: { tenantId, callForwardingNumber: { not: null } } });
-  return anyUser?.callForwardingNumber ?? null;
+  return anyUser?.callForwardingNumber ? { id: anyUser.id, callForwardingNumber: anyUser.callForwardingNumber } : null;
+}
+
+/** The inbound call still gets logged even when this returns null - it
+ * just can't ring anyone (see renderInboundTwiml). */
+export async function findDefaultForwardingNumber(db: TenantDb, tenantId: string): Promise<string | null> {
+  const user = await findDefaultForwardingUser(db, tenantId);
+  return user?.callForwardingNumber ?? null;
 }
 
 /** The TwiML Twilio fetches for an inbound call to the tenant's own
@@ -574,5 +587,47 @@ export async function recordInboundCall(
     actorType: "SYSTEM",
     actorId: "system:inbound_call",
   });
+  await notifyIncomingCall(db, { tenantId: params.tenantId, fromNumber: params.fromNumber, recordId }).catch(() => {});
   return call;
+}
+
+/**
+ * Inbound call record-pop (added 2026-12-18, see docs/ARCHITECTURE.md ->
+ * "Inbound call record-pop notification") - a real, open request on
+ * HubSpot's own Ideas Forum: automatically surface the matched contact
+ * record the moment an inbound call comes in, rather than making the rep
+ * go find it themselves. Deliberately reuses the existing Notification
+ * center (notificationsService.ts) rather than inventing a parallel
+ * delivery mechanism - IncomingCallBanner.tsx (the web side) polls
+ * notifications at the same 5s cadence Conversations.tsx already uses
+ * (the fastest existing poll interval in this app - see
+ * docs/ARCHITECTURE.md -> "Notification center" for why there's no
+ * websocket/SSE layer to push this instead), filtering to this
+ * notification's own `type` and a short recency window so a stale one
+ * from an hour ago never "pops" after the fact.
+ *
+ * Targets whoever `findDefaultForwardingUser` would actually ring (same
+ * owner -> admin -> anyone priority renderInboundTwiml's forwarding
+ * number already uses) - there's no per-tenant "team phone tree" to pick
+ * a more specific recipient from. Best-effort, same posture as every
+ * other notification trigger in this app (wrapped in `.catch(() => {})`
+ * by the caller) - a notification must never be able to fail the call
+ * that's actually being logged.
+ */
+async function notifyIncomingCall(
+  db: TenantDb,
+  params: { tenantId: string; fromNumber: string; recordId: string | null },
+): Promise<void> {
+  const forwardingUser = await findDefaultForwardingUser(db, params.tenantId);
+  if (!forwardingUser) return;
+
+  let message = `Incoming call from ${params.fromNumber}`;
+  let linkUrl: string | undefined;
+  if (params.recordId) {
+    const record = await db.crmRecord.findUnique({ where: { id: params.recordId }, select: { primaryLabel: true } });
+    if (record?.primaryLabel) message = `Incoming call from ${record.primaryLabel}`;
+    linkUrl = `/objects/contact/${params.recordId}`;
+  }
+
+  await createNotification(db, { tenantId: params.tenantId, userId: forwardingUser.id, type: "inbound_call", message, linkUrl });
 }

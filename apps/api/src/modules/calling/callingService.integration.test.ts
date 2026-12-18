@@ -5,6 +5,7 @@ import { cleanupTestTenant, createTestTenant } from "../../test/testTenant.js";
 import { createRecord } from "../records/recordsService.js";
 import { getObjectTypeByName } from "../objectTypes/objectTypesService.js";
 import { encryptSecret } from "../../lib/crypto.js";
+import { listNotifications } from "../notifications/notificationsService.js";
 import {
   fetchRecordingAudio,
   findDefaultForwardingNumber,
@@ -99,6 +100,73 @@ describe.skipIf(!dbAvailable)("inbound call tracking", () => {
       await db.user.create({ data: { tenantId, email: "nobody@example.com", name: "Nobody", role: "owner", passwordHash: "x" } });
       expect(await findDefaultForwardingNumber(db, tenantId)).toBeNull();
     });
+  });
+});
+
+describe.skipIf(!dbAvailable)("inbound call record-pop notification (added 2026-12-18)", () => {
+  let tenantId: string;
+
+  afterEach(async () => {
+    if (tenantId) await cleanupTestTenant(tenantId);
+  });
+
+  it("notifies the default forwarding user with the matched contact's name and a link to their record", async () => {
+    tenantId = await createTestTenant();
+
+    const { contactId, forwardingUserId } = await withTenant(tenantId, async (db) => {
+      const owner = await db.user.create({
+        data: { tenantId, email: "owner@example.com", name: "Owner", role: "owner", passwordHash: "x", callForwardingNumber: "+15550000003" },
+      });
+      const contactType = await getObjectTypeByName(db, tenantId, "contact");
+      const contact = await createRecord(db, {
+        tenantId,
+        objectTypeId: contactType.id,
+        properties: { email: "caller@example.com", first_name: "Jane Caller", phone: "+15551234567" },
+        primaryLabel: "Jane Caller",
+        actorType: "SYSTEM",
+        actorId: "test",
+      });
+      return { contactId: contact.id, forwardingUserId: owner.id };
+    });
+
+    await withTenant(tenantId, (db) =>
+      recordInboundCall(db, { tenantId, fromNumber: "+15551234567", toNumber: "+15559998888", callSid: "CA_test_pop_1" }),
+    );
+
+    const notifications = await withTenant(tenantId, (db) => listNotifications(db, { tenantId, userId: forwardingUserId }));
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0].type).toBe("inbound_call");
+    expect(notifications[0].message).toContain("Jane Caller");
+    expect(notifications[0].linkUrl).toBe(`/objects/contact/${contactId}`);
+  });
+
+  it("notifies with the raw phone number and no link when the caller doesn't match any contact", async () => {
+    tenantId = await createTestTenant();
+
+    const forwardingUserId = await withTenant(tenantId, async (db) => {
+      const owner = await db.user.create({
+        data: { tenantId, email: "owner@example.com", name: "Owner", role: "owner", passwordHash: "x", callForwardingNumber: "+15550000003" },
+      });
+      return owner.id;
+    });
+
+    await withTenant(tenantId, (db) =>
+      recordInboundCall(db, { tenantId, fromNumber: "+19995551111", toNumber: "+15559998888", callSid: "CA_test_pop_2" }),
+    );
+
+    const notifications = await withTenant(tenantId, (db) => listNotifications(db, { tenantId, userId: forwardingUserId }));
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0].message).toBe("Incoming call from +19995551111");
+    expect(notifications[0].linkUrl).toBeNull();
+  });
+
+  it("never throws when nobody has a forwarding number set - the call is still logged with no notification", async () => {
+    tenantId = await createTestTenant();
+
+    const call = await withTenant(tenantId, (db) =>
+      recordInboundCall(db, { tenantId, fromNumber: "+19995551111", toNumber: "+15559998888", callSid: "CA_test_pop_3" }),
+    );
+    expect(call.status).toBe("IN_PROGRESS");
   });
 });
 

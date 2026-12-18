@@ -82,6 +82,12 @@ export async function createEmailBlast(
      * they're on the audience list (e.g. send to "Newsletter" but
      * exclude "Already converted"). */
     excludeListId?: string;
+    /** Per-contact send-time personalization (added 2026-12-18, see
+     * docs/ARCHITECTURE.md -> "Per-contact send-time personalization") -
+     * when true, sendEmailBlast queues each recipient's send for their
+     * own historical best-open-hour instead of sending immediately.
+     * Ignored (never applies) for an A/B test blast - see sendEmailBlast. */
+    sendTimeOptimized?: boolean;
   },
 ) {
   await db.list.findFirstOrThrow({ where: { id: params.listId, tenantId: params.tenantId } });
@@ -117,6 +123,7 @@ export async function createEmailBlast(
       testDurationHours: params.subjectB ? params.testDurationHours : null,
       subscriptionTypeId: params.subscriptionTypeId ?? null,
       excludeListId: params.excludeListId ?? null,
+      sendTimeOptimized: params.subjectB ? false : (params.sendTimeOptimized ?? false),
     },
   });
 }
@@ -158,6 +165,83 @@ export async function deleteEmailBlast(db: TenantDb, tenantId: string, blastId: 
 }
 
 /**
+ * Per-contact send-time personalization (added 2026-12-18, see
+ * docs/ARCHITECTURE.md -> "Per-contact send-time personalization") - looks
+ * at every past open this address has ever recorded (across sequences,
+ * other blasts, the one-off composer - any EmailSendLog row, not just this
+ * blast's own history) and returns the UTC hour-of-day that shows up most
+ * often, or null if this address has never opened anything yet (no history
+ * to personalize from). This is "the hour they usually open mail", not
+ * literal local time - Nova doesn't collect a contact's timezone, so UTC
+ * hour-of-day is the honest granularity available without guessing one.
+ */
+async function computeBestSendHourUTC(db: TenantDb, tenantId: string, email: string): Promise<number | null> {
+  const opens = await db.emailSendLog.findMany({
+    where: { tenantId, toAddress: email.trim().toLowerCase(), openedAt: { not: null } },
+    select: { openedAt: true },
+  });
+  if (opens.length === 0) return null;
+
+  const countsByHour = new Array(24).fill(0);
+  for (const { openedAt } of opens) {
+    if (openedAt) countsByHour[openedAt.getUTCHours()] += 1;
+  }
+  let bestHour = 0;
+  for (let hour = 1; hour < 24; hour++) {
+    if (countsByHour[hour] > countsByHour[bestHour]) bestHour = hour;
+  }
+  return bestHour;
+}
+
+/** The next UTC instant that hits `hour`, strictly after `from` - today if
+ * that hour hasn't happened yet today, otherwise tomorrow. Exported for
+ * direct unit testing (pure function, no DB). */
+export function nextOccurrenceOfHourUTC(hour: number, from: Date): Date {
+  const next = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(), hour, 0, 0, 0));
+  if (next <= from) next.setUTCDate(next.getUTCDate() + 1);
+  return next;
+}
+
+/** Queues one EmailBlastQueuedSend per recipient instead of sending
+ * immediately - emailBlastQueuedSendProcessor.ts's poller does the actual
+ * sendEmail() call once each row's `scheduledFor` is due. A recipient with
+ * no open history (computeBestSendHourUTC returns null) is scheduled for
+ * right now, same as an ordinary immediate send, rather than being
+ * skipped - "personalize when there's data, don't block on it otherwise". */
+async function queueSendTimeOptimizedBlast(
+  db: TenantDb,
+  tenantId: string,
+  blast: { id: string; subject: string; body: string; subscriptionTypeId: string | null },
+  recipients: { id: string; properties: unknown }[],
+) {
+  const now = new Date();
+  let queued = 0;
+  for (const record of recipients) {
+    const props = record.properties as Record<string, unknown>;
+    const toAddress = props.email;
+    if (typeof toAddress !== "string" || !toAddress) continue;
+
+    const bestHour = await computeBestSendHourUTC(db, tenantId, toAddress);
+    const scheduledFor = bestHour === null ? now : nextOccurrenceOfHourUTC(bestHour, now);
+    await db.emailBlastQueuedSend.create({
+      data: {
+        tenantId,
+        blastId: blast.id,
+        recordId: record.id,
+        toAddress,
+        subject: renderTemplate(blast.subject, props),
+        body: renderTemplate(blast.body, props),
+        scheduledFor,
+        subscriptionTypeId: blast.subscriptionTypeId,
+      },
+    });
+    queued += 1;
+  }
+
+  return db.emailBlast.update({ where: { id: blast.id }, data: { status: "sending", recipientCount: queued } });
+}
+
+/**
  * Sends to the list's CURRENT membership at send time (a dynamic list is
  * resolved live via getListRecords - same "never cached" philosophy as
  * every other list read), one blast only ever sends once (status flips to
@@ -175,7 +259,7 @@ export async function deleteEmailBlast(db: TenantDb, tenantId: string, blastId: 
  */
 export async function sendEmailBlast(db: TenantDb, params: { tenantId: string; blastId: string }) {
   const blast = await db.emailBlast.findFirstOrThrow({ where: { id: params.blastId, tenantId: params.tenantId } });
-  if (blast.status === "sent") {
+  if (blast.status === "sent" || blast.status === "sending") {
     throw new EmailBlastAlreadySentError("This blast has already been sent");
   }
 
@@ -187,6 +271,10 @@ export async function sendEmailBlast(db: TenantDb, params: { tenantId: string; b
   // "send to everyone on this list" was never in scope for the team
   // visibility rule (see getListRecords's doc comment).
   const recipients = await resolveBlastRecipients(db, { tenantId: params.tenantId, listId: blast.listId, excludeListId: blast.excludeListId });
+
+  if (blast.sendTimeOptimized) {
+    return queueSendTimeOptimizedBlast(db, params.tenantId, blast, recipients);
+  }
 
   let sent = 0;
   for (const record of recipients) {

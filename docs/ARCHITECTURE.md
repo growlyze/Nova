@@ -6886,6 +6886,57 @@ to close that gap without requiring a specific ESP credential:
   wired and tested, just inert until a tenant has a real provider to
   point at it.
 
+## Per-contact send-time personalization (added 2026-12-18)
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Email/Blasts") second item, grounded
+in a real HubSpot Community/feedback complaint: HubSpot's own send-time
+personalization ("Smart Send"/Send Time Optimization) has long sat behind
+an Enterprise-tier gate, with no equivalent for lower tiers. This adds an
+opt-in `sendTimeOptimized` flag on `createEmailBlast` (mutually exclusive
+with the A/B-test path - ignored/forced false whenever `subjectB` is set)
+available to every tenant, no tier gating.
+
+When set, `sendEmailBlast` no longer sends immediately - it calls the new
+`queueSendTimeOptimizedBlast`, which for each recipient:
+
+- Calls `computeBestSendHourUTC` - scans every past `EmailSendLog` row for
+  that address with a non-null `openedAt` (across sequences, other
+  blasts, the one-off composer - any send, not just this blast's own
+  history) and returns whichever UTC hour-of-day shows up most often, or
+  `null` if the address has no open history yet. This is "the hour they
+  usually open mail", not literal local time - Nova doesn't collect a
+  contact's timezone, so UTC hour-of-day is the honest granularity
+  available without guessing one.
+- `nextOccurrenceOfHourUTC` (pure, unit-tested) turns that hour into the
+  next UTC instant it occurs - today if it hasn't happened yet, tomorrow
+  otherwise. A recipient with no history is scheduled for right now
+  instead of being held back waiting for data that doesn't exist.
+- Writes one new `EmailBlastQueuedSend` row per recipient (subject/body
+  rendered against that recipient's own properties up front, same as the
+  immediate-send path) and flips the blast to a new `"sending"` status
+  (`draft | testing | sending | sent`) with `recipientCount` set to the
+  queued count.
+
+`emailBlastQueuedSendProcessor.ts`'s `processAllDueEmailBlastQueuedSends`
+is a new 60-second poller (`apps/api/src/index.ts`, same minute-
+granularity reasoning as the blog/page schedule pollers) that claims due
+rows with the same `FOR UPDATE SKIP LOCKED` pattern as
+`blogScheduleProcessor.ts`/`socialPostsService.ts` (see "Background
+processor concurrency safety") - a second concurrent poller tick claiming
+the same row would otherwise double-send it. Each due row still goes
+through the exact same `sendEmail()`/`EmailSendLog` as every other email
+path in this app, so suppression/opt-out is checked at actual send time,
+not back when the row was queued - an unsubscribe that happens hours
+after a blast is "sent" (queued) but before a given recipient's
+scheduled hour arrives is still honored. Once a blast's queue has no
+`"pending"` rows left, the blast flips to `"sent"` with `sentAt` stamped
+to when the queue actually drained, not when "Send now" was clicked.
+
+Web: `EmailBlasts.tsx`'s create form gained a "Send each recipient at
+their best time" checkbox (hidden/disabled alongside the A/B-test
+checkbox - mutually exclusive), and the blast list shows "(drip-sending
+at each recipient's best time)" next to a `"sending"` status row.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

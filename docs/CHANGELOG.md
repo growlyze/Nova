@@ -2,6 +2,21 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Per-contact send-time personalization
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Email/Blasts") second item, grounded
+in a real complaint about HubSpot's own send-time personalization being
+locked behind an Enterprise-tier gate. New opt-in `sendTimeOptimized`
+flag on email blasts: instead of sending to everyone at once, each
+recipient is queued (`EmailBlastQueuedSend`) for their own historical
+best-open-hour (computed from past `EmailSendLog` opens), with a new
+60-second poller (`emailBlastQueuedSendProcessor.ts`, same `FOR UPDATE
+SKIP LOCKED` multi-instance-safe claim pattern as the blog/social
+schedulers) sending each row once due. A recipient with no open history
+sends immediately. Available to every tenant, no tier gating. Web gained
+a "Send each recipient at their best time" checkbox and a "sending"
+status indicator on the blast list.
+
 ## 2026-12-18 - Bounce/complaint suppression webhook
 
 Phase 3 ("Marketing Hub (+ CMS)" -> "Email/Blasts") first item, grounded

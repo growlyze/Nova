@@ -69,6 +69,7 @@ export function EmailBlasts() {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [abTest, setAbTest] = useState(false);
+  const [sendTimeOptimized, setSendTimeOptimized] = useState(false);
   const [subjectB, setSubjectB] = useState("");
   const [testPercent, setTestPercent] = useState("20");
   const [winnerMetric, setWinnerMetric] = useState<"open_rate" | "click_rate">("open_rate");
@@ -116,6 +117,7 @@ export function EmailBlasts() {
         body,
         subscriptionTypeId: subscriptionTypeId || undefined,
         excludeListId: excludeListId || undefined,
+        sendTimeOptimized: !abTest && sendTimeOptimized,
         ...(abTest
           ? {
               subjectB,
@@ -131,6 +133,7 @@ export function EmailBlasts() {
       setSubscriptionTypeId("");
       setExcludeListId("");
       setAbTest(false);
+      setSendTimeOptimized(false);
       setSubjectB("");
       setTestPercent("20");
       setWinnerMetric("open_rate");
@@ -229,6 +232,19 @@ export function EmailBlasts() {
           <input type="checkbox" checked={abTest} onChange={(e) => setAbTest(e.target.checked)} />
           Enable A/B subject line test
         </label>
+        {!abTest && (
+          <label>
+            <input type="checkbox" checked={sendTimeOptimized} onChange={(e) => setSendTimeOptimized(e.target.checked)} />
+            Send each recipient at their best time
+          </label>
+        )}
+        {sendTimeOptimized && !abTest && (
+          <p className="nova-hint">
+            Recipients are drip-sent over the hours/days after "Send now" is clicked, each timed to their own
+            historical best-open-hour (from past email opens). A recipient with no open history yet is sent
+            immediately.
+          </p>
+        )}
         {abTest && (
           <div>
             <input placeholder="Subject B" value={subjectB} onChange={(e) => setSubjectB(e.target.value)} required />
@@ -290,6 +306,7 @@ export function EmailBlasts() {
                 </td>
                 <td>
                   {b.status}
+                  {b.status === "sending" && b.sendTimeOptimized && " (drip-sending at each recipient's best time)"}
                   {b.status === "sent" && b.subjectB !== null && b.winningVariant && ` (variant ${b.winningVariant} won)`}
                 </td>
                 <td>{b.recipientCount ?? "-"}</td>

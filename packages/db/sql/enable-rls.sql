@@ -32,7 +32,7 @@ BEGIN
       'DocumentShare', 'VideoShare', 'SlackIntegration', 'ObjectListPreference',
       'QuickBooksConnection', 'RecordSidebarPreference', 'Notification',
       'ConversationRoutingRule', 'SubscriptionType', 'SubscriptionTypeOptOut',
-      'CallToAction', 'CtaEvent'
+      'CallToAction', 'CtaEvent', 'EmailBlastQueuedSend'
     ])
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);

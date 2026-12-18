@@ -29,6 +29,7 @@ const CreateBody = z
     testDurationHours: z.number().positive().optional(),
     subscriptionTypeId: z.string().uuid().optional(),
     excludeListId: z.string().uuid().optional(),
+    sendTimeOptimized: z.boolean().optional(),
   })
   .refine(
     (data) => !data.subjectB || (data.testPercent !== undefined && data.winnerMetric !== undefined && data.testDurationHours !== undefined),

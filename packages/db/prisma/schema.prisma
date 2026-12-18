@@ -178,6 +178,7 @@ model Tenant {
   surveys                Survey[]
   surveyResponses        SurveyResponse[]
   emailBlasts            EmailBlast[]
+  emailBlastQueuedSends  EmailBlastQueuedSend[]
   pageViews              PageView[]
   pageAbTests            PageAbTest[]
   dashboards             Dashboard[]
@@ -2408,12 +2409,23 @@ model EmailBlast {
   name           String
   subject        String
   body           String
-  status         String    @default("draft") // draft | testing | sent
+  status         String    @default("draft") // draft | testing | sending | sent
   sentAt         DateTime?
   recipientCount Int?
   createdAt      DateTime  @default(now())
   // See SocialPost.campaignId's comment (added 2026-12-07).
   campaignId     String?
+
+  /// Per-contact send-time personalization (added 2026-12-18, see
+  /// docs/ARCHITECTURE.md -> "Per-contact send-time personalization") -
+  /// when true, sendEmailBlast queues one EmailBlastQueuedSend row per
+  /// recipient instead of sending immediately, each scheduled for that
+  /// contact's own historical best-open-hour (computed from EmailSendLog),
+  /// and flips status to "sending" rather than "sent" until the queue
+  /// drains. Unavailable to A/B test blasts (subjectB) - sendEmailBlast
+  /// already branches subjectB to sendEmailBlastTest first.
+  sendTimeOptimized Boolean @default(false)
+  queuedSends       EmailBlastQueuedSend[]
 
   /// Granular subscription type (added 2026-12-12, see
   /// docs/ARCHITECTURE.md -> "Granular email subscription types /
@@ -2450,6 +2462,39 @@ model EmailBlast {
   winningVariant    String?   // A | B, set once finalized
 
   @@index([tenantId, campaignId])
+}
+
+/// One row per recipient of a send-time-optimized EmailBlast (added
+/// 2026-12-18, see docs/ARCHITECTURE.md -> "Per-contact send-time
+/// personalization") - subject/body are rendered against that recipient's
+/// own record properties AT QUEUE TIME (not re-rendered later), same
+/// "render once" posture as every other templated send in this app.
+/// emailBlastQueuedSendProcessor.ts claims due rows with the same `FOR
+/// UPDATE SKIP LOCKED` pattern as blogScheduleProcessor.ts/
+/// socialPostsService.ts (see "Background processor concurrency safety")
+/// and calls the same sendEmail() every other send path uses - so
+/// suppression/opt-out is still checked at actual send time, not queue
+/// time, exactly as if this were an ordinary immediate blast send.
+model EmailBlastQueuedSend {
+  id           String   @id @default(uuid())
+  tenantId     String
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  blastId      String
+  blast        EmailBlast @relation(fields: [blastId], references: [id], onDelete: Cascade)
+  recordId     String?
+  toAddress    String
+  subject      String
+  body         String
+  scheduledFor DateTime
+  status       String   @default("pending") // pending | sent | failed
+  createdAt    DateTime @default(now())
+  /// Carried through from EmailBlast.subscriptionTypeId at queue time so
+  /// the processor's eventual sendEmail() call still checks this specific
+  /// category's opt-outs, same as the immediate-send path does.
+  subscriptionTypeId String?
+
+  @@index([tenantId, status, scheduledFor])
+  @@index([tenantId, blastId])
 }
 
 /// Calls-to-action (CTA) tool (added 2026-12-14, see docs/ARCHITECTURE.md

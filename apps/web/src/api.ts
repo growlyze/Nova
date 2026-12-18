@@ -766,10 +766,14 @@ export interface EmailBlastDto {
   name: string;
   subject: string;
   body: string;
-  status: "draft" | "testing" | "sent";
+  status: "draft" | "testing" | "sending" | "sent";
   sentAt: string | null;
   recipientCount: number | null;
   createdAt: string;
+  // Per-contact send-time personalization (added 2026-12-18) - when true,
+  // "sending" means recipients are being drip-sent at their own historical
+  // best-open-hour rather than all at once.
+  sendTimeOptimized: boolean;
   // A/B subject-line testing (added 2026-12-07) - subjectB's presence is
   // what marks this blast as a test.
   subjectB: string | null;
@@ -1733,6 +1737,7 @@ export const api = {
     testDurationHours?: number;
     subscriptionTypeId?: string;
     excludeListId?: string;
+    sendTimeOptimized?: boolean;
   }) => request<EmailBlastDto>("/email-blasts", { method: "POST", body: JSON.stringify(data) }),
   sendEmailBlast: (blastId: string) => request<EmailBlastDto>(`/email-blasts/${blastId}/send`, { method: "POST" }),
   finalizeEmailBlastTest: (blastId: string) =>

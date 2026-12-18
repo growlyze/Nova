@@ -9,6 +9,7 @@ import { processAllDueDateTriggers } from "./modules/workflows/dateTriggerProces
 import { purgeAllExpiredRecycleBinRecords } from "./modules/records/recycleBinProcessor.js";
 import { processAllDueDashboardDigests } from "./modules/dashboards/dashboardDigestProcessor.js";
 import { processAllDueEmailBlastTests } from "./modules/emailBlasts/emailBlastTestProcessor.js";
+import { processAllDueEmailBlastQueuedSends } from "./modules/emailBlasts/emailBlastQueuedSendProcessor.js";
 import { processAllDueScheduledBlogPosts } from "./modules/blog/blogScheduleProcessor.js";
 import { processAllDueScheduledPages } from "./modules/pages/pageScheduleProcessor.js";
 import { processAllDueQuoteExpirations } from "./modules/quotes/quotesService.js";
@@ -76,6 +77,15 @@ const EMAIL_BLAST_TEST_POLL_INTERVAL_MS = 300_000;
 setInterval(() => {
   processAllDueEmailBlastTests().catch((err) => app.log.error({ err }, "email blast test finalization failed"));
 }, EMAIL_BLAST_TEST_POLL_INTERVAL_MS);
+
+// Same minute-granularity reasoning as the blog/page schedule pollers
+// below - a send-time-optimized blast recipient scheduled for 9am should
+// go out close to on time, not up to 5 minutes late. See
+// docs/ARCHITECTURE.md -> "Per-contact send-time personalization".
+const EMAIL_BLAST_QUEUED_SEND_POLL_INTERVAL_MS = 60_000;
+setInterval(() => {
+  processAllDueEmailBlastQueuedSends().catch((err) => app.log.error({ err }, "email blast queued send processing failed"));
+}, EMAIL_BLAST_QUEUED_SEND_POLL_INTERVAL_MS);
 
 // Same minute-granularity reasoning as the social post poller above - a
 // blog post scheduled for a specific time should go out close to on

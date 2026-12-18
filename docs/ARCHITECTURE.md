@@ -6937,6 +6937,45 @@ their best time" checkbox (hidden/disabled alongside the A/B-test
 checkbox - mutually exclusive), and the blast list shows "(drip-sending
 at each recipient's best time)" next to a `"sending"` status row.
 
+## Bounce/complaint-rate health dashboard (added 2026-12-18)
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Email/Blasts") third and final item,
+grounded in a real HubSpot Community complaint: HubSpot only ever
+surfaces an account-wide 5%/0.1% hard-bounce/spam-complaint suspension
+threshold, with no way to see WHICH list or blast is actually driving a
+high rate - a tenant finds out the whole account is at risk with no
+breakdown to diagnose it from.
+
+New `getEmailHealthReport` (`reportsService.ts`) reads "unhealthy" the
+exact same way the suppression feature itself defines it - no separate
+tracked metric: a recipient a blast/list actually sent to (`EmailSendLog`
+rows with `status: "sent"`) is "bounced"/"complained" if that address is
+now in `EmailSuppression` with that reason (set by the manual-add route
+or the bounce webhook - see "Bounce/complaint suppression webhook"
+above). A tenant who wires up a real ESP webhook sees this dashboard
+update automatically, no further plumbing needed. Returns both a
+per-blast breakdown and a per-list roll-up (aggregated across every
+blast sent to that list) - `{ blasts: [...], byList: [...] }`, each row
+carrying `recipientCount`/`bouncedCount`/`complainedCount`/
+`bounceRatePct`/`complaintRatePct`. Routed as `GET /reports/email-health`
+(same not-visibility-gated posture as `/reports/communications` - these
+are activity logs, not CrmRecords).
+
+**Prerequisite fix**: this only works if `EmailSendLog.blastId` is
+actually set. `sendEmailBlastTest`/`finalizeEmailBlastTest` (the A/B
+path) already did this, but `sendEmailBlast`'s plain immediate-send loop
+- the common, non-A/B case - never did, an existing gap this surfaced
+rather than something newly introduced. Fixed alongside this feature
+(and the queued-send processor's own `sendEmail()` call, added the day
+before for send-time personalization) so a per-blast report has
+something to join on for every send path, not just A/B tests. A blast
+sent before 2026-12-18 won't have attributed rows - same "no backfill for
+history before the field existed" posture as every other added-later
+attribution field in this app (`sequenceStepId`, `variant`, etc.).
+
+Web: a new "Email health" section on the Reports page (right after
+"Communications"), with "By list" and "By blast" tables.
+
 ## Deployment target
 
 Hostinger VPS, via Docker. The stack (Fastify API, Postgres+pgvector, static Vite

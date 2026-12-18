@@ -7,6 +7,7 @@ import {
   getCampaignAttribution,
   getCommunicationsAnalytics,
   getDealSplitAttribution,
+  getEmailHealthReport,
   getMultiTouchAttribution,
   getOverview,
   getPropertyBreakdown,
@@ -35,6 +36,15 @@ export async function reportsRoutes(app: FastifyInstance) {
   app.get("/reports/communications", async (req) => {
     const session = requireSession(req);
     return withTenant(session.tenantId, (db) => getCommunicationsAnalytics(db, session.tenantId));
+  });
+
+  // Not visibility-gated (no viewer resolution) - same posture as
+  // /reports/communications above: EmailBlast/EmailSendLog/EmailSuppression
+  // aren't CrmRecords, and this is account-wide deliverability health, not
+  // a per-record view.
+  app.get("/reports/email-health", async (req) => {
+    const session = requireSession(req);
+    return withTenant(session.tenantId, (db) => getEmailHealthReport(db, session.tenantId));
   });
 
   app.get("/reports/campaign-attribution", async (req) => {

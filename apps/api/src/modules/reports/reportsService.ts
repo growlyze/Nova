@@ -359,3 +359,100 @@ export async function getCommunicationsAnalytics(db: TenantDb, tenantId: string)
 
   return { email, calls, sms };
 }
+
+/** A sent-to address counts as "unhealthy" once it's in EmailSuppression
+ * with one of these two reasons - see suppressionService.ts's
+ * receiveEmailBounceEvent/BOUNCE_EVENT_REASONS and the manual-add route
+ * (emailRoutes.ts) that can also set either value by hand. */
+const BOUNCE_COMPLAINT_REASONS = ["bounced", "complained"];
+
+function emailHealthStats(rows: { toAddress: string }[], reasonByEmail: Map<string, string>) {
+  const addresses = new Set(rows.map((r) => r.toAddress));
+  let bouncedCount = 0;
+  let complainedCount = 0;
+  for (const email of addresses) {
+    const reason = reasonByEmail.get(email);
+    if (reason === "bounced") bouncedCount += 1;
+    else if (reason === "complained") complainedCount += 1;
+  }
+  return {
+    recipientCount: addresses.size,
+    bouncedCount,
+    complainedCount,
+    bounceRatePct: pct(bouncedCount, addresses.size),
+    complaintRatePct: pct(complainedCount, addresses.size),
+  };
+}
+
+/**
+ * Bounce/complaint-rate health dashboard (added 2026-12-18, see
+ * docs/ARCHITECTURE.md -> "Bounce/complaint-rate health dashboard") -
+ * third Email/Blasts upgrade item, grounded in a real HubSpot Community
+ * complaint: a tenant can't tell which list/blast is driving a high
+ * bounce rate, since HubSpot only ever surfaces an account-wide
+ * suspension risk, never a per-list/per-blast breakdown. "Unhealthy"
+ * means a recipient this blast/list actually sent to (status "sent" on
+ * EmailSendLog) is now in EmailSuppression with reason "bounced" or
+ * "complained" - i.e. this reads the SAME suppression state the bounce
+ * webhook/manual-add route write (see suppressionService.ts), not a
+ * separate tracked metric, so a tenant who wires up a real ESP webhook
+ * sees this dashboard update automatically with no further plumbing.
+ * Per-blast rows depend on EmailSendLog.blastId being set, which
+ * sendEmailBlast's immediate-send path only started doing alongside this
+ * feature (see its own doc comment) - a blast sent before 2026-12-18
+ * won't have attributed rows here, same "no backfill for history before
+ * the field existed" posture as every other added-later attribution
+ * field in this app.
+ */
+export async function getEmailHealthReport(db: TenantDb, tenantId: string) {
+  const blasts = await db.emailBlast.findMany({
+    where: { tenantId, status: { in: ["sent", "sending", "testing"] } },
+    select: { id: true, name: true, listId: true, list: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (blasts.length === 0) return { blasts: [], byList: [] };
+
+  const [sendRows, suppressions] = await Promise.all([
+    db.emailSendLog.findMany({
+      where: { tenantId, blastId: { in: blasts.map((b) => b.id) }, status: "sent" },
+      select: { blastId: true, toAddress: true },
+    }),
+    db.emailSuppression.findMany({
+      where: { tenantId, reason: { in: BOUNCE_COMPLAINT_REASONS } },
+      select: { email: true, reason: true },
+    }),
+  ]);
+  const reasonByEmail = new Map(suppressions.map((s) => [s.email, s.reason]));
+
+  const rowsByBlastId = new Map<string, { toAddress: string }[]>();
+  for (const row of sendRows) {
+    if (!row.blastId) continue;
+    const arr = rowsByBlastId.get(row.blastId) ?? [];
+    arr.push(row);
+    rowsByBlastId.set(row.blastId, arr);
+  }
+
+  const blastStats = blasts.map((blast) => ({
+    blastId: blast.id,
+    blastName: blast.name,
+    listId: blast.listId,
+    listName: blast.list.name,
+    ...emailHealthStats(rowsByBlastId.get(blast.id) ?? [], reasonByEmail),
+  }));
+
+  const rowsByListId = new Map<string, { toAddress: string }[]>();
+  const listNameById = new Map<string, string>();
+  for (const blast of blasts) {
+    listNameById.set(blast.listId, blast.list.name);
+    const arr = rowsByListId.get(blast.listId) ?? [];
+    arr.push(...(rowsByBlastId.get(blast.id) ?? []));
+    rowsByListId.set(blast.listId, arr);
+  }
+  const byList = Array.from(rowsByListId.entries()).map(([listId, rows]) => ({
+    listId,
+    listName: listNameById.get(listId) ?? listId,
+    ...emailHealthStats(rows, reasonByEmail),
+  }));
+
+  return { blasts: blastStats, byList };
+}

@@ -32,6 +32,7 @@ async function processDueEmailBlastQueuedSendsForTenant(db: TenantDb, tenantId: 
         body: queued.body,
         recordId: queued.recordId ?? undefined,
         subscriptionTypeId: queued.subscriptionTypeId ?? undefined,
+        blastId: queued.blastId,
       });
       await db.emailBlastQueuedSend.update({ where: { id: queued.id }, data: { status: "sent" } });
     } catch {

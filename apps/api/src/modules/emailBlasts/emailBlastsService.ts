@@ -290,6 +290,14 @@ export async function sendEmailBlast(db: TenantDb, params: { tenantId: string; b
         body: renderTemplate(blast.body, props),
         recordId: record.id,
         subscriptionTypeId: blast.subscriptionTypeId ?? undefined,
+        // Added 2026-12-18 alongside the bounce/complaint health dashboard
+        // (see docs/ARCHITECTURE.md) - this was the one sendEmail() call
+        // site in this file that never attributed its EmailSendLog rows to
+        // the blast they came from (sendEmailBlastTest/
+        // finalizeEmailBlastTest both already did). Without it, a
+        // per-blast report has nothing to join on for the common
+        // (non-A/B) case.
+        blastId: blast.id,
       });
       sent += 1;
     } catch {

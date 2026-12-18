@@ -572,6 +572,19 @@ export interface CommunicationsAnalyticsDto {
   };
 }
 
+export interface EmailHealthStatsDto {
+  recipientCount: number;
+  bouncedCount: number;
+  complainedCount: number;
+  bounceRatePct: number;
+  complaintRatePct: number;
+}
+
+export interface EmailHealthReportDto {
+  blasts: (EmailHealthStatsDto & { blastId: string; blastName: string; listId: string; listName: string })[];
+  byList: (EmailHealthStatsDto & { listId: string; listName: string })[];
+}
+
 export interface EmailSuppressionDto {
   id: string;
   email: string;
@@ -1451,6 +1464,7 @@ export const api = {
   getMrrByMonthReport: (pipelineId: string) => request<MrrByMonthReportDto>(`/pipelines/${pipelineId}/mrr-by-month`),
   getReportOverview: () => request<ReportOverviewRowDto[]>("/reports/overview"),
   getCommunicationsAnalytics: () => request<CommunicationsAnalyticsDto>("/reports/communications"),
+  getEmailHealthReport: () => request<EmailHealthReportDto>("/reports/email-health"),
   getPropertyBreakdown: (objectType: string, property: string) =>
     request<PropertyBreakdownDto>(
       `/reports/breakdown?objectType=${encodeURIComponent(objectType)}&property=${encodeURIComponent(property)}`,

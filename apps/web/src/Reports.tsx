@@ -5,6 +5,7 @@ import {
   type CampaignAttributionDto,
   type CommunicationsAnalyticsDto,
   type DealSplitAttributionRowDto,
+  type EmailHealthReportDto,
   type ForecastByCategoryReportDto,
   type ForecastByOwnerReportDto,
   type ForecastReconciliationReportDto,
@@ -146,6 +147,102 @@ function CommunicationsAnalyticsSection() {
           <BreakdownChart breakdown={data.sms.weeklyTrend} chartType="LINE" />
         </>
       )}
+    </>
+  );
+}
+
+/**
+ * Bounce/complaint-rate health dashboard (added 2026-12-18, see
+ * docs/ARCHITECTURE.md -> "Bounce/complaint-rate health dashboard") -
+ * surfaces the same per-list/per-blast breakdown HubSpot's own
+ * account-wide-only suspension warning never gives a tenant. Own
+ * fetch/loading/error state, same self-contained-section pattern as
+ * CommunicationsAnalyticsSection above.
+ */
+function EmailHealthSection() {
+  const [data, setData] = useState<EmailHealthReportDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .getEmailHealthReport()
+      .then(setData)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load email health"));
+  }, []);
+
+  if (error) return <p className="error">{error}</p>;
+  if (!data) return null;
+
+  if (data.blasts.length === 0) {
+    return (
+      <>
+        <h3>Email health</h3>
+        <p className="nova-hint">No sent email blasts yet - bounce/complaint rates will show up here once you send one.</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h3>Email health</h3>
+      <p className="nova-hint">
+        Bounce/complaint rate among recipients each blast or list actually sent to, based on addresses later marked
+        "bounced"/"complained" (manually, or via the bounce webhook under Settings).
+      </p>
+
+      <h4>By list</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>List</th>
+            <th>Recipients</th>
+            <th>Bounce rate</th>
+            <th>Complaint rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.byList.map((l) => (
+            <tr key={l.listId}>
+              <td>{l.listName}</td>
+              <td>{l.recipientCount}</td>
+              <td>
+                {l.bounceRatePct.toFixed(1)}% ({l.bouncedCount})
+              </td>
+              <td>
+                {l.complaintRatePct.toFixed(1)}% ({l.complainedCount})
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h4>By blast</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>Blast</th>
+            <th>List</th>
+            <th>Recipients</th>
+            <th>Bounce rate</th>
+            <th>Complaint rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.blasts.map((b) => (
+            <tr key={b.blastId}>
+              <td>{b.blastName}</td>
+              <td>{b.listName}</td>
+              <td>{b.recipientCount}</td>
+              <td>
+                {b.bounceRatePct.toFixed(1)}% ({b.bouncedCount})
+              </td>
+              <td>
+                {b.complaintRatePct.toFixed(1)}% ({b.complainedCount})
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }
@@ -675,6 +772,8 @@ export function Reports() {
       </div>
 
       <CommunicationsAnalyticsSection />
+
+      <EmailHealthSection />
 
       {attribution && attribution.length > 0 && (
         <>

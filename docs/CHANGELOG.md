@@ -2,6 +2,22 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Bounce/complaint-rate health dashboard
+
+Phase 3 ("Marketing Hub (+ CMS)" -> "Email/Blasts") third and final item,
+grounded in a real complaint that HubSpot only ever shows an
+account-wide bounce/complaint suspension risk, never a per-list/per-blast
+breakdown to diagnose it from. New `getEmailHealthReport` computes bounce
+and complaint rate per blast and rolled up per list, reading the exact
+same `EmailSuppression` state the bounce webhook/manual-add route
+already write - no separate tracked metric, so it updates automatically
+once a tenant wires up a real ESP webhook. Also fixes a real pre-existing
+gap this surfaced: `sendEmailBlast`'s plain (non-A/B) immediate-send path
+never attributed its `EmailSendLog` rows to the blast via `blastId`,
+which this report depends on. Web gained an "Email health" section on
+Reports with "By list"/"By blast" tables. This completes Phase 3's
+Email/Blasts part.
+
 ## 2026-12-18 - Per-contact send-time personalization
 
 Phase 3 ("Marketing Hub (+ CMS)" -> "Email/Blasts") second item, grounded

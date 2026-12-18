@@ -243,11 +243,7 @@ describe.skipIf(!dbAvailable)("email blast exclude list (added 2026-12-12)", () 
     await withTenant(tenantId, (db) => sendEmailBlast(db, { tenantId, blastId }));
 
     await withTenant(tenantId, async (db) => {
-      // sendEmailBlast's non-test path doesn't stamp blastId on
-      // EmailSendLog (only the A/B path does - see the test below), but
-      // this tenant only ever sends this one blast, so filtering by
-      // tenantId alone is unambiguous here.
-      const logs = await db.emailSendLog.findMany({ where: { tenantId } });
+      const logs = await db.emailSendLog.findMany({ where: { tenantId, blastId } });
       expect(logs.map((l) => l.toAddress).sort()).toEqual(["contact1@test.com", "contact4@test.com"]);
     });
   });

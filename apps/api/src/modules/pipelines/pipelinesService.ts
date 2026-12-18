@@ -270,16 +270,25 @@ export async function getPipelineReport(
 /**
  * Deal forecasting: the same weighted-value math getPipelineReport already
  * does (stageValue * stage.probability), just bucketed by month-of-
- * close_date instead of by stage - same per-stage record query, same
+ * `dateProperty` instead of by stage - same per-stage record query, same
  * live-computed-not-cached philosophy as every other report in this app.
  * Closed-lost deals are excluded (they don't forecast future revenue);
  * closed-won deals count at their full value (weight 1), not their
  * stage's probability, which would otherwise undercount already-won
  * revenue sitting in a 100%-probability stage.
+ *
+ * `dateProperty` defaults to `close_date` (unchanged behavior) but accepts
+ * any DATE-type Deal property name (added 2026-12-18, see
+ * docs/ARCHITECTURE.md -> "Configurable forecast date field"). Grounded in
+ * a confirmed-impossible-today HubSpot limitation: HubSpot support staff
+ * confirmed on their own community forum that the forecast report can
+ * only bucket by close date, with no way to pick another date property -
+ * e.g. a "contract start date" or "expected go-live date" a tenant tracks
+ * separately from when the deal itself closes.
  */
 export async function getForecastReport(
   db: TenantDb,
-  params: { tenantId: string; pipelineId: string; valueProperty?: string },
+  params: { tenantId: string; pipelineId: string; valueProperty?: string; dateProperty?: string },
 ) {
   const pipeline = await db.pipeline.findFirstOrThrow({
     where: { id: params.pipelineId, tenantId: params.tenantId },
@@ -287,6 +296,7 @@ export async function getForecastReport(
   });
   const objectType = await getObjectTypeByName(db, params.tenantId, pipeline.objectType);
   const valueProperty = params.valueProperty ?? "amount";
+  const dateProperty = params.dateProperty ?? "close_date";
   const currencies = await listCurrencies(db, params.tenantId);
 
   const buckets = new Map<string, { month: string; totalValue: number; weightedValue: number; count: number }>();
@@ -300,10 +310,10 @@ export async function getForecastReport(
 
     for (const record of records) {
       const props = record.properties as Record<string, unknown>;
-      if (!props.close_date) continue;
-      const closeDate = new Date(String(props.close_date));
-      if (Number.isNaN(closeDate.getTime())) continue;
-      const month = `${closeDate.getUTCFullYear()}-${String(closeDate.getUTCMonth() + 1).padStart(2, "0")}`;
+      if (!props[dateProperty]) continue;
+      const bucketDate = new Date(String(props[dateProperty]));
+      if (Number.isNaN(bucketDate.getTime())) continue;
+      const month = `${bucketDate.getUTCFullYear()}-${String(bucketDate.getUTCMonth() + 1).padStart(2, "0")}`;
 
       const raw = props[valueProperty];
       const rawNum = typeof raw === "number" ? raw : Number(raw);
@@ -322,6 +332,7 @@ export async function getForecastReport(
     pipelineId: pipeline.id,
     pipelineName: pipeline.name,
     valueProperty,
+    dateProperty,
     months: Array.from(buckets.values()).sort((a, b) => a.month.localeCompare(b.month)),
   };
 }

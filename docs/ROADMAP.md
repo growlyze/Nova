@@ -1110,6 +1110,13 @@ part of that explicit list.
   team member explicitly (even at zero pipeline). See
   `docs/ARCHITECTURE.md` -> "Forecast roll-up by owner" and
   `docs/CHANGELOG.md` 2026-12-18.
+- **Configurable forecast date field** (2026-12-18) - second item under
+  Phase 2 / Forecasting, fixing a limitation HubSpot's own support
+  staff confirmed is impossible today: the forecast report can only
+  bucket by close date. `getForecastReport` gained `dateProperty?`
+  (defaults to `close_date`) so a tenant can forecast against any DATE
+  property on Deal. See `docs/ARCHITECTURE.md` -> "Configurable
+  forecast date field" and `docs/CHANGELOG.md` 2026-12-18.
 
 ## Phased upgrade roadmap (started 2026-12-15)
 
@@ -1140,7 +1147,7 @@ otherwise fall.
    minimum notice, call recording playback & analytics, inbound call
    record-pop notification, and group meeting links all shipped,
    2026-12-18), Forecasting (in progress - forecast roll-up by owner
-   shipped, 2026-12-18).
+   and configurable forecast date field shipped, 2026-12-18).
    *(in progress)*
 3. **Marketing Hub (+ CMS)** - Email/Blasts, Forms & Pages, Workflows &
    Automation, Lead Scoring & Attribution. *(not started)*

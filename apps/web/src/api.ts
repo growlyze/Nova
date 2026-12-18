@@ -167,6 +167,7 @@ export interface ForecastReportDto {
   pipelineId: string;
   pipelineName: string;
   valueProperty: string;
+  dateProperty: string;
   months: { month: string; totalValue: number; weightedValue: number; count: number }[];
 }
 
@@ -1412,10 +1413,13 @@ export const api = {
     request<PipelineReportDto>(
       `/pipelines/${pipelineId}/report${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
     ),
-  getForecastReport: (pipelineId: string, valueProperty?: string) =>
-    request<ForecastReportDto>(
-      `/pipelines/${pipelineId}/forecast${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,
-    ),
+  getForecastReport: (pipelineId: string, valueProperty?: string, dateProperty?: string) => {
+    const params = new URLSearchParams();
+    if (valueProperty) params.set("valueProperty", valueProperty);
+    if (dateProperty) params.set("dateProperty", dateProperty);
+    const qs = params.toString();
+    return request<ForecastReportDto>(`/pipelines/${pipelineId}/forecast${qs ? `?${qs}` : ""}`);
+  },
   getForecastByCategoryReport: (pipelineId: string, valueProperty?: string) =>
     request<ForecastByCategoryReportDto>(
       `/pipelines/${pipelineId}/forecast-by-category${valueProperty ? `?valueProperty=${encodeURIComponent(valueProperty)}` : ""}`,

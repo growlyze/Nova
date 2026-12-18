@@ -75,9 +75,9 @@ export async function pipelinesRoutes(app: FastifyInstance) {
   app.get("/pipelines/:pipelineId/forecast", async (req) => {
     const session = requireSession(req);
     const { pipelineId } = req.params as { pipelineId: string };
-    const { valueProperty } = req.query as { valueProperty?: string };
+    const { valueProperty, dateProperty } = req.query as { valueProperty?: string; dateProperty?: string };
     return withTenant(session.tenantId, (db) =>
-      getForecastReport(db, { tenantId: session.tenantId, pipelineId, valueProperty }),
+      getForecastReport(db, { tenantId: session.tenantId, pipelineId, valueProperty, dateProperty }),
     );
   });
 

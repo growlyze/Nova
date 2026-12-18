@@ -5799,6 +5799,39 @@ lists every team member even with zero pipeline and excludes a deal
 owned by a non-member, and returns an empty owners list for a team with
 no members.
 
+## Configurable forecast date field (added 2026-12-18)
+
+Second item under Phase 2 / Forecasting (see `docs/ROADMAP.md` ->
+"Phased upgrade roadmap"). Grounded in a confirmed-impossible-today
+HubSpot limitation: a HubSpot staff member confirmed on their own
+community forum that the real forecast report can only bucket by
+`close_date`, with no way to pick a different date property - e.g. a
+tenant that tracks "contract start date" or "expected go-live date"
+separately from when the deal record itself closes has no way to
+forecast against that date instead.
+
+`getForecastReport` gained `dateProperty?: string` (defaults to
+`close_date`, unchanged behavior for every existing caller). Every
+place the function previously read `props.close_date` now reads
+`props[dateProperty]` instead; the resolved `dateProperty` is echoed
+back in the response so callers (and tests) can confirm what was
+actually used. A deal missing the requested date property is skipped
+entirely, same "skip, don't guess" posture as the rest of this file -
+even if it has a `close_date` set, that's not what was asked for.
+
+New route query param: `GET /pipelines/:pipelineId/forecast?dateProperty=...`.
+Web: `Reports.tsx`'s `ForecastSection` fetches the Deal object type's
+properties, filters to `DATE`/`DATETIME` fieldTypes, and shows a
+"Bucket by" dropdown (only rendered once a tenant actually has more
+than one DATE property on Deal - `close_date` alone stays exactly as
+before, no extra UI for the common case).
+
+New tests: `pipelinesService.forecastDateProperty.integration.test.ts`
+- defaults to `close_date` (regression), buckets by a different DATE
+property while ignoring `close_date` entirely when one is given, and
+skips a deal missing the requested property even though it has a
+`close_date`.
+
 ## Reusable email templates (added 2026-12-11)
 
 A new `email_template` object type (`name`, `subject`, `body`, `category`)

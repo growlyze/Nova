@@ -263,6 +263,8 @@ function ForecastSection() {
   const [teams, setTeams] = useState<TeamDto[]>([]);
   const [teamId, setTeamId] = useState("");
   const [byOwner, setByOwner] = useState<ForecastByOwnerReportDto | null>(null);
+  const [dealDateProperties, setDealDateProperties] = useState<{ name: string; label: string }[]>([]);
+  const [dateProperty, setDateProperty] = useState("close_date");
   const [error, setError] = useState<string | null>(null);
   const baseCurrency = useBaseCurrency();
 
@@ -282,12 +284,24 @@ function ForecastSection() {
         if (result[0]) setTeamId(result[0].id);
       })
       .catch(() => setTeams([]));
+    // Which Deal property to bucket the forecast report by - defaults to
+    // close_date, but any DATE property works (added 2026-12-18, fixes a
+    // HubSpot limitation confirmed by HubSpot's own support staff: the
+    // real forecast report can only bucket by close date).
+    api
+      .listObjectTypes()
+      .then((types) => {
+        const deal = types.find((t) => t.name === "deal");
+        const dateProps = (deal?.properties ?? []).filter((p) => p.fieldType === "DATE" || p.fieldType === "DATETIME");
+        setDealDateProperties(dateProps.map((p) => ({ name: p.name, label: p.label })));
+      })
+      .catch(() => setDealDateProperties([]));
   }, []);
 
   useEffect(() => {
     if (!pipelineId) return;
     api
-      .getForecastReport(pipelineId)
+      .getForecastReport(pipelineId, undefined, dateProperty)
       .then(setForecast)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
     api
@@ -298,7 +312,7 @@ function ForecastSection() {
       .getMrrByMonthReport(pipelineId)
       .then(setMrr)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forecast"));
-  }, [pipelineId]);
+  }, [pipelineId, dateProperty]);
 
   useEffect(() => {
     if (!pipelineId || !teamId) {
@@ -326,11 +340,23 @@ function ForecastSection() {
         </select>
       )}
       {error && <p className="error">{error}</p>}
+      {dealDateProperties.length > 1 && (
+        <label>
+          Bucket by
+          <select value={dateProperty} onChange={(e) => setDateProperty(e.target.value)}>
+            {dealDateProperties.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {forecast && (
         <table>
           <thead>
             <tr>
-              <th>Month</th>
+              <th>Month ({dealDateProperties.find((p) => p.name === forecast.dateProperty)?.label ?? forecast.dateProperty})</th>
               <th>Deal count</th>
               <th>Total value</th>
               <th>Weighted (forecast)</th>

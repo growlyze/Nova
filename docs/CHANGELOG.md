@@ -2,6 +2,18 @@
 
 Dated log of what changed, for sharing with reviewers. Newest first.
 
+## 2026-12-18 - Configurable forecast date field
+
+Phase 2 ("Sales Hub" -> "Forecasting") second item, fixing a limitation
+HubSpot's own support staff confirmed is impossible today: the forecast
+report can only bucket by close date, with no option to pick a
+different date property. `getForecastReport` gained `dateProperty?`
+(defaults to `close_date`, unchanged for every existing caller) so a
+tenant can forecast against any DATE property on Deal - a "contract
+start date" or "expected go-live date", for example. Web gained a
+"Bucket by" dropdown on the Reports page's forecast section, shown only
+when a tenant actually has more than one DATE property to choose from.
+
 ## 2026-12-18 - Forecast roll-up by owner
 
 Phase 2 ("Sales Hub" -> "Forecasting") first item, grounded in a real
